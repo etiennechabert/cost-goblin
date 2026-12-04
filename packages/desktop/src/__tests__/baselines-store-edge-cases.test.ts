@@ -289,6 +289,51 @@ describe('BaselineStore — persisted state', () => {
     await expect(store.getSnapshots(deps, 'rds')).resolves.toEqual([]);
   });
 
+  // computeCurrent reads every history date through Date.parse. A persisted
+  // date that isn't a calendar day became an invalid Date and threw, so one
+  // corrupt point failed list() for every baseline: the view wouldn't load.
+  it.each([
+    ['a number', { date: 7, cost: 1 }],
+    ['not a date', { date: 'garbage', cost: 1 }],
+    ['month 13, day 45', { date: '2026-13-45', cost: 1 }],
+    // Shape-valid, so isDateString alone keeps it; Date.parse rolls it into March.
+    ['February 31st', { date: '2026-02-31', cost: 1 }],
+    ['missing', { cost: 1 }],
+  ])('skips a history point whose date is %s, so list() and getDetail() still resolve', async (_label, point) => {
+    const dir = await newStateDir();
+    await writeState(dir, { baselines: [svcSpec('svc', 'EC2')] }, { history: { svc: [point] } });
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, new FakeEngine());
+
+    const record = recordOf((await store.list(deps, {})).items, 'svc');
+    expect(record.status).toBe('insufficient-data');
+    expect(record.current).toBeNull();
+    expect((await store.getDetail(deps, 'svc'))?.dailyHistory).toEqual([]);
+  });
+
+  it('derives a record from the valid days around malformed ones, and saves only those', async () => {
+    const dir = await newStateDir();
+    await writeState(dir, { baselines: [svcSpec('svc', 'EC2')] }, {
+      history: { svc: [
+        { date: 7, cost: 1 },
+        { date: '2026-02-01', cost: 10 },
+        { date: 'garbage', cost: 1 },
+        { date: '2026-02-02', cost: 20 },
+        { date: '2026-02-31', cost: 1 },
+      ] },
+    });
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, new FakeEngine());
+
+    const detail = await store.getDetail(deps, 'svc');
+    expect(detail?.dailyHistory).toEqual([{ date: '2026-02-01', cost: 10 }, { date: '2026-02-02', cost: 20 }]);
+    expect(detail?.record.current).toEqual({ avgDaily: 15, windowStart: '2026-02-01', windowEnd: '2026-02-02', days: 2 });
+
+    await store.resetConfig();
+    const data = await readJsonObject(join(dir, 'baselines-data.json'));
+    expect(data['history']).toEqual({ svc: [{ date: '2026-02-01', cost: 10 }, { date: '2026-02-02', cost: 20 }] });
+  });
+
   it('falls back field by field from a hand-edited discovery config', async () => {
     const dir = await newStateDir();
     await writeState(dir, {
