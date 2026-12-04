@@ -258,7 +258,7 @@ function handleDrain(): void {
 const SANDBOX_SELECT_ONLY_MESSAGE = 'Only a single SELECT statement can run on this DuckDB instance.';
 /** DuckDB expands a PIVOT whose values are not listed into two statements (a
  *  CREATE TYPE for the value enum, then the SELECT): it prepares as one
- *  statement of type MULTI, so it lands here too. */
+ *  statement of type MULTI, which gets this message. */
 const SANDBOX_MULTI_STATEMENT_MESSAGE =
   `${SANDBOX_SELECT_ONLY_MESSAGE} A PIVOT has to list its values to run as one: PIVOT ... ON col IN ('a', 'b') USING ...`;
 
@@ -272,13 +272,15 @@ function assertSandboxedSelect(stmt: DuckDBPreparedStatement): void {
 }
 
 /** Prepare `sql`; on the sandboxed instance, DuckDB's refusal to prepare more
- *  than one statement becomes the sandbox's own message. */
+ *  than one statement becomes the sandbox's own message. That refusal only
+ *  ever means stacked statements (a PIVOT that does not list its values
+ *  prepares, as MULTI), so it gets no PIVOT hint. */
 async function prepareStatement(conn: DuckDBConnection, sql: string): Promise<DuckDBPreparedStatement> {
   try {
     return await conn.prepare(sql);
   } catch (err: unknown) {
     if (mode.kind === 'sandboxed' && err instanceof Error && err.message.includes('Cannot prepare multiple statements')) {
-      throw new Error(SANDBOX_MULTI_STATEMENT_MESSAGE);
+      throw new Error(SANDBOX_SELECT_ONLY_MESSAGE);
     }
     throw err;
   }

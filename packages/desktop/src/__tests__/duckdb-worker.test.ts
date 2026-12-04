@@ -558,21 +558,21 @@ describe('DuckDB Worker (sandboxed)', () => {
     it('refuses a COPY into the granted data dir, alone or stacked behind a SELECT', async () => {
       const planted = `${dataDir}/aws/raw/daily-2026-01/planted.parquet`;
       expectRefused(await query(`COPY (SELECT 1e9 AS EffectiveCost) TO '${planted}' (FORMAT PARQUET)`), SELECT_ONLY);
-      expectRefused(await query(`SELECT 1; COPY (SELECT 1e9 AS EffectiveCost) TO '${planted}' (FORMAT PARQUET); SELECT 2`), MULTI);
-      expectRefused(await query(`SELECT 1; COPY (SELECT 1e9 AS EffectiveCost) TO '${planted}' (FORMAT PARQUET)`, true), MULTI);
+      expectRefused(await query(`SELECT 1; COPY (SELECT 1e9 AS EffectiveCost) TO '${planted}' (FORMAT PARQUET); SELECT 2`), SELECT_ONLY);
+      expectRefused(await query(`SELECT 1; COPY (SELECT 1e9 AS EffectiveCost) TO '${planted}' (FORMAT PARQUET)`, true), SELECT_ONLY);
       expectRefused(await preparedQuery(`COPY (SELECT $1 AS EffectiveCost) TO '${planted}' (FORMAT PARQUET)`, [1e9]), SELECT_ONLY);
       expect(existsSync(planted)).toBe(false);
     });
 
     it('refuses a stacked CREATE MACRO, so no built-in is redefined for later queries', async () => {
-      expectRefused(await query('SELECT 1; CREATE OR REPLACE MACRO sum(x) AS 0'), MULTI);
+      expectRefused(await query('SELECT 1; CREATE OR REPLACE MACRO sum(x) AS 0'), SELECT_ONLY);
       expectRefused(await query('CREATE OR REPLACE MACRO sum(x) AS 0'), SELECT_ONLY);
       const { rows } = expectRows(await query('SELECT sum(i)::INTEGER AS s FROM range(4) t(i)'));
       expect(rows[0]).toHaveProperty('s', 6);
     });
 
     it('never returns the first, un-LIMITed result of a stacked query', async () => {
-      expectRefused(await query('SELECT * FROM range(1000); SELECT * FROM range(1) LIMIT 1'), MULTI);
+      expectRefused(await query('SELECT * FROM range(1000); SELECT * FROM range(1) LIMIT 1'), SELECT_ONLY);
     });
 
     it('still runs a single WITH … SELECT', async () => {

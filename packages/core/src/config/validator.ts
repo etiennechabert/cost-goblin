@@ -444,7 +444,8 @@ function validateBuiltInDimension(dim: unknown, i: number, stripPatternLimits: S
   assertSafeColumn(dim['field'], `${ctx}.field`);
   const displayField = optionalSafeColumn(dim['displayField'], `${ctx}.displayField`);
   const enabled = dim['enabled'] === false ? false : undefined;
-  const description = optionalString(dim['description'], `${ctx}.description`);
+  // Lenient, as on a tag: an empty `description:` in YAML parses to null.
+  const description = typeof dim['description'] === 'string' ? dim['description'] : undefined;
   const useOrgAccounts = dim['useOrgAccounts'] === true ? true : undefined;
   // Either explicit value is kept (#452): dropping `false` let
   // mergeDefaultBuiltIns backfill `true` on every load, undoing the toggle.

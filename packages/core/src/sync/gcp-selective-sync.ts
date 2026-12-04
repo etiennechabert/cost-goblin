@@ -354,15 +354,25 @@ function isSafePeriodPrefix(prefix: string): boolean {
   return !/["'`$%&|<>^!\\\r\n\0]/.test(prefix);
 }
 
+/** The period of the folder `extractPeriodPrefix` picks (its LAST
+ *  `billing_period=` folder), or null when it picked none. */
+function periodOfPrefix(prefix: string): string | null {
+  return /billing_period=(\d{4}-\d{2})\/$/.exec(prefix)?.[1] ?? null;
+}
+
 /** Groups by the period of each key's own partition folder (`parsePartition`,
  *  the parser the inventory uses), so an ancestor folder that merely contains
  *  the token (`old_billing_period=2025-12/…`) cannot file every month under
- *  that one period. A key with no partition folder keeps its substring period
- *  so `isSafePeriodPrefix` still rejects, and reports, its layout. */
+ *  that one period. A key with no partition folder takes the period of the
+ *  folder its rsync source would be (`extractPeriodPrefix`), so the period
+ *  and the source never disagree; with no such folder it keeps its substring
+ *  period, so `isSafePeriodPrefix` still rejects, and reports, its layout. */
 function groupByPartitionPeriod(files: readonly ManifestFileEntry[], tier: 'daily' | 'hourly'): Map<string, ManifestFileEntry[]> {
   const groups = new Map<string, ManifestFileEntry[]>();
   for (const file of files) {
-    const period = parsePartition(file.key, tier)?.period ?? extractPeriod(file.key);
+    const period = parsePartition(file.key, tier)?.period
+      ?? periodOfPrefix(extractPeriodPrefix(file.key))
+      ?? extractPeriod(file.key);
     const existing = groups.get(period);
     if (existing === undefined) {
       groups.set(period, [file]);
@@ -453,8 +463,13 @@ export async function syncGcpSelectedFiles(
     if (firstFile === undefined) continue;
 
     const periodPrefix = parsePartition(firstFile.key, tier)?.prefix ?? extractPeriodPrefix(firstFile.key);
-    if (!isSafePeriodPrefix(periodPrefix) || !periodPrefix.startsWith(gcsPath.prefix)) {
+    if (!isSafePeriodPrefix(periodPrefix)) {
       logger.warn(`Skipping GCP period ${period}: ${firstFile.key} is not under a billing_period=YYYY-MM/ folder`);
+      skipped.push(period);
+      continue;
+    }
+    if (!periodPrefix.startsWith(gcsPath.prefix)) {
+      logger.warn(`Skipping GCP period ${period}: its folder ${periodPrefix} is above ${bucketPath}`);
       skipped.push(period);
       continue;
     }

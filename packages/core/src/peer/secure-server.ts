@@ -94,7 +94,9 @@ const IDLE_CHECK_SLICE_MS = 30_000;
  *  the server up. Every finished request re-arms the full timeout; a timer
  *  that lands while a request is in flight re-arms instead of firing, so a
  *  long transfer is never cut. The deadline is wall-clock, the one the UI
- *  shows. With no timeout configured it is inert. */
+ *  shows; the listener also stops once the full timeout has run on the
+ *  monotonic clock, so a wall clock set back cannot keep it open past that.
+ *  With no timeout configured it is inert. */
 export function createIdleTracker(timeoutMs: number | undefined, onIdle: () => void): IdleTracker {
   let inFlight = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -104,13 +106,13 @@ export function createIdleTracker(timeoutMs: number | undefined, onIdle: () => v
     if (timer !== null) clearTimeout(timer);
     timer = null;
   };
-  const schedule = (due: number): void => {
+  const schedule = (due: number, monotonicDue: number): void => {
     timer = setTimeout(() => {
       timer = null;
-      if (Date.now() < due) { schedule(due); return; }
+      if (Date.now() < due && performance.now() < monotonicDue) { schedule(due, monotonicDue); return; }
       if (inFlight > 0) { arm(); return; }
       onIdle();
-    }, Math.max(0, Math.min(due - Date.now(), IDLE_CHECK_SLICE_MS)));
+    }, Math.max(0, Math.min(due - Date.now(), monotonicDue - performance.now(), IDLE_CHECK_SLICE_MS)));
     // Never keep the process alive just to stop a server.
     timer.unref();
   };
@@ -119,7 +121,7 @@ export function createIdleTracker(timeoutMs: number | undefined, onIdle: () => v
     clear();
     const due = Date.now() + timeoutMs;
     deadlineMs = due;
-    schedule(due);
+    schedule(due, performance.now() + timeoutMs);
   };
   return {
     requestStarted: () => { inFlight++; },

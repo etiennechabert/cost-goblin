@@ -11,8 +11,9 @@
 #   3. strict-allow-scripts and engine-strict are `true`;
 #   4. min-release-age is an integer >= 1.
 #
-# Called from ci.yml (security-audit) and from every release.yml job that runs
-# `npm ci`. Tested by scripts/ci/assert-npm-guards.test.mjs with a fake npm.
+# Called from every ci.yml and release.yml job that runs `npm ci` (pinned by
+# scripts/ci/workflow-policy.test.mjs). Tested by
+# scripts/ci/assert-npm-guards.test.mjs with a fake npm.
 set -euo pipefail
 
 # `npm config get` reads the project .npmrc from the nearest package.json dir,

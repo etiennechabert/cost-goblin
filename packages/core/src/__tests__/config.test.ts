@@ -663,9 +663,13 @@ describe('validateDimensions — values that reach SQL literals and array holes'
 
   // A cosmetic field must not make a previously loadable config unloadable:
   // an empty `description:` in YAML parses to null.
-  it.each([null, 2024, true])('ignores a non-string tag description (%s)', (description) => {
-    const dims = validateDimensions({ builtIn: [], tags: [{ tagName: 'team', label: 'Team', description }] });
+  it.each([null, 2024, true])('ignores a non-string tag or built-in description (%s)', (description) => {
+    const dims = validateDimensions({
+      builtIn: [{ name: 'svc', label: 'Service', field: 'service', description }],
+      tags: [{ tagName: 'team', label: 'Team', description }],
+    });
     expect(dims.tags[0]).not.toHaveProperty('description');
+    expect(dims.builtIn[0]).not.toHaveProperty('description');
   });
 
   it('keeps a string tag description', () => {

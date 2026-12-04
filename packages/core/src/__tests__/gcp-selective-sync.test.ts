@@ -724,6 +724,22 @@ describe('syncGcpSelectedFiles', () => {
     expect(Object.keys(etags !== null && typeof etags === 'object' ? etags : {}).sort()).toEqual(['2026-01', '2026-02']);
   });
 
+  it('files a key with no partition folder of its own under the folder it is synced from, not the ancestor token', async () => {
+    // The rsync source is the key's LAST billing_period= folder, so the
+    // period must be that folder's too, or 2026-03 is installed as 2025-12.
+    nextProcess(dest => writeBqShard(dest, 1));
+
+    await syncGcpSelectedFiles({
+      bucketPath: 'gs://focus-export/old_billing_period=2025-12/daily', providerName, dataDir, expectedDataType: 'daily',
+      files: [file('old_billing_period=2025-12/daily/billing_period=2026-03/part/shard-000000000000.parquet', 'crc-mar')],
+    });
+
+    const argv: unknown = mockSpawn.mock.calls[0]?.[1];
+    expect(Array.isArray(argv) ? String(argv[2]) : '').toBe('gs://focus-export/old_billing_period=2025-12/daily/billing_period=2026-03/');
+    expect(await readdir(rawPeriodDir('2026-03'))).toEqual(['part-0.parquet']);
+    await expect(readdir(rawPeriodDir('2025-12'))).rejects.toThrow();
+  });
+
   it.each([
     ['!', 'team!x'],
     ['NUL', 'team\u0000x'],
