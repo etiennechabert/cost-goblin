@@ -61,7 +61,7 @@ class FakeEngine {
   readonly calls: QueryCall[] = [];
   cardinality: Answer = { rows: [{ account_id: 3n, service: 4n, row_count: 10_000n }] };
   totals: readonly RawRow[] = [];
-  daily: readonly RawRow[] = [];
+  daily: Answer = { rows: [] };
   dailyCosts: (params: readonly unknown[]) => readonly RawRow[] | Promise<readonly RawRow[]> = () => [];
 
   async run(sql: string, params: readonly unknown[], materialized?: boolean): Promise<RawRow[]> {
@@ -71,7 +71,11 @@ class FakeEngine {
       if ('reject' in answer) throw answer.reject;
       return [...answer.rows];
     }
-    if (sql.startsWith('WITH per_day')) return [...this.daily];
+    if (sql.startsWith('WITH per_day')) {
+      const answer = this.daily;
+      if ('reject' in answer) throw answer.reject;
+      return [...answer.rows];
+    }
     if (sql.includes('AS total')) return [...this.totals];
     if (sql.includes('AS group_name')) return [...await this.dailyCosts(params)];
     throw new Error(`unexpected query: ${sql.slice(0, 80)}`);
@@ -463,6 +467,16 @@ describe('BaselineStore — manual baselines', () => {
     await expect(store.create(deps, { scope: { kind: 'view', viewId: 'v-1' } })).rejects.toThrow('A baseline for this scope already exists.');
   });
 
+  it('leaves no baseline behind when the query creating it fails, so a retry is not a duplicate', async () => {
+    engine.dailyCosts = () => Promise.reject(new Error('duckdb exploded'));
+
+    await expect(store.create(deps, { scope: filterScope({ service: ['EC2'] }) })).rejects.toThrow('duckdb exploded');
+    expect((await store.list(deps, {})).total).toBe(0);
+
+    engine.dailyCosts = () => [];
+    await expect(store.create(deps, { scope: filterScope({ service: ['EC2'] }) })).resolves.toMatchObject({ scopeLabel: 'EC2' });
+  });
+
   it('treats a scope listing the same values in another order as the same scope', async () => {
     await store.create(deps, { scope: filterScope({ service: ['S3', 'EC2'] }) });
     await expect(store.create(deps, { scope: filterScope({ service: ['EC2', 'S3'] }) })).rejects.toThrow('already exists');
@@ -547,34 +561,6 @@ describe('BaselineStore — discovery', () => {
     engine = new FakeEngine();
   });
 
-  it('skips discovery without a provider, leaving each baseline without history', async () => {
-    await writeState(dir, {
-      baselines: [svcSpec('manual', 'EC2'), { ...svcSpec('found', 'S3'), source: 'discovered' }],
-    });
-    const store = new BaselineStore(dir, clock);
-    const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve([]) });
-
-    await store.recompute(deps);
-
-    expect(engine.calls).toEqual([]);
-    expect(store.getStatus().state).toBe('idle');
-    const { items } = await store.list(deps, {});
-    expect(ids(items).sort()).toEqual(['found', 'manual']);
-    for (const r of items) expect(r.status).toBe('insufficient-data');
-    await expect(store.getSnapshots(deps, 'manual')).resolves.toEqual([]);
-  });
-
-  it('skips discovery when no synced month falls inside the lookback', async () => {
-    const store = new BaselineStore(dir, clock);
-    const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve([{ name: PROVIDER, type: 'aws', availablePeriods: ['2020-01'] }]) });
-    const created = await store.create(deps, { scope: filterScope({ service: ['EC2'] }) });
-
-    await store.recompute(deps);
-
-    expect(engine.calls).toEqual([]);
-    expect((await store.getDetail(deps, created.spec.id))?.dailyHistory).toEqual([]);
-  });
-
   it('discovers nothing when no built-in dimension is enabled', async () => {
     const store = new BaselineStore(dir, clock);
     const deps = makeDeps(dir, engine, { getQueryDimensions: () => Promise.resolve({ builtIn: [], tags: [{ tagName: 'team', label: 'Team' }] }) });
@@ -586,22 +572,29 @@ describe('BaselineStore — discovery', () => {
     expect((await store.list(deps, {})).total).toBe(0);
   });
 
-  it('falls back to every enabled built-in when the cardinality probe fails or comes back empty', async () => {
+  it('falls back to every enabled built-in when the cardinality probe comes back empty', async () => {
     engine.totals = [{ account_id: '111', service: 'EC2', total: 5000 }];
+    engine.cardinality = { rows: [] };
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, engine);
 
-    for (const cardinality of [{ reject: 'probe timed out' }, { rows: [] }] satisfies Answer[]) {
-      engine.cardinality = cardinality;
-      const stateDir = await newStateDir();
-      const store = new BaselineStore(stateDir, clock);
-      const deps = makeDeps(stateDir, engine);
+    await store.recompute(deps);
 
-      await store.recompute(deps);
-
-      const [record] = (await store.list(deps, {})).items;
-      expect(record?.spec.source).toBe('discovered');
-      expect(filterValues(record?.spec.scope ?? { kind: 'filter', filters: {} })).toEqual({ account_id: ['111'], service: ['EC2'] });
-    }
+    const [record] = (await store.list(deps, {})).items;
+    expect(record?.spec.source).toBe('discovered');
+    expect(filterValues(record?.spec.scope ?? { kind: 'filter', filters: {} })).toEqual({ account_id: ['111'], service: ['EC2'] });
     expect(engine.callsOf('totals').every(c => c.sql.includes('AS account_id') && c.sql.includes('AS service'))).toBe(true);
+  });
+
+  it('runs no cardinality probe when a grain override is set, since only the automatic grain reads it', async () => {
+    await writeState(dir, { config: { grainDimensions: ['service'] } });
+    engine.totals = [{ service: 'EC2', total: 5000 }];
+    const store = new BaselineStore(dir, clock);
+
+    await store.recompute(makeDeps(dir, engine));
+
+    expect(engine.callsOf('probe')).toEqual([]);
+    expect(engine.callsOf('totals')).toHaveLength(1);
   });
 
   it('never mints a discovered duplicate of a manually pinned scope, and refreshes the manual one too', async () => {
@@ -710,6 +703,270 @@ describe('BaselineStore — discovery', () => {
   });
 });
 
+describe('BaselineStore — a recompute rewrites a baseline only from data it read', () => {
+  /** A discovered scope at this file's grain (account_id × service). */
+  const grainScope = (account: string, service: string): unknown => ({ kind: 'filter', filters: { account_id: [account], service: [service] } });
+  const TREND_SPECS: readonly Record<string, unknown>[] = [
+    svcSpec('manual', 'EC2'),
+    specJson('view', { kind: 'view', viewId: 'v-1' }),
+    // Noted, so the user has invested in it: discovery keeps it when its tuple vanishes.
+    specJson('noted', grainScope('111', 'S3'), { source: 'discovered' }),
+    specJson('untouched', grainScope('222', 'Lambda'), { source: 'discovered' }),
+  ];
+  const TREND_IDS = TREND_SPECS.map(s => String(s['id']));
+
+  /** A trend no query can rebuild: one snapshot a day, the last on 2026-03-01
+   *  (a run appends its own for 2026-03-04). */
+  function trend(cost: number): Record<string, unknown>[] {
+    return ['2026-02-27', '2026-02-28', '2026-03-01'].map((date, i) => ({
+      date, lower: cost - 2, upper: cost + 2, current: cost + i, potential: 1, realized: 0.5, status: 'in-band',
+    }));
+  }
+
+  interface Seeded { readonly specsText: string; readonly dataText: string; readonly data: Record<string, unknown> }
+
+  /** Persist TREND_SPECS, each with a three-day history and a snapshot trend. */
+  async function seedTrends(dir: string, config: unknown = null): Promise<Seeded> {
+    const data = {
+      version: 1,
+      history: Object.fromEntries(TREND_IDS.map((id, i) => [id, series(3, '2026-03-01', () => 10 + i)])),
+      snapshots: Object.fromEntries(TREND_IDS.map((id, i) => [id, trend(10 + i)])),
+    };
+    await writeState(dir, {
+      version: 1,
+      config,
+      baselines: TREND_SPECS,
+      meta: { noted: { triage: { notes: [{ at: '2026-02-01T00:00:00.000Z', text: 'lifecycle rule pending' }] } } },
+    }, data);
+    return { specsText: await readFile(join(dir, 'baselines.json'), 'utf-8'), dataText: await readFile(join(dir, 'baselines-data.json'), 'utf-8'), data };
+  }
+
+  async function filesOf(dir: string): Promise<{ readonly specsText: string; readonly dataText: string }> {
+    return { specsText: await readFile(join(dir, 'baselines.json'), 'utf-8'), dataText: await readFile(join(dir, 'baselines-data.json'), 'utf-8') };
+  }
+
+  /** `id`'s history and snapshots, as the seed wrote them. */
+  async function expectSeeded(store: BaselineStore, deps: BaselineEngineDeps, seeded: Seeded, id: string): Promise<void> {
+    const detail = await store.getDetail(deps, id);
+    expect(detail?.dailyHistory).toEqual(seededPart(seeded, 'history', id));
+    expect(detail?.snapshots).toEqual(seededPart(seeded, 'snapshots', id));
+  }
+
+  function seededPart(seeded: Seeded, part: 'history' | 'snapshots', id: string): unknown {
+    const byId: unknown = seeded.data[part];
+    return typeof byId === 'object' && byId !== null ? Object.entries(byId).find(([k]) => k === id)?.[1] : undefined;
+  }
+
+  let dir = '';
+  let engine: FakeEngine;
+
+  beforeEach(async () => {
+    dir = await newStateDir();
+    engine = new FakeEngine();
+  });
+
+  // Neither state says anything about a scope's spend: getQueryProviders maps
+  // an unreadable costgoblin.yaml to [], and a provider whose months were
+  // pruned (or haven't synced yet) has none in the window.
+  const NO_DATA: readonly { readonly label: string; readonly providers: readonly ProviderSourceSpec[]; readonly reason: string }[] = [
+    { label: 'no provider can be read', providers: [], reason: 'no billing provider is configured, or its configuration could not be read' },
+    {
+      label: 'no month in the window is synced',
+      providers: [{ name: PROVIDER, type: 'aws', availablePeriods: ['2020-01'] }],
+      reason: `no billing data is synced locally for ${LOOKBACK_START} to ${QUERY_END}`,
+    },
+  ];
+
+  describe.each(NO_DATA)('when $label', ({ providers, reason }) => {
+    const message = `${reason} — baselines left unchanged`;
+
+    it('a full recompute fails, runs no query and leaves every baseline as it was', async () => {
+      const seeded = await seedTrends(dir);
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(providers) });
+      const statuses: BaselineRecomputeStatus[] = [];
+      store.onStatusChanged(s => { statuses.push(s); });
+
+      await store.recompute(deps);
+
+      expect(engine.calls).toEqual([]);
+      expect(store.getStatus()).toEqual({ state: 'error', message, lastRun: null });
+      expect(statuses.some(s => s.state === 'running')).toBe(true);
+      await expect(filesOf(dir)).resolves.toEqual({ specsText: seeded.specsText, dataText: seeded.dataText });
+      // Memory is intact too: the next save (any edit) writes the seeded trends back.
+      await store.update(deps, 'manual', { name: 'EC2 spend' });
+      await expect(readJsonObject(join(dir, 'baselines-data.json'))).resolves.toEqual(seeded.data);
+    });
+
+    it('a start-fresh recompute wipes no discovered baseline and fails', async () => {
+      const seeded = await seedTrends(dir);
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(providers) });
+
+      await store.recompute(deps, { startFresh: true });
+
+      expect(store.getStatus()).toMatchObject({ state: 'error', message });
+      expect(ids((await store.list(deps, {})).items).sort()).toEqual([...TREND_IDS].sort());
+      await expect(filesOf(dir)).resolves.toEqual({ specsText: seeded.specsText, dataText: seeded.dataText });
+    });
+
+    it('recomputing one baseline fails and leaves it as it was', async () => {
+      const seeded = await seedTrends(dir);
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(providers) });
+
+      await store.recompute(deps, { only: 'view' });
+
+      expect(store.getStatus()).toMatchObject({ state: 'error', message });
+      await expectSeeded(store, deps, seeded, 'view');
+      await expect(filesOf(dir)).resolves.toEqual({ specsText: seeded.specsText, dataText: seeded.dataText });
+    });
+
+    it('still creates a baseline, with no stats until data can be read', async () => {
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(providers) });
+
+      const created = await store.create(deps, { scope: filterScope({ service: ['EC2'] }) });
+
+      expect(created.stats).toBeNull();
+      expect(created.status).toBe('insufficient-data');
+      expect(engine.calls).toEqual([]);
+    });
+  });
+
+  it('a failed cardinality probe fails the run instead of widening the grain', async () => {
+    const seeded = await seedTrends(dir);
+    engine.cardinality = { reject: 'probe timed out' };
+    engine.totals = [{ account_id: '333', service: 'EC2', total: 5000 }];
+    const store = new BaselineStore(dir, clock);
+
+    await store.recompute(makeDeps(dir, engine));
+
+    expect(store.getStatus()).toEqual({ state: 'error', message: 'probe timed out', lastRun: null });
+    expect(engine.callsOf('totals')).toEqual([]);
+    await expect(filesOf(dir)).resolves.toEqual({ specsText: seeded.specsText, dataText: seeded.dataText });
+  });
+
+  it('a start-fresh recompute whose discovery query fails wipes no discovered baseline', async () => {
+    const seeded = await seedTrends(dir);
+    engine.totals = [{ account_id: '333', service: 'EC2', total: 5000 }];
+    engine.daily = { reject: new Error('Query cancelled') };
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, engine);
+
+    await store.recompute(deps, { startFresh: true });
+
+    expect(store.getStatus()).toMatchObject({ state: 'error', message: 'Query cancelled' });
+    await expect(filesOf(dir)).resolves.toEqual({ specsText: seeded.specsText, dataText: seeded.dataText });
+    // Not wiped in memory either, so the next save can't persist a wipe.
+    await store.update(deps, 'manual', { name: 'EC2 spend' });
+    expect(ids((await store.list(deps, {})).items).sort()).toEqual([...TREND_IDS].sort());
+  });
+
+  it('keeps the baselines a missing provider may hold, while those with rows refresh', async () => {
+    const seeded = await seedTrends(dir);
+    // aws-second has nothing synced: a tuple or scope with no rows may just be its.
+    const partial: readonly ProviderSourceSpec[] = [...SYNCED, { name: asProviderName('aws-second'), type: 'aws', availablePeriods: [] }];
+    engine.totals = [{ account_id: '333', service: 'EC2', total: 5000 }];
+    engine.daily = { rows: [{ date: '2026-03-01', account_id: '333', service: 'EC2', cost: 30 }] };
+    engine.dailyCosts = (params) => (params.includes('EC2') ? [{ date: '2026-03-01', group_name: 'EC2', cost: 20 }] : []);
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(partial) });
+
+    await store.recompute(deps);
+
+    expect(store.getStatus().state).toBe('idle');
+    expect((await store.getDetail(deps, 'manual'))?.dailyHistory).toEqual([{ date: '2026-03-01', cost: 20 }]);
+    // Neither vanished nor spent nothing: the view's query found no rows, and
+    // discovery didn't see the two discovered tuples.
+    for (const id of ['view', 'noted', 'untouched']) await expectSeeded(store, deps, seeded, id);
+    expect((await store.list(deps, {})).total).toBe(TREND_IDS.length + 1);
+  });
+
+  it('drops the trend of a scope whose query over synced data finds no spend', async () => {
+    await seedTrends(dir);
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, engine);
+
+    await store.recompute(deps, { only: 'manual' });
+
+    expect(store.getStatus().state).toBe('idle');
+    const detail = await store.getDetail(deps, 'manual');
+    expect(detail?.dailyHistory).toEqual([]);
+    expect(detail?.snapshots).toEqual([]);
+  });
+
+  it('snapshots no discovered baseline from stale history when discovery finds no grain', async () => {
+    // An override naming a dimension that isn't enabled resolves to no grain.
+    const seeded = await seedTrends(dir, { grainDimensions: ['region'] });
+    engine.dailyCosts = () => [{ date: '2026-03-01', group_name: 'x', cost: 20 }];
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, engine);
+
+    await store.recompute(deps);
+
+    expect(store.getStatus().state).toBe('idle');
+    await expectSeeded(store, deps, seeded, 'untouched');
+    // The one the user noted is refreshed by its own query instead.
+    const noted = await store.getDetail(deps, 'noted');
+    expect(noted?.dailyHistory).toEqual([{ date: '2026-03-01', cost: 20 }]);
+    expect(noted?.snapshots.map(s => String(s.date)).at(-1)).toBe('2026-03-04');
+  });
+
+  it('keeps and refreshes a user-edited discovered baseline that fell under the auto-ignore threshold', async () => {
+    const seeded = await seedTrends(dir);
+    // S3 fell to $50 over the year: the daily discovery query no longer fetches it.
+    engine.totals = [{ account_id: '111', service: 'S3', total: 50 }, { account_id: '222', service: 'Lambda', total: 5000 }];
+    engine.daily = { rows: [{ date: '2026-03-01', account_id: '222', service: 'Lambda', cost: 14 }] };
+    engine.dailyCosts = (params) => (params.includes('S3') ? [{ date: '2026-03-01', group_name: '111', cost: 0.1 }] : []);
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, engine);
+
+    await store.recompute(deps);
+
+    const noted = await store.getDetail(deps, 'noted');
+    expect(noted?.record.triageStatus).toBe('ignored');
+    expect(noted?.dailyHistory).toEqual([{ date: '2026-03-01', cost: 0.1 }]);
+    const seededSnapshots = seededPart(seeded, 'snapshots', 'noted');
+    expect(noted?.snapshots.slice(0, 3)).toEqual(seededSnapshots);
+    expect(noted?.snapshots.map(s => String(s.date)).at(-1)).toBe('2026-03-04');
+  });
+
+  it('gives discovered baselines the cost basis their queries ran with', async () => {
+    let reads = 0;
+    // The user saves a new cost scope while discovery runs.
+    const deps = makeDeps(dir, engine, {
+      getCostScope: () => Promise.resolve(reads++ === 0 ? COST_SCOPE : { costMetric: 'effective', rules: [], lagDays: 9 }),
+    });
+    engine.totals = [{ account_id: '111', service: 'EC2', total: 5000 }];
+    const store = new BaselineStore(dir, clock);
+
+    await store.recompute(deps);
+
+    const [record] = (await store.list(deps, {})).items;
+    expect(record?.spec.basis).toEqual({ costMetric: 'billed', rules: [], lagDays: 2 });
+  });
+
+  it("computes each baseline's snapshot with the edits the user made while the run was going", async () => {
+    const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, engine);
+    const first = await store.create(deps, { scope: filterScope({ service: ['svc-a'] }) });
+    const second = await store.create(deps, { scope: filterScope({ service: ['svc-b'] }) });
+    const days = series(40, '2026-03-01', () => 10);
+    engine.dailyCosts = async (params) => {
+      if (params.includes('svc-a')) await store.update(deps, second.spec.id, { manualBand: { mode: 'absolute', lower: 1, upper: 2 } });
+      return days.map(d => ({ ...d, group_name: 'x' }));
+    };
+
+    await store.recompute(deps);
+
+    expect(store.getStatus().state).toBe('idle');
+    const last = (await store.getSnapshots(deps, second.spec.id)).at(-1);
+    expect(last).toMatchObject({ date: '2026-03-04', lower: 1, upper: 2 });
+    expect((await store.getSnapshots(deps, first.spec.id)).at(-1)?.date).toBe('2026-03-04');
+  });
+});
+
 describe('BaselineStore — rollup routing', () => {
   const ORG_ACCOUNTS = JSON.stringify({ accounts: [{ id: '111', ouPath: 'Engineering', tags: {} }] });
   const ROLLUP = "read_parquet(['/data/aws-main/rollup/daily-2026-03/rollup.parquet'])";
@@ -803,6 +1060,26 @@ describe('BaselineStore — getDrift', () => {
     const stale = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve([{ name: PROVIDER, type: 'aws', availablePeriods: ['2020-01'] }]) });
     await expect(store.getDrift(stale, created.spec.id, 'account_id')).resolves.toEqual([]);
     expect(engine.calls).toHaveLength(before);
+  });
+
+  it('returns no drift rows when the two windows read different providers', async () => {
+    const dir = await newStateDir();
+    const engine = new FakeEngine();
+    engine.dailyCosts = () => [{ date: '2025-06-15', group_name: '111', cost: 365 }];
+    const store = new BaselineStore(dir, clock);
+    const created = await store.create(makeDeps(dir, engine), { scope: filterScope({ service: ['EC2'] }) });
+    const second = asProviderName('aws-second');
+    // Sync stopped in mid-2025 (for every provider, then for one of two): the
+    // band window reads data the trailing one can't, which would read as every
+    // child's spend dropping.
+    const cases: readonly (readonly ProviderSourceSpec[])[] = [
+      [{ name: PROVIDER, type: 'aws', availablePeriods: ['2025-06'] }],
+      [...SYNCED, { name: second, type: 'aws', availablePeriods: ['2025-06'] }],
+    ];
+    for (const providers of cases) {
+      const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(providers) });
+      await expect(store.getDrift(deps, created.spec.id, 'account_id')).resolves.toEqual([]);
+    }
   });
 
   it('shows a child that spent only in the band window as a full drop, under the default lag', async () => {
