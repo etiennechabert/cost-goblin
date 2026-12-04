@@ -163,9 +163,14 @@ type StateRead<T> =
  *  read the system refuses for a moment is retried, and any other read
  *  failure rejects and leaves the file alone. A file that doesn't parse as
  *  what it should hold (a write torn by an older build, a hand edit) is moved
- *  aside, bytes kept, so the store can start it afresh. A file from a newer
- *  format rejects: it must be neither half-read nor overwritten. */
-async function readStateDoc<T>(path: string, parse: (doc: StateDoc) => T | null): Promise<StateRead<T>> {
+ *  aside, bytes kept, so the store can start it afresh, once `beforeSetAside`
+ *  has moved aside what must go with it. A file from a newer format rejects:
+ *  it must be neither half-read nor overwritten. */
+async function readStateDoc<T>(
+  path: string,
+  parse: (doc: StateDoc) => T | null,
+  beforeSetAside: () => Promise<void> = () => Promise.resolve(),
+): Promise<StateRead<T>> {
   const text = await ifExists(() => readFile(path, 'utf-8'));
   if (text === null) return { status: 'missing' };
   // Some Windows editors save a hand-edited file with a UTF-8 BOM.
@@ -176,6 +181,7 @@ async function readStateDoc<T>(path: string, parse: (doc: StateDoc) => T | null)
   }
   const doc = raw === null ? null : parse(raw);
   if (doc !== null) return { status: 'ok', doc };
+  await beforeSetAside();
   await quarantineFile(path, `baselines: ${basename(path)} could not be read; starting it afresh`);
   return { status: 'set-aside' };
 }
@@ -350,16 +356,17 @@ export class BaselineStore {
       return;
     }
     if (this.loadState.status !== 'loading') {
-      const done = this.readPersisted(deps).then(
-        (state) => { this.commit(state); this.loadState = { status: 'loaded' }; },
-        (err: unknown) => {
+      // The catch also takes a throw from commit(), so no failure can leave the
+      // state at 'loading' with a settled promise that every access rejects on.
+      const done = this.readPersisted(deps)
+        .then((state) => { this.commit(state); this.loadState = { status: 'loaded' }; })
+        .catch((err: unknown) => {
           this.loadState = { status: 'failed' };
           logger.error('baselines: could not load the saved baselines; retrying on the next access', {
             error: err instanceof Error ? err.message : String(err),
           });
           throw err;
-        },
-      );
+        });
       this.loadState = { status: 'loading', done };
     }
     await this.loadState.done;
@@ -368,23 +375,24 @@ export class BaselineStore {
   /** Read both state files and the dimensions, committing nothing: a failure
    *  here leaves the store empty and unloaded. */
   private async readPersisted(deps: BaselineEngineDeps): Promise<PersistedState> {
-    const specs = await readStateDoc(this.specsPath(), parseSpecsDoc);
+    // The data file's history and snapshots belong to a specs file set aside:
+    // they go with it, so restoring it by hand restores their trend too. The
+    // data file goes first: a specs file that then can't be moved is read
+    // again on the next load, rather than leave its data to be read (and
+    // dropped as orphaned) without it.
+    const specs = await readStateDoc(this.specsPath(), parseSpecsDoc, () => this.setAsideDataFile());
     // Before the much larger data file: the lookup is the load's other way to fail.
     const dimensions = specs.status === 'ok' ? await deps.getQueryDimensions() : null;
-    // The data file's history belongs to the specs just set aside: it goes
-    // with them, so restoring them by hand restores their trend too.
-    const data = specs.status === 'set-aside' ? await this.setAsideDataFile() : await readStateDoc(this.dataPath(), parseDataDoc);
+    const data: StateRead<DataDoc> = specs.status === 'set-aside' ? { status: 'set-aside' } : await readStateDoc(this.dataPath(), parseDataDoc);
     await this.primeOrgDigest(deps);
     return { specs, dimensions, data };
   }
 
-  private async setAsideDataFile(): Promise<StateRead<DataDoc>> {
+  private async setAsideDataFile(): Promise<void> {
     try {
       await quarantineFile(this.dataPath(), 'baselines: baselines-data.json goes with the baselines.json set aside');
-      return { status: 'set-aside' };
     } catch (err: unknown) {
-      if (isEnoent(err)) return { status: 'missing' };
-      throw err;
+      if (!isEnoent(err)) throw err;
     }
   }
 
@@ -427,9 +435,18 @@ export class BaselineStore {
    *  rejoins before create()'s duplicate check or discovery sees its scope. */
   private async reviveHiddenSpecs(deps: BaselineEngineDeps): Promise<void> {
     if (this.hiddenSpecs.size === 0) return;
-    // Opportunistic: an unreadable dimensions config just leaves them hidden.
-    const dimensions = await deps.getQueryDimensions().catch(() => null);
-    if (dimensions !== null) this.admitValidSpecs(dimensions);
+    // Opportunistic: an unreadable dimensions config leaves them hidden, and
+    // is reported rather than read as one that has none of their dimensions.
+    let dimensions: DimensionsConfig;
+    try {
+      dimensions = await deps.getQueryDimensions();
+    } catch (err: unknown) {
+      logger.warn('baselines: could not read the dimensions to revalidate hidden baselines; they stay hidden', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return;
+    }
+    this.admitValidSpecs(dimensions);
   }
 
   private ingestSpecMeta(id: string, m: StateDoc): void {
@@ -477,6 +494,10 @@ export class BaselineStore {
       config: this.userConfig,
       baselines: [...this.specs.values(), ...[...this.hiddenSpecs.values()].map((h) => h.entry)],
       meta,
+      // The ids written back while they fail validation, so the MCP tools,
+      // which read this file without the dimensions, list them no more than
+      // the app does. Advisory: a load here re-validates every entry.
+      ...(this.hiddenSpecs.size > 0 ? { hidden: [...this.hiddenSpecs.keys()] } : {}),
     };
     // Never written in place: a torn baselines.json is the user's baselines lost.
     const writes = [replaceFile(this.specsPath(), JSON.stringify(specsDoc, null, 2), { inPlaceFallback: false })];
@@ -661,13 +682,14 @@ export class BaselineStore {
       // With no cost data readable yet it stays insufficient-data until a
       // recompute that can read some: creating it must not fail.
       await this.recomputeOne(deps, spec);
+      await this.save();
     } catch (err: unknown) {
-      // A failed query leaves no phantom spec behind: it would block the retry
-      // as a duplicate scope, and the next save would persist it.
+      // A failed query or save leaves no phantom spec behind: the caller is
+      // told the create failed, yet it would block the retry as a duplicate
+      // scope, and the next save would persist it.
       this.forget(spec.id);
       throw err;
     }
-    await this.save();
     const accountMap = await deps.getAccountMap();
     const orgTree = (await deps.getOrgTreeConfig()).tree;
     return this.deriveRecord(spec, accountMap, orgTree);
@@ -1084,8 +1106,13 @@ export class BaselineStore {
     for (const r of rows) byDay.set(str(r['date']).slice(0, 10), (byDay.get(str(r['date']).slice(0, 10)) ?? 0) + num(r['cost']));
     const points: BaselineDailyPoint[] = [...byDay.entries()].map(([date, cost]) => ({ date: asDateString(date), cost: asDollars(cost) }));
     if (points.length === 0 && coverage.kind === 'partial') return coverage.reason;
-    this.histories.set(spec.id, clampHistory(points, dateRange.end));
-    this.finalizeFromHistory(spec);
+    // Read the spec again after the awaits: one deleted meanwhile gets no
+    // history back, and one edited meanwhile (a manual band, say) is
+    // snapshotted with the edit.
+    const live = this.specs.get(spec.id);
+    if (live === undefined) return null;
+    this.histories.set(live.id, clampHistory(points, dateRange.end));
+    this.finalizeFromHistory(live);
     return null;
   }
 
@@ -1403,7 +1430,9 @@ const LEGACY_TRIAGE: Readonly<Record<string, BaselineTriageStatus>> = {
 function parseTriageStatus(v: unknown): BaselineTriageStatus | null {
   const s = str(v);
   for (const t of BASELINE_TRIAGE_STATUSES) if (t === s) return t;
-  return LEGACY_TRIAGE[s] ?? null;
+  // Own keys only: "constructor" or "toString" in a hand-edited file would
+  // otherwise read Object.prototype's function as a status.
+  return Object.hasOwn(LEGACY_TRIAGE, s) ? LEGACY_TRIAGE[s] ?? null : null;
 }
 
 function parseStatusChange(raw: Record<string, unknown>): { from: BaselineTriageStatus; to: BaselineTriageStatus } {

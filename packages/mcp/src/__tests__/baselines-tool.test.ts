@@ -251,6 +251,18 @@ describe('list_baselines with missing or malformed state', () => {
     expect(resultText(await getBaselineDrift(ctx, { id: 'b1' }))).toContain('15');
   });
 
+  // The app writes back a spec that fails validation (its dimension has gone)
+  // and names it in `hidden`: it is no baseline the app shows.
+  it('leaves out the specs the app keeps hidden, in both tools', async () => {
+    const ctx = await stateWith({
+      specs: JSON.stringify({ baselines: [{ id: 'b1' }, { id: 'gone', name: 'Old region' }], hidden: ['gone', 7] }),
+      data: JSON.stringify({ history: { gone: [{ date: '2026-02-01', cost: 10 }] } }),
+    });
+    const rows = parseJsonResult(resultText(await listBaselines(ctx, { format: 'json' }))).tables[0]?.rows ?? [];
+    expect(rows.map(r => r['id'])).toEqual(['b1']);
+    expect(resultText(await getBaselineDrift(ctx, { id: 'gone' }))).toContain('No matching baseline');
+  });
+
   it('labels a spec with no id and a non-string name by its scope', async () => {
     const ctx = await stateWith({ specs: JSON.stringify({ baselines: [{ name: 42, scope: { filters: { team: ['a', 1] } } }] }) });
     const rows = parseJsonResult(resultText(await listBaselines(ctx, { format: 'json' }))).tables[0]?.rows ?? [];

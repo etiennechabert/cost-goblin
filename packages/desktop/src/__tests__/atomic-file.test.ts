@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@costgoblin/core';
 import { quarantineFile, replaceFile } from '../main/atomic-file.js';
+import { errno } from './helpers/errno.js';
 
 // Every test runs against a real temp dir. The fs calls a replace goes through
 // are pass-through wrappers, so a test can fail one write or rename, or look at
@@ -35,7 +36,6 @@ const FALLBACK = { inPlaceFallback: true };
 let dir: string;
 let file: string;
 
-const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: injected`), { code });
 const sleptMs = (): unknown[] => vi.mocked(sleep).mock.calls.map(([ms]) => ms);
 /** Every path `writeFile` was asked to write, in order. */
 const writtenPaths = (): unknown[] => vi.mocked(writeFile).mock.calls.map(([path]) => path);

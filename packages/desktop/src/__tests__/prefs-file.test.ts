@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@costgoblin/core';
 import { updatePrefsFile } from '../main/handlers/prefs-file.js';
+import { errno } from './helpers/errno.js';
 
 // Every test runs against a real temp dir. The fs calls an update goes through
 // are pass-through wrappers, so a test can fail one read, write or rename, or
@@ -32,7 +33,6 @@ const RETRY_DELAYS_MS = [25, 50, 100];
 let dir: string;
 let prefsFile: string;
 
-const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: injected`), { code });
 const onDisk = (): unknown => JSON.parse(readFileSync(prefsFile, 'utf-8'));
 const sleptMs = (): unknown[] => vi.mocked(sleep).mock.calls.map(([ms]) => ms);
 /** Every path `writeFile` was asked to write, in order. */

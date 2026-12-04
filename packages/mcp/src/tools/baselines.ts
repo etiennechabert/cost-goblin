@@ -90,11 +90,18 @@ function parseBandConfig(config: unknown): { lowerPct: number; upperPct: number;
   return { lowerPct, upperPct, windowDays };
 }
 
-function parseSpecs(baselines: unknown): Spec[] {
+/** The ids the app writes back while they fail validation (their scope names a
+ *  dimension that has since gone, say): hidden in the app, so here too. */
+function parseHidden(hidden: unknown): ReadonlySet<string> {
+  return new Set(Array.isArray(hidden) ? hidden.filter((v): v is string => typeof v === 'string') : []);
+}
+
+function parseSpecs(baselines: unknown, hidden: ReadonlySet<string>): Spec[] {
   const specs: Spec[] = [];
   if (!Array.isArray(baselines)) return specs;
   for (const s of baselines) {
     if (!isRecord(s)) continue;
+    if (typeof s['id'] === 'string' && hidden.has(s['id'])) continue;
     specs.push({
       id: str(s['id']),
       name: typeof s['name'] === 'string' ? s['name'] : undefined,
@@ -127,7 +134,7 @@ async function load(ctx: McpContext): Promise<Loaded> {
   const specsRoot = isRecord(specsRaw) ? specsRaw : {};
   const dataRoot = isRecord(dataRaw) ? dataRaw : {};
   return {
-    specs: parseSpecs(specsRoot['baselines']),
+    specs: parseSpecs(specsRoot['baselines'], parseHidden(specsRoot['hidden'])),
     history: parseBaselineHistory(dataRoot['history']),
     snapshots: parseSnapshots(dataRoot['snapshots']),
     ...parseBandConfig(specsRoot['config']),

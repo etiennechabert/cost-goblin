@@ -26,6 +26,7 @@ import type {
 } from '@costgoblin/core';
 import { BaselineStore, type BaselineEngineDeps } from '../main/baselines-store.js';
 import type { RawRow } from '../main/duckdb-client.js';
+import { errno } from './helpers/errno.js';
 
 // Pass-through fs, so a case can fail one read, write or rename of a state
 // file. mockReset() in afterEach puts the pass-through back.
@@ -173,7 +174,6 @@ async function readJsonObject(path: string): Promise<Record<string, unknown>> {
   return { ...parsed };
 }
 
-const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: injected`), { code });
 
 /** The persisted spec entries of a baselines.json. */
 async function baselinesOf(path: string): Promise<Record<string, unknown>[]> {
@@ -251,6 +251,8 @@ describe('BaselineStore — persisted state', () => {
     const doc = await readJsonObject(join(dir, 'baselines.json'));
     expect(doc['baselines']).toContainEqual(tagged);
     expect(doc['baselines']).toHaveLength(3);
+    // Named, so the MCP tools leave it out as the app does.
+    expect(doc['hidden']).toEqual(['tagged']);
     expect(doc['meta']).toMatchObject({ tagged: { triageStatus: 'tracking', triage: { notes: [{ text: 'kept' }] } } });
     const data = await readJsonObject(join(dir, 'baselines-data.json'));
     expect(data['history']).toMatchObject({ tagged: series(2, QUERY_END, () => 3) });
@@ -549,6 +551,26 @@ describe('BaselineStore — persisted state', () => {
       expect((await readJsonObject(specsPath))['baselines']).toEqual([]);
     });
 
+    it('moves the data file aside first, so a failed move leaves both files for the next load to set aside together', async () => {
+      await fsActual.writeFile(specsPath, PERSISTED_TEXT.slice(0, 200));
+      vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+      vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+        if (from === dataPath) throw errno('EIO');
+        await fsActual.rename(from, to);
+      });
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+
+      await expect(store.list(deps, {})).rejects.toMatchObject({ code: 'EIO' });
+      expect(await setAside('baselines.json')).toEqual([]);
+      expect(await setAside('baselines-data.json')).toEqual([]);
+
+      await expect(store.list(deps, {})).resolves.toMatchObject({ total: 0 });
+      const [dataAside] = await setAside('baselines-data.json');
+      expect(await fsActual.readFile(join(dir, dataAside ?? '?'), 'utf-8')).toBe(DATA_TEXT);
+      expect(await setAside('baselines.json')).toHaveLength(1);
+    });
+
     it.each([
       ['torn mid-write', DATA_TEXT.slice(0, 40)],
       ['not an object', '"not an object"'],
@@ -587,6 +609,18 @@ describe('BaselineStore — persisted state', () => {
       expect(store.getConfigState().isCustom).toBe(false);
 
       expect(ids((await store.list(makeDeps(dir, new FakeEngine()), {})).items).sort()).toEqual(['found', 'manual']);
+    });
+
+    it('retries a load that failed while committing what it read', async () => {
+      await fsActual.writeFile(specsPath, JSON.stringify({ ...PERSISTED, baselines: [...PERSISTED.baselines, { name: 'no id' }] }));
+      vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+      vi.spyOn(logger, 'warn').mockImplementation(() => undefined).mockImplementationOnce(() => { throw new Error('log sink closed'); });
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+
+      await expect(store.list(deps, {})).rejects.toThrow('log sink closed');
+
+      expect(ids((await store.list(deps, {})).items).sort()).toEqual(['found', 'manual']);
     });
 
     it('makes concurrent first accesses share one load and see the whole state', async () => {
@@ -840,13 +874,18 @@ describe('BaselineStore — manual baselines', () => {
     await expect(store.create(deps, { scope: { kind: 'view', viewId: 'v-1' } })).rejects.toThrow('A baseline for this scope already exists.');
   });
 
-  it('leaves no baseline behind when the query creating it fails, so a retry is not a duplicate', async () => {
+  it('leaves no baseline behind when the query or the save creating it fails, so a retry is not a duplicate', async () => {
     engine.dailyCosts = () => Promise.reject(new Error('duckdb exploded'));
 
     await expect(store.create(deps, { scope: filterScope({ service: ['EC2'] }) })).rejects.toThrow('duckdb exploded');
     expect((await store.list(deps, {})).total).toBe(0);
 
     engine.dailyCosts = () => [];
+    vi.mocked(rename).mockRejectedValue(errno('EIO'));
+    await expect(store.create(deps, { scope: filterScope({ service: ['EC2'] }) })).rejects.toMatchObject({ code: 'EIO' });
+    expect((await store.list(deps, {})).total).toBe(0);
+
+    vi.mocked(rename).mockReset();
     await expect(store.create(deps, { scope: filterScope({ service: ['EC2'] }) })).resolves.toMatchObject({ scopeLabel: 'EC2' });
   });
 
@@ -1327,7 +1366,12 @@ describe('BaselineStore — a recompute rewrites a baseline only from data it re
     const second = await store.create(deps, { scope: filterScope({ service: ['svc-b'] }) });
     const days = series(40, '2026-03-01', () => 10);
     engine.dailyCosts = async (params) => {
-      if (params.includes('svc-a')) await store.update(deps, second.spec.id, { manualBand: { mode: 'absolute', lower: 1, upper: 2 } });
+      if (params.includes('svc-a')) {
+        // One edit lands while the baseline's own query runs, one before the
+        // next baseline's starts.
+        await store.update(deps, first.spec.id, { manualBand: { mode: 'absolute', lower: 3, upper: 4 } });
+        await store.update(deps, second.spec.id, { manualBand: { mode: 'absolute', lower: 1, upper: 2 } });
+      }
       return days.map(d => ({ ...d, group_name: 'x' }));
     };
 
@@ -1336,7 +1380,7 @@ describe('BaselineStore — a recompute rewrites a baseline only from data it re
     expect(store.getStatus().state).toBe('idle');
     const last = (await store.getSnapshots(deps, second.spec.id)).at(-1);
     expect(last).toMatchObject({ date: '2026-03-04', lower: 1, upper: 2 });
-    expect((await store.getSnapshots(deps, first.spec.id)).at(-1)?.date).toBe('2026-03-04');
+    expect((await store.getSnapshots(deps, first.spec.id)).at(-1)).toMatchObject({ date: '2026-03-04', lower: 3, upper: 4 });
   });
 });
 

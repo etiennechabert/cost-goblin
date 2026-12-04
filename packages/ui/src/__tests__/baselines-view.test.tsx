@@ -535,11 +535,12 @@ describe('Baselines — triage', () => {
     const api = new BaselinesApi();
     const { user } = renderView(api);
     await listReady();
-    api.listResult = () => rejectWith(new Error('baselines.json could not be read'));
+    // As the main process's rejection reaches the renderer: prefixed by Electron.
+    api.listResult = () => rejectWith(new Error("Error invoking remote method 'baselines:list': Error: baselines.json could not be read"));
 
     await user.click(screen.getByRole('button', { name: 'Triage new' }));
 
-    expect(await screen.findByText('baselines.json could not be read')).toBeDefined();
+    expect(await screen.findByText(/baselines\.json could not be read/)).toBeDefined();
     expect(api.listCalls).toContainEqual({ triage: 'new' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
