@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createS3Handle } from '../sync/s3-client.js';
 import type { S3Handle } from '../sync/s3-client.js';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Writable } from 'node:stream';
 import type { WriteStream } from 'node:fs';
 
 const mockSend = vi.fn();
@@ -45,6 +44,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  // clearAllMocks (each describe's beforeEach) keeps a queued …Once: reset it here.
+  mockSend.mockReset();
 });
 
 describe('S3 client (mocked) - listFiles', () => {
@@ -263,7 +264,7 @@ describe('S3 client (mocked) - listFiles', () => {
 
 describe('S3 client (mocked) - downloadFile', () => {
   let s3: S3Handle;
-  let mockWriteStream: WriteStream;
+  let mockWriteStream: WriteStream | undefined;
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -273,27 +274,30 @@ describe('S3 client (mocked) - downloadFile', () => {
 
     vi.mocked(mkdir).mockResolvedValue(undefined);
 
-    // Create a mock writable stream with WriteStream properties
-    mockWriteStream = Object.assign(
-      new Writable({
-        write(_chunk, _encoding, callback) {
-          callback();
-        },
-      }),
-      {
-        close: vi.fn(),
-        bytesWritten: 0,
-        path: '',
-        pending: false,
-      }
-    );
+    // A real WriteStream (the lint rule wants an instance its constructor built),
+    // opened on the null device: pipeline is mocked, so nothing is written.
+    const actualFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const writeStream = actualFs.createWriteStream(devNull);
+    mockWriteStream = writeStream;
 
-    vi.mocked(createWriteStream).mockReturnValue(mockWriteStream);
+    vi.mocked(createWriteStream).mockReturnValue(writeStream);
 
     // Default pipeline behavior: just resolve successfully
     vi.mocked(pipeline).mockResolvedValue(undefined);
 
     s3 = await createS3Handle('default', 'us-east-1');
+  });
+
+  afterEach(async () => {
+    // Unset when a beforeEach failed before opening it.
+    mockWriteStream?.destroy();
+    mockWriteStream = undefined;
+    const { mkdir } = await import('node:fs/promises');
+    const { createWriteStream } = await import('node:fs');
+    const { pipeline } = await import('node:stream/promises');
+    vi.mocked(mkdir).mockReset();
+    vi.mocked(createWriteStream).mockReset();
+    vi.mocked(pipeline).mockReset();
   });
 
   function createMockBody(chunks: Uint8Array[]): AsyncIterable<Uint8Array> {
