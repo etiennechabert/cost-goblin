@@ -6,16 +6,20 @@
 //   more, and no per-level or per-package rule shortens it. Grouping never
 //   weakens it: the cooldown filters each package's candidate versions before
 //   groups are formed. Security updates skip it by Dependabot's design, grouped
-//   or not, which is why .npmrc's `min-release-age` and the manual soak exist.
+//   or not. A cooldown.include list counts as shortening it: the soak then
+//   covers only the packages it names.
 //
-// - Every update landing in a group. Dependabot gives a package to its most
-//   specific matching group, but only weighs groups whose update-types overlap
-//   (dependabot-core's DependencyGroupEngine). So a named group limited to some
-//   update types, beside a catch-all "*" group with no update-types, takes the
-//   package away from the catch-all for every update type and then drops the
-//   types it doesn't list: Electron minors arrived as their own PRs (#866, #870)
-//   behind an Electron-majors-only group. And catch-alls that list
-//   update-types must cover major, minor and patch between them.
+// - Every update landing in a group, bar what a catch-all deliberately
+//   excludes (the exporter's BigQuery client). Dependabot gives a package to
+//   its most specific matching group, but only weighs groups whose update-types
+//   overlap (dependabot-core's DependencyGroupEngine). So a named group limited
+//   to some update types, beside a catch-all "*" group with no update-types,
+//   takes the package away from the catch-all for every update type and then
+//   drops the types it doesn't list: Electron minors arrived as their own PRs
+//   (#866, #870) behind an Electron-majors-only group. Catch-alls that list update-types
+//   must cover major, minor and patch between them, and a named group that
+//   shares a type with one of them takes its packages for all of that
+//   catch-all's types, so it must list them all.
 //
 // Each checker is a pure function over parsed YAML, self-tested on inline YAML
 // first, so one that silently matches nothing can't pass the real file.
@@ -42,13 +46,16 @@ function cooldownViolations(config) {
   const out = [];
   for (const entry of config.updates ?? []) {
     const cooldown = entry.cooldown;
-    if (cooldown === undefined) {
+    if (cooldown === undefined || cooldown === null) {
       out.push(`${label(entry)}: no cooldown`);
       continue;
     }
     for (const [key, value] of Object.entries(cooldown)) {
-      if (key === 'include') continue;
-      if (key === 'exclude') {
+      if (key === 'include') {
+        if (!(Array.isArray(value) && value.includes('*'))) {
+          out.push(`${label(entry)}: cooldown.include limits the soak to the packages it lists`);
+        }
+      } else if (key === 'exclude') {
         out.push(`${label(entry)}: cooldown.exclude lets packages skip the soak`);
       } else if (!(typeof value === 'number' && value >= MIN_COOLDOWN_DAYS)) {
         out.push(`${label(entry)}: cooldown.${key} is ${String(value)}, under ${MIN_COOLDOWN_DAYS} days`);
@@ -75,14 +82,29 @@ function strandedUpdateViolations(config) {
       if (missing.length > 0) {
         out.push(`${label(entry)}: no catch-all group takes ${missing.join(', ')} updates`);
       }
-      continue;
     }
     for (const [name, group] of versionGroups) {
-      if (!isCatchAll(group) && group['update-types'] !== undefined) {
+      const types = group['update-types'];
+      if (isCatchAll(group) || types === undefined) continue;
+      if (untypedCatchAll) {
         out.push(
           `${label(entry)}: group ${name} lists update-types beside a catch-all without them, ` +
             'so the update types it leaves out come as ungrouped PRs',
         );
+        continue;
+      }
+      // A typed catch-all that shares a type with this group loses its matching
+      // packages to it for every type it lists, not just the shared ones.
+      for (const [catchAllName, catchAll] of catchAlls) {
+        const catchAllTypes = catchAll['update-types'];
+        if (!catchAllTypes.some((type) => types.includes(type))) continue;
+        const dropped = catchAllTypes.filter((type) => !types.includes(type));
+        if (dropped.length > 0) {
+          out.push(
+            `${label(entry)}: group ${name} takes packages from ${catchAllName} ` +
+              `but leaves out its ${dropped.join(', ')} updates`,
+          );
+        }
       }
     }
   }
@@ -115,6 +137,13 @@ ${extra}`;
     expect(
       cooldownViolations(parse(entry('    cooldown:\n      default-days: 7\n      exclude: ["electron"]'))),
     ).toEqual(['npm /: cooldown.exclude lets packages skip the soak']);
+    expect(
+      cooldownViolations(parse(entry('    cooldown:\n      default-days: 7\n      include: ["electron"]'))),
+    ).toEqual(['npm /: cooldown.include limits the soak to the packages it lists']);
+    expect(cooldownViolations(parse(entry('    cooldown:\n      default-days: 7\n      include: ["*"]')))).toEqual(
+      [],
+    );
+    expect(cooldownViolations(parse(entry('    cooldown:')))).toEqual(['npm /: no cooldown']);
     expect(cooldownViolations(parse(entry('    cooldown:\n      semver-major-days: 30')))).toEqual([
       'npm /: cooldown has no default-days (Dependabot defaults to 3)',
     ]);
@@ -170,6 +199,24 @@ ${extra}`;
     expect(strandedUpdateViolations(complete)).toEqual([]);
   });
 
+  it('flags a typed named group that leaves out some types of a typed catch-all it shares one with', () => {
+    const config = parse(
+      entry(`    groups:
+      electron:
+        patterns: ["electron"]
+        update-types: ["major", "minor"]
+      all-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      all-majors:
+        patterns: ["*"]
+        update-types: ["major"]`),
+    );
+    expect(strandedUpdateViolations(config)).toEqual([
+      'npm /: group electron takes packages from all-dependencies but leaves out its patch updates',
+    ]);
+  });
+
   it('ignores security groups when checking version-update coverage', () => {
     const config = parse(
       entry(`    groups:
@@ -208,11 +255,20 @@ describe('dependabot policy (.github/dependabot.yml)', () => {
     expect(cooldownViolations(config)).toEqual([]);
   });
 
-  it('puts every version update in a group', () => {
+  it('puts every version update a catch-all does not exclude in a group', () => {
     expect(strandedUpdateViolations(config)).toEqual([]);
   });
 
   it('groups security updates on every npm and actions entry', () => {
     expect(missingSecurityGroups(config)).toEqual([]);
+  });
+
+  it('keeps the google-cloud-auth pair out of the shared security PR', () => {
+    const pair = ['@google-cloud/storage', 'google-auth-library'];
+    const root = config.updates.find((e) => e['package-ecosystem'] === 'npm' && e.directory === '/');
+    const security = groupsOf(root).filter(([, group]) => isSecurityGroup(group));
+    const catchAll = security.find(([, group]) => isCatchAll(group));
+    expect(catchAll?.[1]['exclude-patterns']).toEqual(expect.arrayContaining(pair));
+    expect(security.some(([, group]) => pair.every((name) => group.patterns.includes(name)))).toBe(true);
   });
 });

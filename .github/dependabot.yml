@@ -70,22 +70,31 @@ updates:
       # doesn't accept yet (#673), and a storage MINOR that moves to a new one
       # (8.3.0 went from ^9 to ^11). Either installs a second copy and fails
       # packaged-deps.test.mjs, so they move together in this group's own PR
-      # (first matching group wins), every update type included. A red PR here
-      # means "wait for storage to catch up"; it never holds back all-dependencies.
+      # (it names them, so it beats the "*" catch-alls below for every update
+      # type). A red PR here means "wait for storage to catch up"; it never holds
+      # back the catch-alls.
       google-cloud-auth:
         patterns:
           - "@google-cloud/storage"
           - "google-auth-library"
-      # Routine minor and patch bumps, one PR a week.
+      # An Electron major can raise the macOS floor that release.yml publishes as
+      # latest-mac.yml's minimumSystemVersion, so merge-update-manifests.test.mjs
+      # fails on each one until that floor is re-checked. Its own PR keeps that
+      # (deliberate) failure from holding back the other majors.
+      electron-major:
+        patterns:
+          - "electron"
+        update-types:
+          - "major"
+      # Routine minor and patch bumps, one PR a week, Electron's included.
       #
-      # The update-types split is what lets every package land in one of these
-      # two groups. Dependabot gives a package to its most specific matching
-      # group, but only weighs groups whose update-types overlap: a group with
-      # no update-types competes with every other group. The old `electron-major`
-      # group (pattern "electron", majors only) therefore took Electron away
-      # from a catch-all "*" group for every update type, then dropped the
-      # minors and patches, so each Electron point release came as its own
-      # ungrouped PR (#763, #866, #870).
+      # Both catch-alls list update-types, and that is what lets them keep
+      # Electron's minors and patches. Dependabot gives a package to its most
+      # specific matching group, but only weighs groups whose update-types
+      # overlap, and a group with none overlaps every other. When the catch-all
+      # listed none, electron-major took Electron from it for every update type,
+      # then dropped the minors and patches, so each Electron point release came
+      # as its own ungrouped PR (#763, #866, #870).
       all-dependencies:
         patterns:
           - "*"
@@ -93,10 +102,7 @@ updates:
           - "minor"
           - "patch"
       # Majors in their own weekly PR, so one that needs work never holds back
-      # the routine bumps above. Electron majors land here too: each one can
-      # raise the macOS floor that release.yml publishes as latest-mac.yml's
-      # minimumSystemVersion, and merge-update-manifests.test.mjs fails on it
-      # until that floor is re-checked. A red majors PR is that signal.
+      # the routine bumps above.
       all-majors:
         patterns:
           - "*"
@@ -111,6 +117,18 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+        # The google-cloud-auth pair gets its own security PR, below.
+        exclude-patterns:
+          - "@google-cloud/storage"
+          - "google-auth-library"
+      # A fix that splits the google-cloud-auth pair fails packaged-deps.test.mjs
+      # just as a version bump would, so its advisory fixes stay apart too and
+      # never hold back the others.
+      google-cloud-auth-security:
+        applies-to: security-updates
+        patterns:
+          - "@google-cloud/storage"
+          - "google-auth-library"
 
   # GitHub Actions workflow dependencies
   - package-ecosystem: "github-actions"
