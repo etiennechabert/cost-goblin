@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import {
   asDateString,
   asDimensionId,
@@ -24,8 +24,10 @@ import {
   effectiveBands,
   estimateBytesPerRow,
   getAncestorPath,
+  ifExists,
   logger,
   parseBaselineHistory,
+  parseJsonObject,
   resolveDiscoveryGrain,
   runRateSeries,
   validateBaselines,
@@ -64,7 +66,9 @@ import type {
   QueryContextOptions,
   TagValue,
 } from '@costgoblin/core';
+import { quarantineFile, replaceFile } from './atomic-file.js';
 import type { RawRow } from './duckdb-client.js';
+import { isEnoent } from './fs-errors.js';
 import { columnForDimension, providersWithoutDataForRange, resolveRollupSource } from './handlers/query-utils.js';
 
 /** The query/config capabilities the store needs to recompute. Mirrors the
@@ -115,6 +119,96 @@ function defaultConfig(): BaselinesDiscoveryConfig {
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
+
+type StateDoc = Readonly<Record<string, unknown>>;
+
+/** The `version` both state files are written with. A file with a higher one
+ *  comes from a newer build: it is neither read nor overwritten. */
+const STATE_VERSION = 1;
+
+interface SpecsDoc {
+  readonly baselines: readonly unknown[];
+  readonly meta: StateDoc;
+  readonly config: StateDoc | null;
+}
+
+interface DataDoc {
+  readonly history: unknown;
+  readonly snapshots: StateDoc;
+}
+
+/** null when a field the store rewrites whole has the wrong type: the file is
+ *  then set aside rather than half-read and overwritten. A missing or null
+ *  field reads as empty, and a config that isn't an object is ignored. */
+function parseSpecsDoc(doc: StateDoc): SpecsDoc | null {
+  const baselines = doc['baselines'] ?? [];
+  const meta = doc['meta'] ?? {};
+  if (!Array.isArray(baselines) || !isRecord(meta)) return null;
+  return { baselines, meta, config: isRecord(doc['config']) ? doc['config'] : null };
+}
+
+function parseDataDoc(doc: StateDoc): DataDoc | null {
+  const history = doc['history'] ?? {};
+  const snapshots = doc['snapshots'] ?? {};
+  return isRecord(history) && isRecord(snapshots) ? { history, snapshots } : null;
+}
+
+/** What reading one state file found. */
+type StateRead<T> =
+  | { readonly status: 'missing' }
+  | { readonly status: 'ok'; readonly doc: T }
+  | { readonly status: 'set-aside' };
+
+/** Reads one state file strictly. Only a missing file reads as 'missing'; a
+ *  read the system refuses for a moment is retried, and any other read
+ *  failure rejects and leaves the file alone. A file that doesn't parse as
+ *  what it should hold (a write torn by an older build, a hand edit) is moved
+ *  aside, bytes kept, so the store can start it afresh. A file from a newer
+ *  format rejects: it must be neither half-read nor overwritten. */
+async function readStateDoc<T>(path: string, parse: (doc: StateDoc) => T | null): Promise<StateRead<T>> {
+  const text = await ifExists(() => readFile(path, 'utf-8'));
+  if (text === null) return { status: 'missing' };
+  // Some Windows editors save a hand-edited file with a UTF-8 BOM.
+  const raw = parseJsonObject(text.startsWith('\uFEFF') ? text.slice(1) : text);
+  const version = raw?.['version'];
+  if (typeof version === 'number' && version > STATE_VERSION) {
+    throw new Error(`${basename(path)} was written by a newer version of CostGoblin (format ${String(version)}); it is left as it is`);
+  }
+  const doc = raw === null ? null : parse(raw);
+  if (doc !== null) return { status: 'ok', doc };
+  await quarantineFile(path, `baselines: ${basename(path)} could not be read; starting it afresh`);
+  return { status: 'set-aside' };
+}
+
+/** A persisted spec that fails validation today, kept as it was read (with
+ *  its meta entry) so every save writes it back. */
+interface HiddenSpec {
+  readonly entry: StateDoc;
+  readonly meta: unknown;
+}
+
+/** Both state files and the dimensions they validate against, read before
+ *  anything is committed to the store. */
+interface PersistedState {
+  readonly specs: StateRead<SpecsDoc>;
+  readonly dimensions: DimensionsConfig | null;
+  readonly data: StateRead<DataDoc>;
+}
+
+/** 'loaded' once both state files are read and committed. A load that failed
+ *  is retried on the next access; until one succeeds, save() refuses to run,
+ *  so a failed or pending load never overwrites the files with a partial (or
+ *  empty) state. */
+type LoadState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'loading'; readonly done: Promise<void> }
+  | { readonly status: 'loaded' }
+  | { readonly status: 'failed' };
+
+/** 'specs' rewrites baselines.json only: triage, names, bands and config
+ *  touch neither history, snapshots nor which baselines exist, and the data
+ *  file is by far the larger one. */
+type SaveScope = 'specs' | 'all';
 
 function num(v: unknown): number {
   // DuckDB COUNT/aggregate columns come back as bigint — coerce them, else every
@@ -224,7 +318,16 @@ export class BaselineStore {
   private status: BaselineRecomputeStatus = { state: 'idle', lastRun: null };
   private lastSuccessfulRun: string | null = null;
   private readonly listeners = new Set<(s: BaselineRecomputeStatus) => void>();
-  private loaded = false;
+  /** Persisted specs that fail validation today (their scope names a
+   *  dimension that has since gone, say), by id. Hidden from every query but
+   *  written back, with their meta, history and snapshots, on every save, and
+   *  re-validated on each access, so they return as soon as their dimension
+   *  does: dropping them over what may be a passing config change would lose
+   *  the user's baselines and triage for good. */
+  private readonly hiddenSpecs = new Map<string, HiddenSpec>();
+  private loadState: LoadState = { status: 'idle' };
+  /** Saves run one at a time, each writing the state as of when it runs. */
+  private saveChain: Promise<void> = Promise.resolve();
   private recomputing = false;
   /** The app clock: query windows and snapshot days anchor on it (pinned by
    *  COSTGOBLIN_NOW in e2e). Audit timestamps (createdAt, lastRun) stay on
@@ -242,87 +345,156 @@ export class BaselineStore {
   private dataPath(): string { return join(this.stateDir, 'baselines-data.json'); }
 
   async load(deps: BaselineEngineDeps): Promise<void> {
-    if (this.loaded) return;
-    this.loaded = true;
-    await this.loadSpecs(deps);
-    await this.loadData();
+    if (this.loadState.status === 'loaded') {
+      await this.reviveHiddenSpecs(deps);
+      return;
+    }
+    if (this.loadState.status !== 'loading') {
+      const done = this.readPersisted(deps).then(
+        (state) => { this.commit(state); this.loadState = { status: 'loaded' }; },
+        (err: unknown) => {
+          this.loadState = { status: 'failed' };
+          logger.error('baselines: could not load the saved baselines; retrying on the next access', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+          throw err;
+        },
+      );
+      this.loadState = { status: 'loading', done };
+    }
+    await this.loadState.done;
+  }
+
+  /** Read both state files and the dimensions, committing nothing: a failure
+   *  here leaves the store empty and unloaded. */
+  private async readPersisted(deps: BaselineEngineDeps): Promise<PersistedState> {
+    const specs = await readStateDoc(this.specsPath(), parseSpecsDoc);
+    // Before the much larger data file: the lookup is the load's other way to fail.
+    const dimensions = specs.status === 'ok' ? await deps.getQueryDimensions() : null;
+    // The data file's history belongs to the specs just set aside: it goes
+    // with them, so restoring them by hand restores their trend too.
+    const data = specs.status === 'set-aside' ? await this.setAsideDataFile() : await readStateDoc(this.dataPath(), parseDataDoc);
     await this.primeOrgDigest(deps);
+    return { specs, dimensions, data };
   }
 
-  private async loadSpecs(deps: BaselineEngineDeps): Promise<void> {
-    let raw: unknown;
-    try { raw = JSON.parse(await readFile(this.specsPath(), 'utf-8')); } catch { return; }
-    if (!isRecord(raw)) return;
-    if (isRecord(raw['config'])) this.userConfig = parseConfig(raw['config']);
-    const dimensions = await deps.getQueryDimensions();
-    if (Array.isArray(raw['baselines'])) this.ingestSpecEntries(raw['baselines'], dimensions);
-    if (isRecord(raw['meta'])) this.ingestSpecMeta(raw['meta']);
-  }
-
-  /** Validate per-spec, not atomically — one bad spec (e.g. its scope
-   *  references a since-renamed dimension) must not discard every other
-   *  baseline, including user-triaged ones with notes/manual bands. */
-  private ingestSpecEntries(entries: readonly unknown[], dimensions: DimensionsConfig): void {
-    let dropped = 0;
-    for (const entry of entries) {
-      try {
-        const [spec] = validateBaselines({ baselines: [entry] }, dimensions);
-        if (spec !== undefined) this.specs.set(spec.id, spec);
-      } catch { dropped += 1; }
-    }
-    if (dropped > 0) logger.warn('baselines: dropped invalid specs on load', { dropped });
-  }
-
-  private ingestSpecMeta(meta: Record<string, unknown>): void {
-    for (const [id, m] of Object.entries(meta)) {
-      if (!isRecord(m)) continue;
-      if (isRecord(m['triage'])) this.triages.set(id, parseTriage(m['triage']));
-      if (typeof m['bestAchieved'] === 'number') this.bestAchieved.set(id, m['bestAchieved']);
-      if (typeof m['triageStatus'] === 'string') {
-        const t = parseTriageStatus(m['triageStatus']);
-        if (t !== null) this.triageStatuses.set(id, t);
-      }
-      if (m['userTriaged'] === true) this.userTriaged.add(id);
+  private async setAsideDataFile(): Promise<StateRead<DataDoc>> {
+    try {
+      await quarantineFile(this.dataPath(), 'baselines: baselines-data.json goes with the baselines.json set aside');
+      return { status: 'set-aside' };
+    } catch (err: unknown) {
+      if (isEnoent(err)) return { status: 'missing' };
+      throw err;
     }
   }
 
-  private async loadData(): Promise<void> {
-    let raw: unknown;
-    try { raw = JSON.parse(await readFile(this.dataPath(), 'utf-8')); } catch { return; }
-    if (!isRecord(raw)) return;
-    for (const [id, pts] of parseBaselineHistory(raw['history'])) this.histories.set(id, pts);
-    if (isRecord(raw['snapshots'])) {
-      for (const [id, snaps] of Object.entries(raw['snapshots'])) {
-        if (Array.isArray(snaps)) this.snapshots.set(id, parseSnapshots(snaps));
-      }
+  /** Commit a successful read, in one synchronous step. */
+  private commit(state: PersistedState): void {
+    if (state.specs.status === 'ok' && state.dimensions !== null) this.ingestSpecs(state.specs.doc, state.dimensions);
+    if (state.data.status === 'ok') this.ingestData(state.data.doc);
+  }
+
+  private ingestSpecs(doc: SpecsDoc, dimensions: DimensionsConfig): void {
+    if (doc.config !== null) this.userConfig = parseConfig(doc.config);
+    let noId = 0;
+    for (const entry of doc.baselines) {
+      // No id: no build could ever load it, and there is no key to carry its meta by.
+      if (!isRecord(entry) || typeof entry['id'] !== 'string') { noId += 1; continue; }
+      const id = entry['id'];
+      this.hiddenSpecs.set(id, { entry, meta: Object.hasOwn(doc.meta, id) ? doc.meta[id] : undefined });
+    }
+    this.admitValidSpecs(dimensions);
+    if (noId > 0) logger.warn('baselines: dropped spec entries with no id', { count: noId });
+    if (this.hiddenSpecs.size > 0) logger.warn('baselines: kept specs that fail validation, hidden until they validate', { count: this.hiddenSpecs.size });
+  }
+
+  /** Move every hidden spec that validates against `dimensions` into the live
+   *  set, with its meta. Per spec, not atomic: one bad spec (its scope names a
+   *  since-renamed dimension, say) must not discard every other baseline,
+   *  user-triaged ones with notes and manual bands included. */
+  private admitValidSpecs(dimensions: DimensionsConfig): void {
+    for (const [id, hidden] of this.hiddenSpecs) {
+      let spec: BaselineSpec | undefined;
+      try { [spec] = validateBaselines({ baselines: [hidden.entry] }, dimensions); } catch { continue; }
+      if (spec === undefined) continue;
+      this.hiddenSpecs.delete(id);
+      this.specs.set(spec.id, spec);
+      if (isRecord(hidden.meta)) this.ingestSpecMeta(spec.id, hidden.meta);
     }
   }
 
-  private async save(): Promise<void> {
-    const meta: Record<string, unknown> = {};
-    for (const id of this.specs.keys()) {
-      meta[id] = {
+  /** Dimensions change at runtime: a hidden spec whose dimension is back
+   *  rejoins before create()'s duplicate check or discovery sees its scope. */
+  private async reviveHiddenSpecs(deps: BaselineEngineDeps): Promise<void> {
+    if (this.hiddenSpecs.size === 0) return;
+    // Opportunistic: an unreadable dimensions config just leaves them hidden.
+    const dimensions = await deps.getQueryDimensions().catch(() => null);
+    if (dimensions !== null) this.admitValidSpecs(dimensions);
+  }
+
+  private ingestSpecMeta(id: string, m: StateDoc): void {
+    if (isRecord(m['triage'])) this.triages.set(id, parseTriage(m['triage']));
+    if (typeof m['bestAchieved'] === 'number') this.bestAchieved.set(id, m['bestAchieved']);
+    if (typeof m['triageStatus'] === 'string') {
+      const t = parseTriageStatus(m['triageStatus']);
+      if (t !== null) this.triageStatuses.set(id, t);
+    }
+    if (m['userTriaged'] === true) this.userTriaged.add(id);
+  }
+
+  private ingestData(doc: DataDoc): void {
+    for (const [id, pts] of parseBaselineHistory(doc.history)) this.histories.set(id, pts);
+    for (const [id, snaps] of Object.entries(doc.snapshots)) {
+      if (Array.isArray(snaps)) this.snapshots.set(id, parseSnapshots(snaps));
+    }
+  }
+
+  /** Persist the state, after every save queued before this one. Rejects,
+   *  writing nothing, while the saved state hasn't loaded: a save then would
+   *  replace the files with whatever little is in memory. */
+  private async save(scope: SaveScope = 'all'): Promise<void> {
+    if (this.loadState.status !== 'loaded') throw new Error('baselines: refusing to save before the saved baselines have loaded');
+    const next = this.saveChain.then(() => this.writeState(scope));
+    // Keep the chain going past a failed save; the caller still sees its own.
+    this.saveChain = next.catch(() => undefined);
+    await next;
+  }
+
+  private async writeState(scope: SaveScope): Promise<void> {
+    // Object.fromEntries, never keyed assignment: an id of "__proto__" would
+    // hit the prototype setter and vanish from the JSON.
+    const meta = Object.fromEntries([
+      ...[...this.hiddenSpecs].filter(([, h]) => h.meta !== undefined).map(([id, h]): [string, unknown] => [id, h.meta]),
+      ...[...this.specs.keys()].map((id): [string, unknown] => [id, {
         triage: this.triages.get(id) ?? { notes: [] },
         bestAchieved: this.bestAchieved.get(id) ?? null,
         ...(this.triageStatuses.has(id) ? { triageStatus: this.triageStatuses.get(id) } : {}),
         ...(this.userTriaged.has(id) ? { userTriaged: true } : {}),
-      };
-    }
+      }]),
+    ]);
     const specsDoc = {
-      version: 1,
+      version: STATE_VERSION,
       config: this.userConfig,
-      baselines: [...this.specs.values()],
+      baselines: [...this.specs.values(), ...[...this.hiddenSpecs.values()].map((h) => h.entry)],
       meta,
     };
-    const history: Record<string, unknown> = {};
-    const snaps: Record<string, unknown> = {};
-    // Only persist history/snapshots for live specs — drop any orphaned by a
-    // delete that raced a recompute, so they don't survive across restarts.
-    for (const [id, pts] of this.histories) if (this.specs.has(id)) history[id] = pts;
-    for (const [id, s] of this.snapshots) if (this.specs.has(id)) snaps[id] = s;
-    const dataDoc = { version: 1, history, snapshots: snaps };
-    await writeFile(this.specsPath(), JSON.stringify(specsDoc, null, 2));
-    await writeFile(this.dataPath(), JSON.stringify(dataDoc, null, 2));
+    // Never written in place: a torn baselines.json is the user's baselines lost.
+    const writes = [replaceFile(this.specsPath(), JSON.stringify(specsDoc, null, 2), { inPlaceFallback: false })];
+    if (scope === 'all') {
+      // Hidden specs keep their data. History and snapshots of no spec (a
+      // delete that raced a recompute) are dropped, so they don't survive
+      // across restarts.
+      const kept = (id: string): boolean => this.specs.has(id) || this.hiddenSpecs.has(id);
+      const dataDoc = {
+        version: STATE_VERSION,
+        history: Object.fromEntries([...this.histories].filter(([id]) => kept(id))),
+        snapshots: Object.fromEntries([...this.snapshots].filter(([id]) => kept(id))),
+      };
+      writes.push(replaceFile(this.dataPath(), JSON.stringify(dataDoc, null, 2), { inPlaceFallback: false }));
+    }
+    // Both settle before the next queued save starts, even when one fails.
+    const failed = (await Promise.allSettled(writes)).find((r) => r.status === 'rejected');
+    if (failed !== undefined) throw failed.reason;
   }
 
   // --- status channel ---------------------------------------------------------
@@ -348,15 +520,17 @@ export class BaselineStore {
     return { config: this.effectiveConfig(), isCustom: this.userConfig !== null };
   }
 
-  async setConfig(config: BaselinesDiscoveryConfig): Promise<BaselinesConfigState> {
+  async setConfig(deps: BaselineEngineDeps, config: BaselinesDiscoveryConfig): Promise<BaselinesConfigState> {
+    await this.load(deps);
     this.userConfig = config;
-    await this.save();
+    await this.save('specs');
     return this.getConfigState();
   }
 
-  async resetConfig(): Promise<BaselinesConfigState> {
+  async resetConfig(deps: BaselineEngineDeps): Promise<BaselinesConfigState> {
+    await this.load(deps);
     this.userConfig = null;
-    await this.save();
+    await this.save('specs');
     return this.getConfigState();
   }
 
@@ -548,7 +722,7 @@ export class BaselineStore {
       this.triages.set(id, { notes: [...triage.notes, note] });
     }
 
-    await this.save();
+    await this.save('specs');
     return this.deriveRecord(updated, accountMap, orgTree);
   }
 
@@ -561,6 +735,16 @@ export class BaselineStore {
     this.bestAchieved.delete(id);
     this.triageStatuses.delete(id);
     this.userTriaged.delete(id);
+  }
+
+  /** Start fresh: forget every discovered baseline, user-edited and hidden
+   *  ones included, so the new grain rediscovers from a clean slate. Manual
+   *  baselines are kept. */
+  private forgetDiscovered(): void {
+    for (const s of this.specs.values()) if (s.source === 'discovered') this.forget(s.id);
+    for (const [id, hidden] of this.hiddenSpecs) {
+      if (hidden.entry['source'] !== 'manual') { this.hiddenSpecs.delete(id); this.histories.delete(id); this.snapshots.delete(id); }
+    }
   }
 
   /** Whether the user has invested in a discovered baseline (set a status, added
@@ -752,9 +936,7 @@ export class BaselineStore {
     // synchronously, so baselines the user deleted mid-discovery stay gone.
     // Start fresh: wipe ALL discovered baselines (incl. user-edited) so the
     // new grain rediscovers from a clean slate. Manual baselines are kept.
-    if (startFresh) {
-      for (const s of this.specs.values()) if (s.source === 'discovered') this.forget(s.id);
-    }
+    if (startFresh) this.forgetDiscovered();
     // 4+5) Upsert a baseline per live tuple; prune or blank the vanished ones.
     // The basis is the cost scope the queries above ran with, not a re-read.
     const refreshed = this.reconcileDiscovered({

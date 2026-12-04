@@ -1,13 +1,15 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   asDimensionId,
+  asDollars,
   asProviderName,
   asTagValue,
   computeOrgAccountsDigest,
   computeShapeSignature,
+  logger,
 } from '@costgoblin/core';
 import type {
   BaselineRecomputeStatus,
@@ -24,6 +26,27 @@ import type {
 } from '@costgoblin/core';
 import { BaselineStore, type BaselineEngineDeps } from '../main/baselines-store.js';
 import type { RawRow } from '../main/duckdb-client.js';
+
+// Pass-through fs, so a case can fail one read, write or rename of a state
+// file. mockReset() in afterEach puts the pass-through back.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    readFile: vi.fn(actual.readFile),
+    rename: vi.fn(actual.rename),
+    writeFile: vi.fn(actual.writeFile),
+  };
+});
+
+const fsActual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+
+afterEach(() => {
+  vi.mocked(readFile).mockReset();
+  vi.mocked(rename).mockReset();
+  vi.mocked(writeFile).mockReset();
+  vi.restoreAllMocks();
+});
 
 /** BaselineStore paths the DuckDB-backed suite (baselines-store.test.ts) does
  *  not reach: hand-edited or corrupt state files, list filters and sorts,
@@ -145,9 +168,18 @@ async function writeState(dir: string, specs: unknown, data?: unknown): Promise<
 }
 
 async function readJsonObject(path: string): Promise<Record<string, unknown>> {
-  const parsed: unknown = JSON.parse(await readFile(path, 'utf-8'));
+  const parsed: unknown = JSON.parse(await fsActual.readFile(path, 'utf-8'));
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(`${path} is not a JSON object`);
   return { ...parsed };
+}
+
+const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: injected`), { code });
+
+/** The persisted spec entries of a baselines.json. */
+async function baselinesOf(path: string): Promise<Record<string, unknown>[]> {
+  const list = (await readJsonObject(path))['baselines'];
+  if (!Array.isArray(list)) throw new Error(`${path} holds no baselines list`);
+  return list.map((b: unknown) => (typeof b === 'object' && b !== null ? { ...b } : {}));
 }
 
 function keysOf(value: unknown): string[] {
@@ -181,18 +213,6 @@ afterAll(async () => {
 });
 
 describe('BaselineStore — persisted state', () => {
-  it('ignores state files that are valid JSON but not objects', async () => {
-    const dir = await newStateDir();
-    await writeState(dir, '[1, 2]', '"not an object"');
-    const store = new BaselineStore(dir, clock);
-
-    const result = await store.list(makeDeps(dir, new FakeEngine()), {});
-
-    expect(result.total).toBe(0);
-    expect(result.counts.all).toBe(0);
-    expect(store.getConfigState().isCustom).toBe(false);
-  });
-
   it('reads a specs file with no baselines list and a data file with no history as empty', async () => {
     const dir = await newStateDir();
     await writeState(dir, { version: 1, meta: {} }, { version: 1 });
@@ -201,23 +221,39 @@ describe('BaselineStore — persisted state', () => {
     await expect(store.list(makeDeps(dir, new FakeEngine()), {})).resolves.toMatchObject({ total: 0, items: [] });
   });
 
-  it('keeps every valid baseline and drops only the specs that fail validation', async () => {
+  it('keeps every valid baseline, hides the specs that fail validation and writes them back', async () => {
     const dir = await newStateDir();
+    const tagged = specJson('tagged', { kind: 'filter', filters: { tag_team: ['payments'] } });
     await writeState(dir, {
       baselines: [
         svcSpec('svc', 'EC2'),
         specJson('view', { kind: 'view', viewId: 'v-finance' }),
         // Tag dimensions churn, so a tag-scoped baseline is refused on load.
-        specJson('tagged', { kind: 'filter', filters: { tag_team: ['payments'] } }),
+        tagged,
+        // No id: no build can ever load it, so it goes.
         'not a spec',
+        { name: 'no id' },
       ],
-    });
+      meta: { tagged: { triage: { notes: [{ at: '2026-02-01T00:00:00.000Z', text: 'kept' }] }, triageStatus: 'tracking' } },
+    }, { history: { tagged: series(2, QUERY_END, () => 3) }, snapshots: { tagged: [] } });
     const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, new FakeEngine());
+    const warn = vi.spyOn(logger, 'warn');
 
-    const result = await store.list(makeDeps(dir, new FakeEngine()), {});
+    const result = await store.list(deps, {});
 
     expect(ids(result.items).sort()).toEqual(['svc', 'view']);
     expect(recordOf(result.items, 'view').scopeLabel).toBe('View: v-finance');
+    expect(warn).toHaveBeenCalledWith('baselines: dropped spec entries with no id', { count: 2 });
+
+    // A full save writes the hidden spec back whole: entry, meta and data.
+    await store.recompute(deps);
+    const doc = await readJsonObject(join(dir, 'baselines.json'));
+    expect(doc['baselines']).toContainEqual(tagged);
+    expect(doc['baselines']).toHaveLength(3);
+    expect(doc['meta']).toMatchObject({ tagged: { triageStatus: 'tracking', triage: { notes: [{ text: 'kept' }] } } });
+    const data = await readJsonObject(join(dir, 'baselines-data.json'));
+    expect(data['history']).toMatchObject({ tagged: series(2, QUERY_END, () => 3) });
   });
 
   it('restores triage metadata and maps the pre-lifecycle status names', async () => {
@@ -260,7 +296,7 @@ describe('BaselineStore — persisted state', () => {
     expect(counts).toMatchObject({ all: 3, open: 2, acting: 1, ignored: 1, new: 1 });
 
     // The user-set status survives the next save as an explicit pin.
-    await store.setConfig(store.effectiveConfig());
+    await store.setConfig(deps, store.effectiveConfig());
     const meta = (await readJsonObject(join(dir, 'baselines.json')))['meta'];
     expect(meta).toMatchObject({ svc: { triageStatus: 'acting', userTriaged: true, bestAchieved: 12.5 } });
   });
@@ -317,7 +353,7 @@ describe('BaselineStore — persisted state', () => {
 
   it('derives a record from the valid days around malformed ones, and saves only those', async () => {
     const dir = await newStateDir();
-    await writeState(dir, { baselines: [svcSpec('svc', 'EC2')] }, {
+    await writeState(dir, { baselines: [svcSpec('svc', 'EC2'), svcSpec('other', 'S3')] }, {
       history: { svc: [
         { date: 7, cost: 1 },
         { date: '2026-02-01', cost: 10 },
@@ -333,7 +369,8 @@ describe('BaselineStore — persisted state', () => {
     expect(detail?.dailyHistory).toEqual([{ date: '2026-02-01', cost: 10 }, { date: '2026-02-02', cost: 20 }]);
     expect(detail?.record.current).toEqual({ avgDaily: 15, windowStart: '2026-02-01', windowEnd: '2026-02-02', days: 2 });
 
-    await store.resetConfig();
+    // Deleting a baseline rewrites the data file.
+    await store.delete(deps, 'other');
     const data = await readJsonObject(join(dir, 'baselines-data.json'));
     expect(data['history']).toEqual({ svc: [{ date: '2026-02-01', cost: 10 }, { date: '2026-02-02', cost: 20 }] });
   });
@@ -368,15 +405,351 @@ describe('BaselineStore — persisted state', () => {
   it('drops the history and snapshots of baselines that no longer exist on the next save', async () => {
     const dir = await newStateDir();
     const pts = series(3, QUERY_END, () => 1);
-    await writeState(dir, { baselines: [svcSpec('svc', 'EC2')] }, { history: { svc: pts, ghost: pts }, snapshots: { ghost: [] } });
+    await writeState(dir, { baselines: [svcSpec('svc', 'EC2'), svcSpec('other', 'S3')] }, { history: { svc: pts, ghost: pts }, snapshots: { ghost: [] } });
     const store = new BaselineStore(dir, clock);
-    await store.list(makeDeps(dir, new FakeEngine()), {});
+    const deps = makeDeps(dir, new FakeEngine());
+    await store.list(deps, {});
 
-    await store.resetConfig();
+    await store.delete(deps, 'other');
 
     const data = await readJsonObject(join(dir, 'baselines-data.json'));
     expect(keysOf(data['history'])).toEqual(['svc']);
     expect(keysOf(data['snapshots'])).toEqual([]);
+  });
+  describe('a state file that cannot be read', () => {
+    // User-authored state: a manual baseline with a note, a manual band and a
+    // triage status, a discovered one, and a custom discovery config. Nothing
+    // can rebuild any of it.
+    const CUSTOM: BaselinesDiscoveryConfig = {
+      lookbackDays: 90, windowDays: 14, lowerPct: 5, upperPct: 95,
+      minMonthlyCost: asDollars(250), minSavings: asDollars(10), reopenPct: 20, grainDimensions: [asDimensionId('service')],
+    };
+    const PERSISTED = {
+      version: 1,
+      config: CUSTOM,
+      baselines: [
+        specJson('manual', { kind: 'filter', filters: { service: ['EC2'] } }, { name: 'EC2 spend', manualBand: { mode: 'absolute', lower: 10, upper: 20 } }),
+        specJson('found', { kind: 'filter', filters: { service: ['S3'] } }, { source: 'discovered' }),
+      ],
+      meta: {
+        manual: { triage: { notes: [{ at: '2026-02-01T00:00:00.000Z', text: 'right-sizing', ticket: 'COST-7' }] }, triageStatus: 'acting', userTriaged: true },
+        found: { triage: { notes: [] } },
+      },
+    };
+    const PERSISTED_TEXT = JSON.stringify(PERSISTED, null, 2);
+    const DATA_TEXT = JSON.stringify({ version: 1, history: { manual: series(3, QUERY_END, () => 15) }, snapshots: {} }, null, 2);
+
+    let dir = '';
+    let specsPath = '';
+    let dataPath = '';
+    const setAside = async (name: string): Promise<string[]> => (await readdir(dir)).filter(f => f.startsWith(`${name}.corrupt-`));
+    /** Fail each read of `path` with the next of `codes`; `always` repeats the last. */
+    const failReads = (path: string, codes: readonly string[], always: boolean): void => {
+      const queue = [...codes];
+      vi.mocked(readFile).mockImplementation((file, options) => {
+        const code = file === path ? (always && queue.length === 1 ? queue[0] : queue.shift()) : undefined;
+        return code === undefined ? fsActual.readFile(file, options) : Promise.reject(errno(code));
+      });
+    };
+
+    beforeEach(async () => {
+      dir = await newStateDir();
+      specsPath = join(dir, 'baselines.json');
+      dataPath = join(dir, 'baselines-data.json');
+      await fsActual.writeFile(specsPath, PERSISTED_TEXT);
+      await fsActual.writeFile(dataPath, DATA_TEXT);
+    });
+
+    it('fails a post-sync recompute without writing, and loads everything once the file reads again', async () => {
+      failReads(specsPath, ['EIO'], true);
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+
+      await store.recompute(deps);
+
+      expect(store.getStatus()).toMatchObject({ state: 'error', message: expect.stringContaining('EIO') });
+      expect(await fsActual.readFile(specsPath, 'utf-8')).toBe(PERSISTED_TEXT);
+      expect(await fsActual.readFile(dataPath, 'utf-8')).toBe(DATA_TEXT);
+
+      vi.mocked(readFile).mockReset();
+      await store.recompute(deps);
+      expect(store.getStatus()).toMatchObject({ state: 'idle' });
+
+      const manual = recordOf((await store.list(deps, {})).items, 'manual');
+      expect(manual.triageStatus).toBe('acting');
+      expect(manual.triage.notes.map(n => n.text)).toEqual(['right-sizing']);
+      expect(manual.spec.manualBand).toEqual({ mode: 'absolute', lower: 10, upper: 20 });
+      expect(store.getConfigState()).toEqual({ config: CUSTOM, isCustom: true });
+      const doc = await readJsonObject(specsPath);
+      expect(doc['config']).toEqual(CUSTOM);
+      expect(doc['meta']).toMatchObject({ manual: { triageStatus: 'acting', triage: { notes: [{ ticket: 'COST-7' }] } } });
+    });
+
+    it('rejects every read and write while the load fails, leaving both files as they were', async () => {
+      failReads(specsPath, ['EIO'], true);
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+
+      await expect(store.list(deps, {})).rejects.toMatchObject({ code: 'EIO' });
+      await expect(store.create(deps, { scope: filterScope({ service: ['Lambda'] }) })).rejects.toMatchObject({ code: 'EIO' });
+      await expect(store.setConfig(deps, { ...CUSTOM, windowDays: 7 })).rejects.toMatchObject({ code: 'EIO' });
+      await expect(store.resetConfig(deps)).rejects.toMatchObject({ code: 'EIO' });
+      await expect(store.delete(deps, 'manual')).rejects.toMatchObject({ code: 'EIO' });
+
+      expect(writeFile).not.toHaveBeenCalled();
+      expect(await fsActual.readFile(specsPath, 'utf-8')).toBe(PERSISTED_TEXT);
+      expect(await fsActual.readFile(dataPath, 'utf-8')).toBe(DATA_TEXT);
+    });
+
+    it('waits out a read refused with EBUSY, then EMFILE', async () => {
+      failReads(specsPath, ['EBUSY', 'EMFILE'], false);
+      const store = new BaselineStore(dir, clock);
+
+      const { items } = await store.list(makeDeps(dir, new FakeEngine()), {});
+
+      expect(ids(items).sort()).toEqual(['found', 'manual']);
+      expect(vi.mocked(readFile).mock.calls.filter(([file]) => file === specsPath)).toHaveLength(3);
+    });
+
+    it('fails closed on a file from a newer format, and never overwrites it', async () => {
+      const newer = JSON.stringify({ ...PERSISTED, version: 2 });
+      await fsActual.writeFile(specsPath, newer);
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+
+      await expect(store.list(deps, {})).rejects.toThrow('newer version of CostGoblin');
+      await store.recompute(deps);
+
+      expect(store.getStatus()).toMatchObject({ state: 'error' });
+      expect(await fsActual.readFile(specsPath, 'utf-8')).toBe(newer);
+      expect(await setAside('baselines.json')).toEqual([]);
+    });
+
+    it.each([
+      ['torn mid-write', PERSISTED_TEXT.slice(0, 200)],
+      ['empty', ''],
+      ['not an object', '[1, 2]'],
+      ['a baselines field that is not a list', '{"version":1,"baselines":{"oops":true}}'],
+      ['a meta field that is not an object', '{"version":1,"baselines":[],"meta":[1]}'],
+    ])('sets a baselines.json that is %s aside byte for byte, with its data file, and starts afresh', async (_label, contents) => {
+      await fsActual.writeFile(specsPath, contents);
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+      const store = new BaselineStore(dir, clock);
+
+      await store.recompute(makeDeps(dir, new FakeEngine()));
+
+      expect(store.getStatus()).toMatchObject({ state: 'idle' });
+      const [specsAside] = await setAside('baselines.json');
+      expect(await fsActual.readFile(join(dir, specsAside ?? '?'), 'utf-8')).toBe(contents);
+      // The snapshot trend belongs to the specs set aside: restoring them by
+      // hand restores it too.
+      const [dataAside] = await setAside('baselines-data.json');
+      expect(await fsActual.readFile(join(dir, dataAside ?? '?'), 'utf-8')).toBe(DATA_TEXT);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('baselines.json'));
+      expect((await readJsonObject(specsPath))['baselines']).toEqual([]);
+    });
+
+    it.each([
+      ['torn mid-write', DATA_TEXT.slice(0, 40)],
+      ['not an object', '"not an object"'],
+    ])('sets a baselines-data.json that is %s aside and keeps the baselines', async (_label, contents) => {
+      await fsActual.writeFile(dataPath, contents);
+      vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+
+      await store.recompute(deps);
+
+      expect(store.getStatus()).toMatchObject({ state: 'idle' });
+      const [aside] = await setAside('baselines-data.json');
+      expect(await fsActual.readFile(join(dir, aside ?? '?'), 'utf-8')).toBe(contents);
+      expect(await setAside('baselines.json')).toEqual([]);
+      expect(ids((await store.list(deps, {})).items)).toContain('manual');
+    });
+
+    it('reads a hand-edited file saved with a UTF-8 BOM', async () => {
+      await fsActual.writeFile(specsPath, `﻿${PERSISTED_TEXT}`);
+      const store = new BaselineStore(dir, clock);
+
+      const { items } = await store.list(makeDeps(dir, new FakeEngine()), {});
+
+      expect(ids(items).sort()).toEqual(['found', 'manual']);
+      expect(store.getConfigState().isCustom).toBe(true);
+      expect(await setAside('baselines.json')).toEqual([]);
+    });
+
+    it('does not latch a load whose dimensions lookup rejected', async () => {
+      const store = new BaselineStore(dir, clock);
+      const flaky = makeDeps(dir, new FakeEngine(), { getQueryDimensions: () => Promise.reject(new Error('dimensions.yaml unreadable')) });
+
+      await expect(store.list(flaky, {})).rejects.toThrow('dimensions.yaml unreadable');
+      // Nothing was committed before the lookup: not even the config.
+      expect(store.getConfigState().isCustom).toBe(false);
+
+      expect(ids((await store.list(makeDeps(dir, new FakeEngine()), {})).items).sort()).toEqual(['found', 'manual']);
+    });
+
+    it('makes concurrent first accesses share one load and see the whole state', async () => {
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+
+      const [a, b] = await Promise.all([store.list(deps, {}), store.list(deps, {})]);
+
+      expect(a.total).toBe(2);
+      expect(b.total).toBe(2);
+      expect(vi.mocked(readFile).mock.calls.filter(([file]) => file === specsPath)).toHaveLength(1);
+    });
+
+    it('loads before setConfig saves, so a store nothing read yet keeps the baselines', async () => {
+      const store = new BaselineStore(dir, clock);
+
+      await store.setConfig(makeDeps(dir, new FakeEngine()), { ...CUSTOM, windowDays: 7 });
+
+      const doc = await readJsonObject(specsPath);
+      expect(keysOf(doc['meta'])).toEqual(['found', 'manual']);
+      expect(doc['config']).toEqual({ ...CUSTOM, windowDays: 7 });
+    });
+  });
+
+  describe('writes', () => {
+    let dir = '';
+    let specsPath = '';
+    let dataPath = '';
+
+    beforeEach(async () => {
+      dir = await newStateDir();
+      specsPath = join(dir, 'baselines.json');
+      dataPath = join(dir, 'baselines-data.json');
+      await writeState(dir, { version: 1, baselines: [svcSpec('svc', 'EC2'), svcSpec('rds', 'RDS')] }, { version: 1, history: { svc: series(3, QUERY_END, () => 1) } });
+      vi.mocked(writeFile).mockClear();
+    });
+
+    it('rejects a save the system will not rename into place, rather than write the file in place', async () => {
+      const before = await fsActual.readFile(specsPath, 'utf-8');
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+      await store.list(deps, {});
+      vi.mocked(rename).mockRejectedValue(errno('EPERM'));
+
+      await expect(store.update(deps, 'svc', { name: 'renamed' })).rejects.toMatchObject({ code: 'EPERM' });
+
+      expect(await fsActual.readFile(specsPath, 'utf-8')).toBe(before);
+      expect((await readdir(dir)).filter(f => f.endsWith('.tmp'))).toEqual([]);
+
+      // The edit is still in memory, and the next save writes it.
+      vi.mocked(rename).mockReset();
+      await store.update(deps, 'rds', { name: 'RDS' });
+      const names = Object.fromEntries((await baselinesOf(specsPath)).map(b => [b['id'], b['name']]));
+      expect(names).toEqual({ svc: 'renamed', rds: 'RDS' });
+    });
+
+    it('runs saves one at a time, so a slow earlier save never lands over a newer one', async () => {
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+      await store.list(deps, {});
+      let delayed = false;
+      vi.mocked(writeFile).mockImplementation(async (file, data, options) => {
+        if (!delayed) {
+          delayed = true;
+          await new Promise(resolve => { setTimeout(resolve, 50); });
+        }
+        return fsActual.writeFile(file, data, options);
+      });
+
+      await Promise.all([
+        store.update(deps, 'svc', { name: 'renamed' }),
+        store.update(deps, 'rds', { note: { text: 'looked at it' } }),
+        store.setConfig(deps, { ...store.effectiveConfig(), windowDays: 21 }),
+      ]);
+
+      const doc = await readJsonObject(specsPath);
+      expect((await baselinesOf(specsPath)).find(b => b['id'] === 'svc')?.['name']).toBe('renamed');
+      expect(doc['meta']).toMatchObject({ rds: { triage: { notes: [{ text: 'looked at it' }] } } });
+      expect(doc['config']).toMatchObject({ windowDays: 21 });
+    });
+
+    it('leaves the larger data file alone for triage, rename, band and config edits', async () => {
+      const dataBefore = await fsActual.readFile(dataPath, 'utf-8');
+      const store = new BaselineStore(dir, clock);
+      const deps = makeDeps(dir, new FakeEngine());
+      await store.list(deps, {});
+
+      await store.update(deps, 'svc', { triageStatus: 'tracking', name: 'EC2', manualBand: { mode: 'absolute', lower: 1, upper: 2 } });
+      await store.setConfig(deps, { ...store.effectiveConfig(), windowDays: 7 });
+      await store.resetConfig(deps);
+
+      const written = vi.mocked(writeFile).mock.calls.map(([file]) => (typeof file === 'string' ? file : ''));
+      expect(written.filter(f => f.startsWith(`${specsPath}.`))).toHaveLength(3);
+      expect(written.filter(f => f.startsWith(dataPath))).toEqual([]);
+      expect(await fsActual.readFile(dataPath, 'utf-8')).toBe(dataBefore);
+    });
+
+    it('keeps a baseline whose id is "__proto__", with its meta and history', async () => {
+      const spec = JSON.stringify(svcSpec('__proto__', 'EC2'));
+      // Literal JSON: an object literal can't hold an own "__proto__" key.
+      await fsActual.writeFile(specsPath, `{"version":1,"baselines":[${spec}],"meta":{"__proto__":{"triage":{"notes":[{"at":"2026-02-01","text":"kept"}]}}}}`);
+      await fsActual.writeFile(dataPath, `{"version":1,"history":{"__proto__":${JSON.stringify(series(2, QUERY_END, () => 4))}}}`);
+      const store = new BaselineStore(dir, clock);
+      const engine = new FakeEngine();
+      engine.dailyCosts = () => series(2, QUERY_END, () => 4).map(p => ({ ...p, group_name: 'EC2' }));
+      const deps = makeDeps(dir, engine);
+
+      await store.recompute(deps);
+
+      const meta = (await readJsonObject(specsPath))['meta'];
+      expect(typeof meta === 'object' && meta !== null && Object.hasOwn(meta, '__proto__')).toBe(true);
+      const history = (await readJsonObject(dataPath))['history'];
+      expect(typeof history === 'object' && history !== null && Object.hasOwn(history, '__proto__')).toBe(true);
+    });
+  });
+
+  describe('specs that fail validation', () => {
+    const WITH_REGION: DimensionsConfig = {
+      builtIn: [...DIMS.builtIn, { name: asDimensionId('region'), label: 'Region', field: 'region' }],
+      tags: [],
+    };
+
+    it('rejoin once their dimension is back, in-session and after a reload, with their triage and data', async () => {
+      const dir = await newStateDir();
+      const snapshot = { date: '2026-03-01', lower: 1, upper: 2, current: 1.5, potential: 0.5, realized: 0.5, status: 'in-band' };
+      await writeState(dir, {
+        baselines: [svcSpec('svc', 'EC2'), specJson('eu', { kind: 'filter', filters: { region: ['eu-west-1'] } })],
+        meta: { eu: { triage: { notes: [{ at: '2026-02-01T00:00:00.000Z', text: 'watch eu-west-1' }] }, triageStatus: 'tracking', userTriaged: true } },
+      }, { history: { eu: series(2, QUERY_END, () => 3) }, snapshots: { eu: [snapshot] } });
+      const store = new BaselineStore(dir, clock);
+      const engine = new FakeEngine();
+
+      expect(ids((await store.list(makeDeps(dir, engine), {})).items)).toEqual(['svc']);
+      await store.recompute(makeDeps(dir, engine));
+
+      // A reload with the dimension back finds them whole.
+      const reloaded = new BaselineStore(dir, clock);
+      const withRegion = makeDeps(dir, engine, { getQueryDimensions: () => Promise.resolve(WITH_REGION) });
+      const eu = recordOf((await reloaded.list(withRegion, {})).items, 'eu');
+      expect(eu.triageStatus).toBe('tracking');
+      expect(eu.triage.notes.map(n => n.text)).toEqual(['watch eu-west-1']);
+      await expect(reloaded.getSnapshots(withRegion, 'eu')).resolves.toEqual([snapshot]);
+
+      // In-session too, before create() can mint a duplicate of their scope.
+      expect(ids((await store.list(withRegion, {})).items).sort()).toEqual(['eu', 'svc']);
+      await expect(store.create(withRegion, { scope: filterScope({ region: ['eu-west-1'] }) })).rejects.toThrow('already exists');
+    });
+
+    it('are dropped by a start-fresh recompute when discovered, like every other discovered baseline', async () => {
+      const dir = await newStateDir();
+      await writeState(dir, {
+        baselines: [
+          specJson('eu-manual', { kind: 'filter', filters: { region: ['eu-west-1'] } }),
+          specJson('us-found', { kind: 'filter', filters: { region: ['us-east-1'] } }, { source: 'discovered' }),
+        ],
+      });
+      const store = new BaselineStore(dir, clock);
+
+      await store.recompute(makeDeps(dir, new FakeEngine()), { startFresh: true });
+
+      expect(store.getStatus()).toMatchObject({ state: 'idle' });
+      expect((await baselinesOf(join(dir, 'baselines.json'))).map(b => b['id'])).toEqual(['eu-manual']);
+    });
   });
 });
 
@@ -1109,9 +1482,10 @@ describe('BaselineStore — config file', () => {
   it('keeps an explicitly saved config even when it matches the defaults', async () => {
     const dir = await newStateDir();
     const store = new BaselineStore(dir, clock);
+    const deps = makeDeps(dir, new FakeEngine());
     const config: BaselinesDiscoveryConfig = store.effectiveConfig();
 
-    await expect(store.setConfig(config)).resolves.toEqual({ config, isCustom: true });
-    await expect(store.resetConfig()).resolves.toEqual({ config, isCustom: false });
+    await expect(store.setConfig(deps, config)).resolves.toEqual({ config, isCustom: true });
+    await expect(store.resetConfig(deps)).resolves.toEqual({ config, isCustom: false });
   });
 });
