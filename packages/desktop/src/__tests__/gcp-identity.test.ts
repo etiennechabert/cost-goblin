@@ -109,6 +109,22 @@ describe('createGcpIdentityResolver', () => {
     expect(noCli.download).toEqual({ kind: 'cli-missing' });
   });
 
+  it('calls a key file the listing refuses unusable, and never signs in with it to name anyone', async () => {
+    // The listing loads a key file as a service-account key only, so a user
+    // login, or a key with no type, must not be shown as working here.
+    const untypedKey = JSON.stringify({
+      client_email: 'ci-reader@acme-billing.iam.gserviceaccount.com',
+      private_key: '-----BEGIN PRIVATE KEY-----FAKE-KEY-----END PRIVATE KEY-----',
+    });
+    const lookupEmail = vi.fn(() => Promise.resolve<GcpAccountLookup>({ status: 'known', email: 'alice@acme.com' }));
+    for (const content of [USER_ADC, untypedKey]) {
+      const result = await resolve({ keyFile: '/keys/odd.json' }, { readFile: files({ '/keys/odd.json': content }), lookupEmail });
+      expect(result.listing).toEqual({ kind: 'unreadable', file: { path: '/keys/odd.json', origin: 'key-file' } });
+      expect(result.download).toEqual({ kind: 'key-file', path: '/keys/odd.json', email: null });
+    }
+    expect(lookupEmail).not.toHaveBeenCalled();
+  });
+
   it('reports a failing, timed-out or unreadable gcloud, and an unset account', async () => {
     const failing = await resolve({}, { runGcloud: () => Promise.resolve({ kind: 'exited', code: 1, stdout: '', stderr: `ERROR: ${'x'.repeat(400)}` }) });
     expect(failing.download.kind === 'cli-error' ? failing.download.message.length : 0).toBeLessThanOrEqual(301);

@@ -100,6 +100,36 @@ export function classifyImpersonatedAdc(content: unknown): ImpersonatedAdc {
   return { kind: 'impersonated', target, delegates, source };
 }
 
+/** What a provider's `keyFile` holds, read the one way the listing client
+ *  (`createGcsStorage`) loads it and the "Signed in as" panel describes it, so
+ *  the panel never calls a key file working that the listing refuses. */
+export type ServiceAccountKeyFile =
+  /** A service-account JSON key: the one credential the field documents. */
+  | {
+    readonly kind: 'service-account';
+    readonly email: string;
+    readonly projectId: string | null;
+    readonly record: Readonly<Record<string, unknown>>;
+  }
+  /** Anything else, refused: a federation (`external_account`) config can run
+   *  a command or fetch a URL of the file's choosing, and the file is named by
+   *  a config that may have come through git. `type` is null when the file
+   *  names none or is not a JSON object. */
+  | { readonly kind: 'refused'; readonly type: string | null };
+
+/** Classify a parsed `keyFile`. Only `type: service_account` with both the
+ *  email and the private key is a key; the SDK's looser JWT path (any other
+ *  type, or none) is deliberately not followed. */
+export function classifyServiceAccountKeyFile(content: unknown): ServiceAccountKeyFile {
+  if (!isStringRecord(content)) return { kind: 'refused', type: null };
+  const type = nonEmptyString(content['type']);
+  const email = nonEmptyString(content['client_email']);
+  if (type !== 'service_account' || email === null || nonEmptyString(content['private_key']) === null) {
+    return { kind: 'refused', type };
+  }
+  return { kind: 'service-account', email, projectId: nonEmptyString(content['project_id']), record: content };
+}
+
 /** The provider fields that decide how a provider lists. */
 export interface GcpProviderCredentialOptions {
   readonly keyFile?: string | undefined;

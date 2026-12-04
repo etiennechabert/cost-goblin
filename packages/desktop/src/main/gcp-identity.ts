@@ -2,6 +2,7 @@ import {
   activeGcloudConfigPath,
   activeGcloudConfiguration,
   adcCredentialsLocation,
+  classifyServiceAccountKeyFile,
   emailFromIdToken,
   isPathPlaceholder,
   grantsEmailScope,
@@ -85,6 +86,14 @@ async function describeCredentialFile(file: GcpCredentialFile, deps: IdentityDep
       ? { kind: 'not-signed-in', file }
       : { kind: 'unreadable', file };
   }
+  if (file.origin === 'key-file') {
+    // The listing loads a key file as a service-account key or refuses it
+    // (`createGcsStorage`), so it is described by that same reading: any
+    // other credential is as unusable as a missing file, and is never used
+    // here to name anyone.
+    const key = classifyServiceAccountKeyFile(parseJsonObject(text));
+    return key.kind === 'service-account' ? { kind: 'service-account', file, email: key.email } : { kind: 'unreadable', file };
+  }
   return resolveListingIdentity(parseAdcJson(parseJsonObject(text)), file, deps.lookupEmail);
 }
 
@@ -160,7 +169,7 @@ export function createGcpIdentityResolver(deps: IdentityDeps): GcpIdentityResolv
   const adc = coalesce(() => readAdc(deps));
   return {
     async resolve(provider) {
-      // A key file drives listing (the SDK's keyFilename) and the download
+      // A key file drives listing (loaded as a service-account key) and the download
       // (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE) alike, so ADC is not read —
       // but the download still needs gcloud, so gcloud is asked regardless.
       const { keyFile } = provider;
