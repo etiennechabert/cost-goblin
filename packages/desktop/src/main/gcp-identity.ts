@@ -160,7 +160,7 @@ export function createGcpIdentityResolver(deps: IdentityDeps): GcpIdentityResolv
   const adc = coalesce(() => readAdc(deps));
   return {
     async resolve(provider) {
-      // A key file drives listing (the SDK's keyFilename) and the download
+      // A key file drives listing (loaded as a service-account key) and the download
       // (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE) alike, so ADC is not read —
       // but the download still needs gcloud, so gcloud is asked regardless.
       const { keyFile } = provider;

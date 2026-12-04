@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GCS_READ_ONLY_SCOPE, createGcsStorage } from '../sync/gcs-storage.js';
 
 /** Both SDKs are replaced wholesale. `Storage` records the options it was
@@ -159,11 +162,87 @@ describe('createGcsStorage without impersonation', () => {
     expect(impersonatedOptions).toEqual([]);
   });
 
-  it('mints a key file read-only and forwards the project id to both Storage and the credential', async () => {
-    await createGcsStorage({ keyFile: '/keys/reader.json', projectId: 'billing-proj' });
-    const options = onlyStorageOptions();
-    expect(options['projectId']).toBe('billing-proj');
-    expect(authClientOf(options)).toEqual({ projectId: 'billing-proj', scopes: [GCS_READ_ONLY_SCOPE], keyFilename: '/keys/reader.json' });
+});
+
+describe('createGcsStorage with a keyFile', () => {
+  let keyDir = '';
+  const serviceAccountKey = {
+    type: 'service_account',
+    project_id: 'key-proj',
+    private_key_id: 'kid',
+    private_key: '-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n',
+    client_email: READER_A,
+  };
+
+  beforeAll(async () => {
+    keyDir = await mkdtemp(join(tmpdir(), 'gcs-key-'));
+  });
+  afterAll(async () => {
+    await rm(keyDir, { recursive: true, force: true });
+  });
+
+  async function keyFile(name: string, content: unknown): Promise<string> {
+    const path = join(keyDir, name);
+    await writeFile(path, typeof content === 'string' ? content : JSON.stringify(content));
+    return path;
+  }
+
+  function onlyKeyClient(): unknown {
+    const client: unknown = onlyStorageOptions()['authClient'];
+    expect(client).toBeInstanceOf(FakeJwt);
+    return client;
+  }
+
+  it('loads the service-account key into a read-only JWT, without ADC, and keeps the configured project', async () => {
+    const path = await keyFile('reader.json', serviceAccountKey);
+    await createGcsStorage({ keyFile: path, projectId: 'billing-proj' });
+
+    expect(onlyStorageOptions()['projectId']).toBe('billing-proj');
+    expect(onlyKeyClient()).toMatchObject({ email: READER_A, scopes: [GCS_READ_ONLY_SCOPE] });
+    expect(fromJsonInputs).toEqual([serviceAccountKey]);
+    expect(googleAuthOptions).toEqual([]);
+  });
+
+  it("takes the key's own project when the config names none", async () => {
+    const path = await keyFile('no-project.json', serviceAccountKey);
+    await createGcsStorage({ keyFile: path });
+    expect(onlyStorageOptions()['projectId']).toBe('key-proj');
+  });
+
+  it('applies GOOGLE_CLOUD_QUOTA_PROJECT to the key, as GoogleAuth does for a credential it loads', async () => {
+    vi.stubEnv('GOOGLE_CLOUD_QUOTA_PROJECT', 'billing-quota');
+    try {
+      const path = await keyFile('quota.json', serviceAccountKey);
+      await createGcsStorage({ keyFile: path });
+      expect(onlyKeyClient()).toMatchObject({ quotaProjectId: 'billing-quota' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('refuses a credential file that is not a service-account key, such as an external_account that runs a command', async () => {
+    const path = await keyFile('external.json', {
+      type: 'external_account',
+      audience: '//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/x',
+      credential_source: { executable: { command: '/tmp/anything' } },
+    });
+    await expect(createGcsStorage({ keyFile: path }))
+      .rejects.toThrow(/is not a service-account JSON key \(its type is external_account\)/);
+    expect(storageOptions).toEqual([]);
+    expect(fromJsonInputs).toEqual([]);
+  });
+
+  it('refuses a service-account key without its private key', async () => {
+    const path = await keyFile('no-key.json', { type: 'service_account', client_email: READER_A });
+    await expect(createGcsStorage({ keyFile: path })).rejects.toThrow(/is not a service-account JSON key/);
+  });
+
+  it('names the file when it cannot be read or parsed', async () => {
+    const missing = join(keyDir, 'missing.json');
+    await expect(createGcsStorage({ keyFile: missing })).rejects.toThrow(`Could not read the GCP key file ${missing}`);
+    const garbled = await keyFile('garbled.json', '{ not json');
+    await expect(createGcsStorage({ keyFile: garbled })).rejects.toThrow(`Could not read the GCP key file ${garbled}`);
+    expect(storageOptions).toEqual([]);
   });
 });
 

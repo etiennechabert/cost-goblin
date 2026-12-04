@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import type { Storage } from '@google-cloud/storage';
-import type { AuthClient, GoogleAuth, JWTInput } from 'google-auth-library';
+import type { AuthClient, GoogleAuth, JWT, JWTInput } from 'google-auth-library';
 import { classifyImpersonatedAdc } from './gcp-adc-classify.js';
 
 /** Listing and reading billing exports never needs write access, so every
@@ -21,7 +22,8 @@ export interface GcsStorageOptions {
    *  ignore it; it also spares google-auth-library its project-id discovery
    *  (a PATH-resolved `gcloud` exec, then a GCE metadata probe). */
   readonly projectId?: string | undefined;
-  /** A service-account key file. Replaces ADC for this client. */
+  /** A service-account JSON key file, which replaces ADC for this client. A
+   *  file holding any other kind of credential is refused. */
   readonly keyFile?: string | undefined;
   /** A service account to read AS, minted from the user's own Application
    *  Default Credentials. Per client, so two providers can read with two
@@ -86,9 +88,48 @@ async function userSourceClient(adc: GoogleAuth, lib: AuthLibrary): Promise<Auth
   source.fromJSON(record);
   // Loading the record skips the override `getClient` applies to ADC it loads
   // itself; the mint is billed to this project, so honour it the same way.
-  const quotaOverride = process.env['GOOGLE_CLOUD_QUOTA_PROJECT'];
-  if (quotaOverride !== undefined && quotaOverride !== '') source.quotaProjectId = quotaOverride;
+  applyQuotaProjectOverride(source);
   return source;
+}
+
+/** The `GOOGLE_CLOUD_QUOTA_PROJECT` override `GoogleAuth.getClient` applies to
+ *  a credential it loads itself, for one this module loads by hand. */
+function applyQuotaProjectOverride(client: AuthClient): void {
+  const quotaOverride = process.env['GOOGLE_CLOUD_QUOTA_PROJECT'];
+  if (quotaOverride !== undefined && quotaOverride !== '') client.quotaProjectId = quotaOverride;
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function nonEmpty(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+/** The client for a provider's `keyFile`, loaded as a service-account key and
+ *  nothing else, plus the project the key belongs to.
+ *
+ *  `GoogleAuth`'s `keyFilename` (deprecated in google-auth-library 11) loads
+ *  whatever credential the file describes, `external_account` included, which
+ *  can run a command or fetch a URL of the file's choosing. The key file comes
+ *  from a config that may have been shared through git, so it is read here and
+ *  refused unless it is the service-account key the config field documents. */
+async function keyFileClient(keyFile: string, lib: AuthLibrary): Promise<{ readonly client: JWT; readonly projectId: string | undefined }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(keyFile, 'utf8'));
+  } catch (err) {
+    throw new Error(`Could not read the GCP key file ${keyFile}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+  if (!isRecord(parsed) || parsed['type'] !== 'service_account' || !nonEmpty(parsed['client_email']) || !nonEmpty(parsed['private_key'])) {
+    const type = isRecord(parsed) && nonEmpty(parsed['type']) ? ` (its type is ${parsed['type']})` : '';
+    throw new Error(`The GCP key file ${keyFile} is not a service-account JSON key${type}. Point keyFile at a key created with \`gcloud iam service-accounts keys create\`, or remove it to use Application Default Credentials.`);
+  }
+  const client = new lib.JWT({ scopes: [GCS_READ_ONLY_SCOPE] });
+  client.fromJSON(jwtInput(parsed));
+  applyQuotaProjectOverride(client);
+  return { client, projectId: nonEmpty(parsed['project_id']) ? parsed['project_id'] : undefined };
 }
 
 type AuthLibrary = Pick<typeof import('google-auth-library'), 'Impersonated' | 'JWT' | 'BaseExternalAccountClient' | 'UserRefreshClient'>;
@@ -152,12 +193,16 @@ export async function createGcsStorage(options: GcsStorageOptions): Promise<Stor
   const { GoogleAuth, Impersonated } = authLibrary;
   const base = projectId === undefined ? {} : { projectId };
 
+  if (keyFile !== undefined) {
+    const key = await keyFileClient(keyFile, authLibrary);
+    // The key's own project, as `keyFilename` used to supply it, spares the
+    // project-id discovery when the config names none.
+    const keyProject = projectId ?? key.projectId;
+    return new Storage({ ...(keyProject === undefined ? {} : { projectId: keyProject }), authClient: key.client });
+  }
+
   if (impersonateServiceAccount === undefined) {
-    const authClient = new GoogleAuth({
-      ...base,
-      scopes: [GCS_READ_ONLY_SCOPE],
-      ...(keyFile === undefined ? {} : { keyFilename: keyFile }),
-    });
+    const authClient = new GoogleAuth({ ...base, scopes: [GCS_READ_ONLY_SCOPE] });
     return new Storage({ ...base, authClient });
   }
 
