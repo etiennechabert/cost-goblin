@@ -14,6 +14,7 @@ import {
 } from '../peer/pack-manifest.js';
 import { ManifestUnavailableError } from '../peer/manifest-unavailable.js';
 import {
+  createIdleTracker,
   startSharingServer,
   type SharingAccessEvent,
   type SharingServer,
@@ -294,6 +295,38 @@ describe('sharing listener lifetime and bounds', () => {
     } finally {
       await server.close();
     }
+  });
+
+  // setTimeout runs on a clock that stops while the machine sleeps, so one
+  // full-length timer let the listener outlive the deadline it advertises
+  // (autoStopAt, which the UI shows) by however long the machine slept.
+  it('stops soon after the wall-clock deadline passes during a sleep', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const onIdle = vi.fn<() => void>();
+    const tracker = createIdleTracker(30 * 60_000, onIdle);
+    tracker.arm();
+    const deadline = tracker.deadline();
+    expect(deadline).not.toBeNull();
+    // Sleep: the wall clock jumps past the deadline, the timer clock does not.
+    vi.setSystemTime((deadline ?? 0) + 60_000);
+    vi.advanceTimersByTime(30_000);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
+  // The wall-clock deadline alone would let a clock set back an hour keep the
+  // listener open an hour past its timeout.
+  it('still stops after the full timeout when the wall clock is set back', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const onIdle = vi.fn<() => void>();
+    const tracker = createIdleTracker(30 * 60_000, onIdle);
+    tracker.arm();
+    vi.setSystemTime(Date.now() - 60 * 60_000);
+    vi.advanceTimersByTime(30 * 60_000 - 1);
+    expect(onIdle).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onIdle).toHaveBeenCalledTimes(1);
   });
 
   it('never auto-stops without an idle timeout', async () => {

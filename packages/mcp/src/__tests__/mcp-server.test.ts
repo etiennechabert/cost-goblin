@@ -238,6 +238,7 @@ describe('MCP server E2E', () => {
       allowedDirectories: [realpathSync(SYNTHETIC_DIR), spillDir],
       allowedPaths: [],
       tempDirectory: spillDir,
+      maxTempDirectorySizeGB: 1,
       memoryLimitGB: 1,
       threads: 2,
     })) {
@@ -769,13 +770,18 @@ describe('MCP server E2E', () => {
     expect(text).not.toContain(CANARY);
   });
 
+  // The payload has to survive buildRunSqlStatement's wrapping, or DuckDB
+  // rejects it at parse time and nothing is tested: it closes the wrapper's
+  // subquery, stacks the COPY, and reopens one for the wrapper's tail. The
+  // `"'"` alias desyncs the validator's quote scrubber, hiding both `;`.
   it('run_sql cannot stack a COPY that writes outside the workspace', async () => {
     const target = `${outsideDir}/stacked.csv`;
     const { text, isError } = await client.callTool('run_sql', {
-      sql: `SELECT 1 AS "a'b"; COPY (SELECT 42) TO '${target}'; SELECT 1 LIMIT 1`,
+      sql: `SELECT 1 AS "'") AS x; COPY (SELECT 42 AS v) TO '${target}' (FORMAT CSV); SELECT * FROM (SELECT 1 AS "'"`,
       dateRange: { start: '2026-01-01', end: '2026-01-31' },
     });
     expect(isError).toBe(true);
+    expect(text).toMatch(/Permission Error/);
     expect(text).not.toContain(CANARY);
     expect(existsSync(target)).toBe(false);
   });

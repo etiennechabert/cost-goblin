@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildDuckDbSandboxStatements } from '@costgoblin/core';
-import { MCP_SANDBOX_REFUSAL, mapSandboxError, prepareMcpSandbox, sandboxedQueryFns } from '../main/mcp-sandbox.js';
+import { MCP_SANDBOX_REFUSAL, mapSandboxError, mcpSpillCapGB, prepareMcpSandbox, sandboxedQueryFns } from '../main/mcp-sandbox.js';
 
 describe('prepareMcpSandbox', () => {
   let root: string;
@@ -39,9 +39,22 @@ describe('prepareMcpSandbox', () => {
     const opts = prepareMcpSandbox({ dataDir: join(root, 'd'), stateDir: join(root, 's'), tempDir: join(root, 't') });
     expect(opts.memoryLimitGB).toBeGreaterThanOrEqual(1);
     expect(opts.memoryLimitGB).toBeLessThanOrEqual(2);
+    expect(Number.isInteger(opts.maxTempDirectorySizeGB) && opts.maxTempDirectorySizeGB > 0).toBe(true);
     expect(opts.threads).toBeGreaterThanOrEqual(1);
     expect(opts.threads).toBeLessThanOrEqual(4);
     expect(buildDuckDbSandboxStatements(opts).at(-1)).toBe('SET lock_configuration = true');
+  });
+
+  // A fixed 10GB cap is above DuckDB's own default (90% of the free disk) on a
+  // disk with less than ~11GB free, where it would let one query fill the disk.
+  it.each([
+    [1e12, 10],
+    [11.2e9, 10],
+    [5e9, 4],
+    [1e9, 1],
+    [undefined, 10],
+  ])('caps the spill dir with %s bytes free at %sGB', (free, cap) => {
+    expect(mcpSpillCapGB(free)).toBe(cap);
   });
 });
 

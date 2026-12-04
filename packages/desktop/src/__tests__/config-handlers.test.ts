@@ -21,10 +21,16 @@ import {
 vi.mock('electron', async () => (await import('./helpers/electron-fake.js')).fakeElectronModule);
 vi.mock('@sentry/electron/main', async () => (await import('./helpers/electron-fake.js')).fakeSentryModule);
 
+// The MCP server's DuckDB instance is a worker of its own, which the harness
+// does not start: only whether remove-provider cancels its queries is observed.
+const mcp = vi.hoisted(() => ({ cancelMcpQueries: vi.fn<() => void>() }));
+vi.mock('../main/mcp.js', () => ({ cancelMcpQueries: mcp.cancelMcpQueries }));
+
 const harnesses: Harness[] = [];
 
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
+  mcp.cancelMcpQueries.mockReset();
 });
 
 async function configApp(config: FixtureConfigSet = 'single', data: 'synthetic' | 'none' = 'none'): Promise<Harness> {
@@ -154,6 +160,8 @@ describe('config:remove-provider', () => {
     expect(list(at(parse(await readFile(h.ws.configPath, 'utf-8')), 'providers')).map(p => at(p, 'name'))).toEqual([FIXTURE_AWS_PROVIDER]);
     // Builds too: one could hold the tree's Parquet open across the delete.
     expect(h.db.cancelAllQueries).toHaveBeenCalled();
+    // The MCP instance can hold the same Parquet open (on Windows that blocks the rm).
+    expect(mcp.cancelMcpQueries).toHaveBeenCalled();
     expect((await h.app.getConfig()).providers.map(p => String(p.name))).toEqual([FIXTURE_AWS_PROVIDER]);
   });
 

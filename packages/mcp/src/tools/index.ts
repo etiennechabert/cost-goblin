@@ -31,7 +31,7 @@ const formatSchema = z.enum(['markdown', 'json', 'csv']).optional().describe(
   'Response format. "markdown" (default) for human-readable tables. ' +
   '"json" for machine-readable rows the LLM can ingest directly without re-parsing markdown — use this when reasoning over many rows or chaining queries. ' +
   '"csv" for downstream tooling. ' +
-  'Values are verbatim only in "json": "markdown" and "csv" escape a `|` inside a value as `\\|` and a line break as `\\n`.',
+  'Values are verbatim only in "json": "markdown" and "csv" write a line break inside a value as `\\n`, and "markdown" also escapes a `|` as `\\|`.',
 );
 
 /** Every tool description ends with the untrusted-data note (#602). */
@@ -79,7 +79,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     'get_filter_values',
     {
       description: describeTool('Get all values for a dimension with their cost contribution. Useful for discovering what to filter on. ' +
-        "Use format:'json' to reuse values as filters: markdown and csv escape pipes and line breaks, so a copied value would not match."),
+        "Use format:'json' to reuse values as filters: markdown escapes pipes, and markdown and csv both escape line breaks, so a copied value would not match."),
       inputSchema: {
         dimensionId: z.string().describe('Dimension ID (from list_dimensions)'),
         dateRange: dateRangeSchema,
@@ -240,7 +240,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     {
       description: describeTool('Run an ad-hoc SELECT query. A "costs" CTE is pre-defined with the dataset for the given date range (default: the last 60 days of consolidated billing data). Write: SELECT ... FROM costs WHERE ... At most `limit` rows (default 100, max 500) are returned, even when the query has its own LIMIT; a note says when more rows exist. Values come back as DuckDB writes them (dates YYYY-MM-DD, lists and structs as JSON); numbers, DECIMAL included, as doubles: cast to VARCHAR to keep more than 15 significant digits.'),
       inputSchema: {
-        sql: z.string().describe('SQL query (SELECT/WITH only). A "costs" CTE with columns: usage_date, account_id, account_name, region, service, service_code, service_category, charge_category, pricing_category, commitment_status, operation, sku_meter, description, resource_id, usage_amount, cost, list_cost, plus one column per tag dimension, named as list_dimensions\' SQL Column (tag_<key>_<hash>, not the tag_<key> id).'),
+        sql: z.string().describe('SQL query: one SELECT/WITH statement. A PIVOT goes inside a SELECT and must list its values (SELECT * FROM (PIVOT costs ON service IN (\'A\', \'B\') USING sum(cost))). A "costs" CTE with columns: usage_date, account_id, account_name, region, service, service_code, service_category, charge_category, pricing_category, commitment_status, operation, sku_meter, description, resource_id, usage_amount, cost, list_cost, plus one column per tag dimension, named as list_dimensions\' SQL Column (tag_<key>_<hash>, not the tag_<key> id).'),
         dateRange: dateRangeSchema,
         limit: z.number().int().min(1).optional().describe('Max rows returned (integer, default 100, values above 500 are clamped to 500). The cap always applies, even when the query has its own LIMIT; page with LIMIT/OFFSET inside the query.'),
         format: formatSchema,

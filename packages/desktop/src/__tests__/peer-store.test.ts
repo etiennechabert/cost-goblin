@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,6 +68,25 @@ describe('identity and sharing secret', () => {
       expect(statSync(file('peer-identity.json')).mode & 0o777).toBe(0o600);
     }
     expect(loadOrCreateIdentity(configPath)).toEqual(created);
+  });
+
+  // writeFileSync's `mode` applies only when it creates the file, so a secret
+  // file loosened outside the app (a restore, a copy under umask 022) stayed
+  // readable by other users, on load and even through a rotation.
+  it.skipIf(process.platform === 'win32')('tightens a loosened identity or sharing secret on load and on rotation', () => {
+    loadOrCreateIdentity(configPath);
+    chmodSync(file('peer-identity.json'), 0o644);
+    loadOrCreateIdentity(configPath);
+    expect(statSync(file('peer-identity.json')).mode & 0o777).toBe(0o600);
+
+    loadOrCreateSharingSecret(configPath);
+    chmodSync(file('peer-sharing.json'), 0o644);
+    loadOrCreateSharingSecret(configPath);
+    expect(statSync(file('peer-sharing.json')).mode & 0o777).toBe(0o600);
+
+    chmodSync(file('peer-sharing.json'), 0o644);
+    rotateSharingSecret(configPath);
+    expect(statSync(file('peer-sharing.json')).mode & 0o777).toBe(0o600);
   });
 
   it('replaces an identity file that lost its keys', () => {

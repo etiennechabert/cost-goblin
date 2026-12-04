@@ -370,7 +370,7 @@ describe('createDuckDBClient', () => {
   });
 
   it('fails creation on the worker\'s init error, but not on a stray error before ready', async () => {
-    const failing = createDuckDBClient('/w/duckdb-worker.cjs', { sandbox: { allowedDirectories: ['/data'], allowedPaths: [], tempDirectory: '/tmp/duck', memoryLimitGB: 1, threads: 1 } });
+    const failing = createDuckDBClient('/w/duckdb-worker.cjs', { sandbox: { allowedDirectories: ['/data'], allowedPaths: [], tempDirectory: '/tmp/duck', maxTempDirectorySizeGB: 1, memoryLimitGB: 1, threads: 1 } });
     lastWorker().emit('message', { kind: 'error', id: -1, message: 'sandbox could not be applied' });
     await expect(failing).rejects.toThrow('sandbox could not be applied');
 
