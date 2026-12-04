@@ -80,6 +80,19 @@ export function isGcpImpersonationError(err: unknown): boolean {
   return msg.includes('Failed to impersonate') || IAM_REFUSAL_MARKERS.some(m => msg.includes(m));
 }
 
+/** In every error `createGcsStorage` raises for a provider `keyFile` it cannot
+ *  use: missing, not JSON, or not a service-account key. */
+export const GCP_KEY_FILE_ERROR_MARKER = 'GCP key file';
+
+/** The provider's `keyFile` cannot be used. A broken config, not a transient
+ *  failure, so the gates that decide whether to surface a listing failure must
+ *  test it (`isAnyCredentialError`, the auto-sync scheduler): skipped, the
+ *  provider stops syncing while the toolbar shows idle. Disjoint from
+ *  `isGcpCredentialError`, since no sign-in repairs a key file. */
+export function isGcpKeyFileError(err: unknown): boolean {
+  return err instanceof Error && err.message.includes(GCP_KEY_FILE_ERROR_MARKER);
+}
+
 /** The statuses IAM answers a refused mint with: a missing grant, a quota
  *  project that refuses the call (API disabled / no serviceusage), or a reader
  *  that does not exist. */

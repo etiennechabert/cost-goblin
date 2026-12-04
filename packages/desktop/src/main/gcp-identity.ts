@@ -2,6 +2,7 @@ import {
   activeGcloudConfigPath,
   activeGcloudConfiguration,
   adcCredentialsLocation,
+  classifyServiceAccountKeyFile,
   emailFromIdToken,
   isPathPlaceholder,
   grantsEmailScope,
@@ -84,6 +85,14 @@ async function describeCredentialFile(file: GcpCredentialFile, deps: IdentityDep
     return isEnoent(err) && file.origin !== 'key-file'
       ? { kind: 'not-signed-in', file }
       : { kind: 'unreadable', file };
+  }
+  if (file.origin === 'key-file') {
+    // The listing loads a key file as a service-account key or refuses it
+    // (`createGcsStorage`), so it is described by that same reading: any
+    // other credential is as unusable as a missing file, and is never used
+    // here to name anyone.
+    const key = classifyServiceAccountKeyFile(parseJsonObject(text));
+    return key.kind === 'service-account' ? { kind: 'service-account', file, email: key.email } : { kind: 'unreadable', file };
   }
   return resolveListingIdentity(parseAdcJson(parseJsonObject(text)), file, deps.lookupEmail);
 }

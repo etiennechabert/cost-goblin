@@ -41,6 +41,7 @@ import {
   isGcloudCliAccountError,
   isGcpCredentialError,
   isGcpImpersonationError,
+  isGcpKeyFileError,
   isGcpNetworkError,
   isS3SyncDownloadFailure,
 } from '@costgoblin/core';
@@ -993,10 +994,11 @@ function awsUserFriendlyError(err: unknown, profile: string): Error {
 }
 
 /** Whether an error from either provider is an authentication failure the
- *  user must act on — expired credentials, or a GCP reader the user may not
- *  impersonate. Gates whether a listing failure is surfaced rather than
- *  replaced by the local-only inventory or skipped by the scheduler; it does
- *  NOT decide which remedy is offered (`toUserFriendlyError` does). */
+ *  user must act on — expired credentials, a GCP reader the user may not
+ *  impersonate, or a GCP key file that cannot be used. Gates whether a listing
+ *  failure is surfaced rather than replaced by the local-only inventory or
+ *  skipped by the scheduler; it does NOT decide which remedy is offered
+ *  (`toUserFriendlyError` does). */
 export function isAnyCredentialError(err: unknown): boolean {
-  return isCredentialError(err) || isGcpCredentialError(err) || isGcpImpersonationError(err);
+  return isCredentialError(err) || isGcpCredentialError(err) || isGcpImpersonationError(err) || isGcpKeyFileError(err);
 }

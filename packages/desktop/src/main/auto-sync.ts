@@ -1,4 +1,4 @@
-import { logger, parseJsonObject, configuredTierRetentions, periodsOutsideRetention, retentionCutoffPeriod, isCredentialError, isGcpCredentialError, isGcpImpersonationError, LocalSyncStateError } from '@costgoblin/core';
+import { logger, parseJsonObject, configuredTierRetentions, periodsOutsideRetention, retentionCutoffPeriod, isCredentialError, isGcpCredentialError, isGcpImpersonationError, isGcpKeyFileError, LocalSyncStateError } from '@costgoblin/core';
 import type { AutoSyncStatus, Clock, ProviderSyncError, SyncLogLevel } from '@costgoblin/core';
 import { updatePrefsFile } from './handlers/prefs-file.js';
 
@@ -168,9 +168,10 @@ async function syncTier(
     // AWS-only predicate would silently downgrade a GCP credential expiry to a
     // skip, leaving background sync permanently blocked while the toolbar
     // reported idle.
-    // A refused GCP impersonation blocks the provider just as surely (no
-    // sign-in fixes it, but the toolbar must still say why sync stopped).
-    if (isCredentialError(err) || isGcpCredentialError(err) || isGcpImpersonationError(err)) {
+    // A refused GCP impersonation, or a GCP key file that cannot be used,
+    // blocks the provider just as surely (no sign-in fixes either, but the
+    // toolbar must still say why sync stopped).
+    if (isCredentialError(err) || isGcpCredentialError(err) || isGcpImpersonationError(err) || isGcpKeyFileError(err)) {
       note(deps, 'warn', `Auto-sync: ${providerName}/${tier.name} inventory failed (credentials) — ${errorMessage(err)}`);
       throw asError(err);
     }

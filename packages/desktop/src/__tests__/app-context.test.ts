@@ -132,10 +132,15 @@ describe('toUserFriendlyError', () => {
     expect(toUserFriendlyError(42, { kind: 'gcp' }).message).toBe('42');
   });
 
-  it('isAnyCredentialError spans both providers, impersonation included', () => {
+  it('isAnyCredentialError spans both providers, impersonation and unusable key files included', () => {
     expect(isAnyCredentialError(new Error('Could not load credentials from any providers'))).toBe(true);
     expect(isAnyCredentialError(new Error('Could not refresh access token'))).toBe(true);
     expect(isAnyCredentialError(new Error('unable to impersonate: NOT_FOUND'))).toBe(true);
+    // Surfaced, not replaced by local data, and passed on as it is: no
+    // sign-in repairs a key file.
+    const keyFile = new Error('The GCP key file /keys/r.json is not a service-account JSON key (its type is external_account).');
+    expect(isAnyCredentialError(keyFile)).toBe(true);
+    expect(toUserFriendlyError(keyFile, { kind: 'gcp', keyFile: '/keys/r.json' })).toBe(keyFile);
     expect(isAnyCredentialError(new Error('NoSuchBucket'))).toBe(false);
     expect(isAnyCredentialError('Could not load credentials')).toBe(false);
   });

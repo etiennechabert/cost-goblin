@@ -41,7 +41,7 @@ export {
   parseGcsPath,
 } from './gcs-client.js';
 
-export { describeGcpImpersonationFailure, isGcpImpersonationError, isGcpNetworkError } from './gcp-credential-errors.js';
+export { describeGcpImpersonationFailure, isGcpImpersonationError, isGcpKeyFileError, isGcpNetworkError } from './gcp-credential-errors.js';
 
 export {
   type GcsStorageOptions,
@@ -71,8 +71,10 @@ export {
   type GcpProviderCredentialOptions,
   type ImpersonatedAdc,
   type ImpersonatedAdcSource,
+  type ServiceAccountKeyFile,
   adcLoginImpersonationToKeep,
   classifyImpersonatedAdc,
+  classifyServiceAccountKeyFile,
   impersonationTargetFromUrl,
 } from './gcp-adc-classify.js';
 

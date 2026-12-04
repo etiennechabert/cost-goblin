@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isGcpCredentialError, isGcpKeyFileError } from '../sync/gcp-credential-errors.js';
 import { GCS_READ_ONLY_SCOPE, createGcsStorage } from '../sync/gcs-storage.js';
 
 /** Both SDKs are replaced wholesale. `Storage` records the options it was
@@ -161,7 +162,6 @@ describe('createGcsStorage without impersonation', () => {
     expect(authClientOf(onlyStorageOptions())).toEqual({ scopes: [GCS_READ_ONLY_SCOPE] });
     expect(impersonatedOptions).toEqual([]);
   });
-
 });
 
 describe('createGcsStorage with a keyFile', () => {
@@ -209,12 +209,14 @@ describe('createGcsStorage with a keyFile', () => {
     expect(onlyStorageOptions()['projectId']).toBe('key-proj');
   });
 
-  it('applies GOOGLE_CLOUD_QUOTA_PROJECT to the key, as GoogleAuth does for a credential it loads', async () => {
+  it('leaves GOOGLE_CLOUD_QUOTA_PROJECT off the key, as keyFilename and the gcloud download do', async () => {
+    // GoogleAuth applies the override only to ADC it loads itself; on a
+    // service account it would bill a project the account may not use.
     vi.stubEnv('GOOGLE_CLOUD_QUOTA_PROJECT', 'billing-quota');
     try {
       const path = await keyFile('quota.json', serviceAccountKey);
       await createGcsStorage({ keyFile: path });
-      expect(onlyKeyClient()).toMatchObject({ quotaProjectId: 'billing-quota' });
+      expect(onlyKeyClient()).not.toHaveProperty('quotaProjectId');
     } finally {
       vi.unstubAllEnvs();
     }
@@ -226,8 +228,12 @@ describe('createGcsStorage with a keyFile', () => {
       audience: '//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/x',
       credential_source: { executable: { command: '/tmp/anything' } },
     });
-    await expect(createGcsStorage({ keyFile: path }))
-      .rejects.toThrow(/is not a service-account JSON key \(its type is external_account\)/);
+    const refusal: unknown = await createGcsStorage({ keyFile: path }).then(() => null, (err: unknown) => err);
+    expect(refusal).toBeInstanceOf(Error);
+    expect(refusal instanceof Error ? refusal.message : '').toMatch(/is not a service-account JSON key \(its type is external_account\)/);
+    // Surfaced as a broken provider, never offered a sign-in that cannot help.
+    expect(isGcpKeyFileError(refusal)).toBe(true);
+    expect(isGcpCredentialError(refusal)).toBe(false);
     expect(storageOptions).toEqual([]);
     expect(fromJsonInputs).toEqual([]);
   });
@@ -237,12 +243,37 @@ describe('createGcsStorage with a keyFile', () => {
     await expect(createGcsStorage({ keyFile: path })).rejects.toThrow(/is not a service-account JSON key/);
   });
 
+  it('refuses a key without a type, though the SDK would have loaded it as a JWT', async () => {
+    const path = await keyFile('untyped.json', { client_email: READER_A, private_key: serviceAccountKey.private_key });
+    await expect(createGcsStorage({ keyFile: path })).rejects.toThrow(/is not a service-account JSON key\. /);
+  });
+
   it('names the file when it cannot be read or parsed', async () => {
     const missing = join(keyDir, 'missing.json');
-    await expect(createGcsStorage({ keyFile: missing })).rejects.toThrow(`Could not read the GCP key file ${missing}`);
-    const garbled = await keyFile('garbled.json', '{ not json');
-    await expect(createGcsStorage({ keyFile: garbled })).rejects.toThrow(`Could not read the GCP key file ${garbled}`);
+    const missingError: unknown = await createGcsStorage({ keyFile: missing }).then(() => null, (err: unknown) => err);
+    expect(missingError instanceof Error ? missingError.message : '').toContain(`Could not read the GCP key file ${missing}`);
+    expect(isGcpKeyFileError(missingError)).toBe(true);
     expect(storageOptions).toEqual([]);
+  });
+
+  it('reports a key that is not JSON without quoting any of it', async () => {
+    // V8's parse message quotes the text around the fault, here a private key.
+    const garbled = await keyFile('garbled.json', '{"private_key": MIIEvQIBADANBgkqhkiG9w0}');
+    await expect(createGcsStorage({ keyFile: garbled })).rejects.toThrow(
+      new Error(`Could not read the GCP key file ${garbled}: it is not valid JSON`),
+    );
+  });
+
+  it('never reads a key file that is not a regular file, or larger than a key', async () => {
+    await expect(createGcsStorage({ keyFile: keyDir })).rejects.toThrow(`Could not read the GCP key file ${keyDir}: it is not a regular file`);
+    const huge = await keyFile('huge.json', ' '.repeat(1024 * 1024 + 1));
+    await expect(createGcsStorage({ keyFile: huge })).rejects.toThrow(/it is larger than a service-account key/);
+    expect(storageOptions).toEqual([]);
+  });
+
+  it('quotes a long type from the file cut short', async () => {
+    const path = await keyFile('long-type.json', { type: 'x'.repeat(500) });
+    await expect(createGcsStorage({ keyFile: path })).rejects.toThrow(`(its type is ${'x'.repeat(64)}…)`);
   });
 });
 

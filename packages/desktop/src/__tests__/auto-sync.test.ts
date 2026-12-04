@@ -257,6 +257,29 @@ describe('auto-sync runOnce (multi-provider orchestration)', () => {
     }
   });
 
+  it('records a GCP key file the listing cannot use as a provider error, not a skip', async () => {
+    // A broken config clears on no later pass: skipped, the provider would
+    // stop syncing while the toolbar shows idle.
+    const refusal = 'The GCP key file /keys/r.json is not a service-account JSON key (its type is external_account). Point keyFile at a key created with `gcloud iam service-accounts keys create`, or remove it to use Application Default Credentials.';
+    writePrefs({ autoSync: true, autoPrune: false });
+    const calls = newCalls();
+    const deps = buildDeps({
+      getInventory: (provider, tier) => {
+        calls.inventory.push({ provider, tier });
+        if (provider === 'aws-a') return Promise.reject(new Error(refusal));
+        return Promise.resolve(missingPeriodInventory());
+      },
+    }, calls);
+
+    await runOnce(deps);
+
+    const status = getAutoSyncStatus();
+    expect(status.state).toBe('idle');
+    if (status.state === 'idle') {
+      expect(status.providerErrors).toEqual([{ provider: 'aws-a', message: refusal }]);
+    }
+  });
+
   it('treats a transient (non-credential) inventory failure as a skip, not a provider error', async () => {
     writePrefs({ autoSync: true, autoPrune: false });
     const calls = newCalls();
