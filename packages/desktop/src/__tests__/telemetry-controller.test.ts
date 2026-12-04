@@ -31,7 +31,7 @@ vi.mock('electron', () => ({
   },
 }));
 
-vi.mock('@sentry/electron/main', () => ({ init: fake.init, flush: fake.flush, close: fake.close }));
+vi.mock('@sentry/electron/main', () => ({ init: fake.init, flush: fake.flush, close: fake.close, IPCMode: { Classic: 1, Protocol: 2, Both: 3 } }));
 
 vi.mock('../main/telemetry/dev-tags.js', () => ({ readDevTagsSync: fake.readDevTagsSync }));
 
@@ -239,6 +239,26 @@ describe('telemetry start', () => {
     const native = await loadController();
     native.start({ ...OFF, nativeCrashReports: true });
     expect(integrationNames(initOptions(), defaults)).toEqual(['SentryMinidump', 'OnUncaughtException', native.transactionGate.name]);
+  });
+
+  // PreloadInjection registers the SDK's own preload on the session, where it
+  // runs in every frame and exposes __SENTRY_IPC__ to a foreign document,
+  // outside the app preload's bridge gate. The app preload hooks the IPC up
+  // for its own document, so this default never runs, whatever the channels.
+  it('never runs the SDK preload injection', async () => {
+    const defaults: Integration[] = [{ name: 'SentryMinidump' }, { name: 'PreloadInjection' }, { name: 'OnUncaughtException' }];
+
+    const native = await loadController();
+    native.start(EVERYTHING);
+    expect(integrationNames(initOptions(), defaults)).toEqual(['SentryMinidump', 'OnUncaughtException', native.transactionGate.name]);
+  });
+
+  // The SDK default (Both) also registers a privileged `sentry-ipc://` protocol
+  // whose handler takes a POST from any document, around the bridge gate.
+  it('takes renderer events over IPC only, not the sentry-ipc:// protocol', async () => {
+    const telemetry = await loadController();
+    telemetry.start(ERRORS_ONLY);
+    expect(initOptions().ipcMode).toBe(1);
   });
 
   it('registers no event processor in the main process that would run after the transaction gate', async () => {

@@ -182,14 +182,23 @@ class TelemetryController {
         // shared constant keeps this filter in lockstep with the emit site.
         ignoreErrors: [new RegExp(`^${QUERY_CANCELLED_MESSAGE}$`)],
         // Native crash capture (Crashpad minidumps = raw, unscrubbed memory) is a
-        // separate opt-in: keep every default integration only when the native
-        // channel is on; otherwise drop SentryMinidump — the first default, which
-        // arms the native crash handler. Scrubbed JS error capture flows either way.
-        // The transaction gate goes last, so its event processor runs last.
+        // separate opt-in: SentryMinidump, the default that arms the native
+        // crash handler, runs only when the native channel is on. Scrubbed JS
+        // error capture flows either way. PreloadInjection never runs: it puts
+        // the SDK's own preload in every frame, a foreign document included,
+        // outside the app preload's bridge gate (which hooks the IPC up for the
+        // app's document). The transaction gate goes last, so its event
+        // processor runs last.
         integrations: (defaults) => [
-          ...(this.prefs.nativeCrashReports ? defaults : defaults.filter((i) => i.name !== 'SentryMinidump')),
+          ...defaults.filter((i) =>
+            i.name !== 'PreloadInjection' && (this.prefs.nativeCrashReports || i.name !== 'SentryMinidump')),
           this.transactionGate,
         ],
+        // IPC only. The SDK's default (Both) also registers a privileged
+        // `sentry-ipc://` protocol whose handler accepts a POST from any
+        // document, around the bridge gate; the app's renderer reaches main
+        // through the preload's IPC bridge.
+        ipcMode: Sentry.IPCMode.Classic,
         // Tracing only when the performance channel is on. Dev (unpackaged, with
         // a DSN set) samples everything; packaged releases sample at the prod rate.
         tracesSampleRate: this.prefs.performance ? this.tracesSampleRate() : 0,
