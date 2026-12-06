@@ -82,7 +82,8 @@
     },
     "app-builder-lib": {
       "@electron/notarize": "3.1.2"
-    }
+    },
+    "tar": "^8.0.2"
   },
   "allowScripts": {
     "@sentry/cli": false,
