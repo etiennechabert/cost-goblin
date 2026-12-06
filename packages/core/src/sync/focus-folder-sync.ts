@@ -43,14 +43,17 @@ const TIER = 'daily';
 /** A DuckDB failure that says nothing about the file being read: the engine
  *  ran out of memory, was interrupted, or broke. The error's first words are
  *  DuckDB's own exception type. */
-const ENGINE_FAILURE = /^(Out of Memory|INTERRUPT|FATAL|INTERNAL) Error|database has been invalidated/i;
+const ENGINE_FAILURE_TYPE = /^(?:Out of Memory|INTERRUPT|FATAL|INTERNAL) Error/i;
+/** What every statement answers once a fatal error has closed the database. */
+const DATABASE_INVALIDATED = /database has been invalidated/i;
 
 /** Whether a failure while a file was asked for its periods must fail the
  *  sync. Leaving the file out would rewrite its periods without its rows and
  *  record them as up to date. */
 export function isFocusSyncEngineFailure(err: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted === true) return true;
-  return ENGINE_FAILURE.test(err instanceof Error ? err.message : String(err));
+  const message = err instanceof Error ? err.message : String(err);
+  return ENGINE_FAILURE_TYPE.test(message) || DATABASE_INVALIDATED.test(message);
 }
 
 /** At most this many folder issues go to the sync log in full. */
