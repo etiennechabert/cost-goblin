@@ -22,8 +22,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1167.0",
-    "@duckdb/node-api": "^2.0.0-r.1",
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "@duckdb/node-api": "^2.0.1-r.1",
     "@google-cloud/storage": "^8.4.0",
     "@smithy/shared-ini-file-loader": "^4.7.2",
     "google-auth-library": "^11.3.3",
@@ -31,6 +31,6 @@
   },
   "devDependencies": {
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }
