@@ -495,12 +495,11 @@ describe('workflow policy (.github/workflows)', () => {
     expect(inCi).toEqual(local);
   });
 
-  it('ci.yml security-audit asserts the npm guards before npm ci', () => {
-    const steps = stepsOf(ci.jobs['security-audit']);
-    const assertAt = steps.findIndex((s) => runBody(s).includes(ASSERT_SCRIPT));
-    const ciAt = steps.findIndex((s) => npmCiInvocations(s).length > 0);
-    expect(assertAt).toBeGreaterThanOrEqual(0);
-    expect(ciAt).toBeGreaterThan(assertAt);
+  // CLAUDE.md promises this for every CI/release job: the guards fail open on
+  // an npm that doesn't know them, and any job's `npm ci` runs dependency
+  // install scripts.
+  it('every ci.yml job asserts the npm guards before npm ci', () => {
+    expect(checkAssertBeforeNpmCi('ci.yml', ci)).toEqual([]);
   });
 });
 

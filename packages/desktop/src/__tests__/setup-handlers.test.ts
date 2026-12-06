@@ -317,6 +317,26 @@ describe('setup:write-config', () => {
     expect(await readFile(h.ws.configPath, 'utf-8')).toContain(READER);
   });
 
+  // `tags` comes from the renderer. An entry the next load would reject must
+  // fail the save before either file is written, never replace a working
+  // dimensions.yaml with one that makes the app unloadable.
+  it.each([
+    ['a quote in a tagName', [{ tagName: "te'am", label: 'Team' }]],
+    ['a NUL in a tagName', [{ tagName: 'te\u0000am', label: 'Team' }]],
+    ['a missing tagName', [{ label: 'Team' }]],
+    ['a non-string label', [{ tagName: 'team', label: 7 }]],
+    ['an unknown concept', [{ tagName: 'team', label: 'Team', concept: 'nope' }]],
+    ['a null entry', [null]],
+    ['a non-array', 'team'],
+  ])('refuses tags with %s and writes neither file', async (_label, tags) => {
+    const h = await setupApp('single');
+    const configBefore = await readFile(h.ws.configPath, 'utf-8');
+    const dimensionsBefore = await readFile(h.ws.dimensionsPath, 'utf-8');
+    await expect(h.ipc.invoke('setup:write-config', { ...awsWizard, tags })).rejects.toThrow();
+    expect(await readFile(h.ws.configPath, 'utf-8')).toBe(configBefore);
+    expect(await readFile(h.ws.dimensionsPath, 'utf-8')).toBe(dimensionsBefore);
+  });
+
   it('starts over from an existing file that is not a YAML object, and refuses an invalid reader or name', async () => {
     const h = await setupApp();
     await writeFile(h.ws.configPath, '- just\n- a list\n');

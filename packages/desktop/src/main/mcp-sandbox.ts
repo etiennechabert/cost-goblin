@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, realpathSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import { logger } from '@costgoblin/core';
 import type { DuckDbSandboxOptions } from '@costgoblin/core';
@@ -23,6 +23,27 @@ export const MCP_SANDBOX_REFUSAL = 'Query tried to read outside the CostGoblin w
  *  so it gets a small, fixed slice rather than the user's performance overrides. */
 export const MCP_MAX_MEMORY_GB = 2;
 const MCP_MAX_THREADS = 4;
+/** Spill cap: without it DuckDB may fill 90% of the free disk. */
+const MCP_MAX_TEMP_DIRECTORY_GB = 10;
+
+/** The spill cap for a disk with `freeBytes` free: at most
+ *  MCP_MAX_TEMP_DIRECTORY_GB, and never above DuckDB's own default (90% of the
+ *  free space, in DuckDB's decimal GB), so a nearly full disk still keeps a
+ *  tenth of its free space. Unknown free space gets the fixed cap. */
+export function mcpSpillCapGB(freeBytes: number | undefined): number {
+  if (freeBytes === undefined || !Number.isFinite(freeBytes)) return MCP_MAX_TEMP_DIRECTORY_GB;
+  const ninetyPercentGB = Math.floor((freeBytes * 0.9) / 1e9);
+  return Math.max(1, Math.min(MCP_MAX_TEMP_DIRECTORY_GB, ninetyPercentGB));
+}
+
+function freeBytesAt(dir: string): number | undefined {
+  try {
+    const stats = statfsSync(dir);
+    return stats.bavail * stats.bsize;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface McpSandboxPaths {
   readonly dataDir: string;
@@ -50,6 +71,7 @@ export function prepareMcpSandbox(paths: McpSandboxPaths): DuckDbSandboxOptions 
     // the file is created is still readable once it is.
     allowedPaths: [join(realpathSync(paths.stateDir), 'org-account-tags.json')],
     tempDirectory,
+    maxTempDirectorySizeGB: mcpSpillCapGB(freeBytesAt(tempDirectory)),
     memoryLimitGB: Math.max(1, Math.min(MCP_MAX_MEMORY_GB, computeDefaultMemoryGB())),
     threads: Math.max(1, Math.min(MCP_MAX_THREADS, computeDefaultThreads())),
   };

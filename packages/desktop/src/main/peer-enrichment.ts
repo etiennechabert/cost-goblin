@@ -72,10 +72,15 @@ function fail<T>(reason: string): DecodeResult<T> {
   return { ok: false, reason };
 }
 
-/** At most `max` UTF-16 units and free of control characters (NUL included —
- *  it would cut a SQL alias CASE short). */
+/** An unpaired UTF-16 surrogate. JSON.stringify writes it as a `\\uD800`
+ *  escape that DuckDB's read_json rejects, failing every query that joins the
+ *  flat tags file. (Code units, not the `u` flag, so a lone half matches.) */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+/** At most `max` UTF-16 units, free of control characters (NUL included —
+ *  it would cut a SQL alias CASE short) and well-formed UTF-16. */
 function isBoundedText(value: string, max: number): boolean {
-  return value.length <= max && !hasControlChar(value);
+  return value.length <= max && !hasControlChar(value) && !LONE_SURROGATE.test(value);
 }
 
 /** Why one decoded account is unacceptable, or null when it is fine. The
@@ -85,15 +90,15 @@ function accountProblem(account: OrgAccount): string | null {
   if (!ACCOUNT_ID_PATTERN.test(account.id)) return 'invalid account id';
   const fields = [account.name, account.email, account.status, account.joinedTimestamp];
   if (!fields.every(f => isBoundedText(f, MAX_ACCOUNT_FIELD))) {
-    return `account ${account.id}: a name/email/status/joinedTimestamp is too long or has a control character`;
+    return `account ${account.id}: a name/email/status/joinedTimestamp is too long or has a control character or unpaired surrogate`;
   }
   if (!isBoundedText(account.ouPath, MAX_OU_PATH)) {
-    return `account ${account.id}: ouPath is too long or has a control character`;
+    return `account ${account.id}: ouPath is too long or has a control character or unpaired surrogate`;
   }
   const tags = Object.entries(account.tags);
   if (tags.length > MAX_TAGS_PER_ACCOUNT) return `account ${account.id}: more than ${String(MAX_TAGS_PER_ACCOUNT)} tags`;
   const badTag = tags.some(([key, value]) => !isBoundedText(key, MAX_TAG_KEY) || !isBoundedText(value, MAX_TAG_VALUE));
-  if (badTag) return `account ${account.id}: a tag key/value is too long or has a control character`;
+  if (badTag) return `account ${account.id}: a tag key/value is too long or has a control character or unpaired surrogate`;
   return null;
 }
 
@@ -121,11 +126,16 @@ export function decodePeerOrgAccounts(raw: string): DecodeResult<OrgSyncResult> 
   if (decoded.accounts.length === 0) return fail('empty');
   if (decoded.accounts.length > MAX_ACCOUNTS) return fail(`more than ${String(MAX_ACCOUNTS)} accounts`);
   if (!isBoundedText(decoded.orgId, MAX_ORG_META) || !isBoundedText(decoded.syncedAt, MAX_ORG_META)) {
-    return fail('orgId/syncedAt is too long or has a control character');
+    return fail('orgId/syncedAt is too long or has a control character or unpaired surrogate');
   }
+  // The flat tags file derived from these accounts is LEFT JOINed onto every
+  // cost row by id, so a repeated id would repeat that account's costs.
+  const seen = new Set<string>();
   for (const account of decoded.accounts) {
     const problem = accountProblem(account);
     if (problem !== null) return fail(problem);
+    if (seen.has(account.id)) return fail(`duplicate account id ${account.id}`);
+    seen.add(account.id);
   }
   return {
     ok: true,
@@ -153,7 +163,7 @@ export function decodeRegionNames(raw: string): DecodeResult<RegionNamesFile> {
   const syncedAt = parsed['syncedAt'];
   const regions = parsed['regions'];
   if (typeof syncedAt !== 'string' || !isStringRecord(regions)) return fail('malformed region names');
-  if (!isBoundedText(syncedAt, MAX_REGION_FIELD)) return fail('syncedAt is too long or has a control character');
+  if (!isBoundedText(syncedAt, MAX_REGION_FIELD)) return fail('syncedAt is too long or has a control character or unpaired surrogate');
   const entries = Object.entries(regions);
   if (entries.length === 0 || entries.length > MAX_REGIONS) {
     return fail(`expected 1-${String(MAX_REGIONS)} regions, got ${String(entries.length)}`);

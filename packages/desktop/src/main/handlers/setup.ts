@@ -4,6 +4,7 @@ import {
   assertValidGcsBucketName,
   classifyGcsFolder,
   createGcsStorage,
+  dimensionsConfigToYaml,
   logger,
   isStringRecord,
   HOSTED_EXPORTS_TEMPLATE_BASE_URL,
@@ -20,6 +21,7 @@ import { buildConfigTemplate, buildDimensionsTemplate, PROVIDER_ABSENT_DIMENSION
 import { runGcloudCapture } from '../gcloud-capture.js';
 import { createGcpIdentityResolver, defaultIdentityDeps, gcpIdentitiesFor } from '../gcp-identity.js';
 import type { GcpIdentityResolver } from '../gcp-identity.js';
+import { parseDimensionsSavePayload } from './dimensions-payload.js';
 import { collectGcsPrefixes, gcloudProjectsOutcome, gcsNextPageToken, listGcsBucketsAs, parseWizardReader, verifyGcsDownloadAs, wizardGcsErrorMessage, wizardWriteReader } from '../setup-gcp.js';
 import { browseS3, listS3Buckets, testS3Connection } from '../setup-s3.js';
 import { confirmAndFileBackfillCase } from '../aws-support.js';
@@ -66,6 +68,19 @@ export const POST_SETUP_FLAG = '--post-setup';
 // reload (e.g. config import calls location.reload) can't re-fire the redirect —
 // the CLI flag stays in argv for the whole session, so argv alone isn't one-shot.
 let postSetupConsumed = false;
+
+/** The wizard's tag choices reduced to the fields it collects, for the
+ *  dimensions validator. Anything that is not an array of objects passes
+ *  through untouched, so the validator rejects it with its own message. */
+function wizardTagsPayload(tags: unknown): unknown {
+  if (tags === undefined) return [];
+  if (!Array.isArray(tags)) return tags;
+  return Array.from(tags, (t: unknown) => {
+    if (!isStringRecord(t)) return t;
+    const concept = t['concept'];
+    return { tagName: t['tagName'], label: t['label'], ...(concept === undefined ? {} : { concept }) };
+  });
+}
 
 export function registerSetupHandlers(app: AppContext): void {
   const { ctx, invalidateConfig, invalidateDimensions } = app;
@@ -288,11 +303,48 @@ export function registerSetupHandlers(app: AppContext): void {
     costOptRetentionDays?: number | undefined;
     hourlyBucket?: string | undefined;
     costOptBucket?: string | undefined;
-    tags?: { tagName: string; label: string; concept?: string | undefined }[] | undefined;
+    tags?: unknown;
   }): Promise<void> => {
     const fs = await import('node:fs/promises');
     const path = await import('node:path');
     const { stringify, parse: parseYaml } = await import('yaml');
+
+    const forGcp = wizardConfig.type === 'gcp';
+    const builtInDimensions = [
+      {
+        name: 'account',
+        // A GCP sub-account is a project, as in the scaffolded template.
+        label: forGcp ? 'Project' : 'Account',
+        field: 'account_id',
+        displayField: 'account_name',
+        ...defaultDescription('account'),
+        useOrgAccounts: true,
+      },
+      { name: 'region', label: 'Region', field: 'region', ...defaultDescription('region') },
+      { name: 'service', label: 'Service', field: 'service', ...defaultDescription('service') },
+      { name: 'service_category', label: 'Service Category', field: 'service_category', ...defaultDescription('service_category') },
+      { name: 'charge_category', label: 'Charge Category', field: 'charge_category', ...defaultDescription('charge_category') },
+      { name: 'sku_meter', label: 'SKU Meter', field: 'sku_meter', ...defaultDescription('sku_meter') },
+      { name: 'operation', label: 'Operation', field: 'operation', ...defaultDescription('operation'), enabled: false },
+    ];
+
+    // GCP's FOCUS export has no ServiceCategory, and the canonicalizer
+    // NULL-fills x_Operation and fills SkuMeter with opaque SKU ids — so
+    // scaffolding them for a gcp provider produces dimensions with nothing to
+    // group by. `buildDimensionsTemplate('gcp')` already drops them, and the
+    // default-dimension merge (dimensions-merge.ts) drops them on load; all
+    // three read the same PROVIDER_ABSENT_DIMENSIONS map so the routes cannot
+    // disagree.
+    const absentDims = forGcp ? PROVIDER_ABSENT_DIMENSIONS.gcp : PROVIDER_ABSENT_DIMENSIONS.aws;
+    // `tags` comes from the renderer: validated with the built-ins before
+    // either file is written, like every other dimensions config about to be
+    // persisted, so an entry the next load would reject (a quote or NUL in a
+    // tagName, a missing label) fails the save instead of replacing a working
+    // dimensions.yaml with one that makes the app unloadable.
+    const dimensions = parseDimensionsSavePayload({
+      builtIn: builtInDimensions.filter(d => !absentDims.has(d.name)),
+      tags: wizardTagsPayload(wizardConfig.tags),
+    });
 
     const configDir = path.dirname(ctx.configPath);
     await fs.mkdir(configDir, { recursive: true });
@@ -317,51 +369,13 @@ export function registerSetupHandlers(app: AppContext): void {
 
     await fs.writeFile(ctx.configPath, stringify(costgoblinYaml), 'utf-8');
 
-    const forGcp = wizardConfig.type === 'gcp';
-    const builtInDimensions = [
-      {
-        name: 'account',
-        // A GCP sub-account is a project, as in the scaffolded template.
-        label: forGcp ? 'Project' : 'Account',
-        field: 'account_id',
-        displayField: 'account_name',
-        ...defaultDescription('account'),
-        useOrgAccounts: true,
-      },
-      { name: 'region', label: 'Region', field: 'region', ...defaultDescription('region') },
-      { name: 'service', label: 'Service', field: 'service', ...defaultDescription('service') },
-      { name: 'service_category', label: 'Service Category', field: 'service_category', ...defaultDescription('service_category') },
-      { name: 'charge_category', label: 'Charge Category', field: 'charge_category', ...defaultDescription('charge_category') },
-      { name: 'sku_meter', label: 'SKU Meter', field: 'sku_meter', ...defaultDescription('sku_meter') },
-      { name: 'operation', label: 'Operation', field: 'operation', ...defaultDescription('operation'), enabled: false },
-    ];
-
-    const tagDimensions = (wizardConfig.tags ?? []).map(t => ({
-      tagName: t.tagName,
-      label: t.label,
-      ...(t.concept === undefined ? {} : { concept: t.concept }),
-    }));
-
-    // GCP's FOCUS export has no ServiceCategory, and the canonicalizer
-    // NULL-fills x_Operation and fills SkuMeter with opaque SKU ids — so
-    // scaffolding them for a gcp provider produces dimensions with nothing to
-    // group by. `buildDimensionsTemplate('gcp')` already drops them, and the
-    // default-dimension merge (dimensions-merge.ts) drops them on load; all
-    // three read the same PROVIDER_ABSENT_DIMENSIONS map so the routes cannot
-    // disagree.
-    const absentDims = forGcp ? PROVIDER_ABSENT_DIMENSIONS.gcp : PROVIDER_ABSENT_DIMENSIONS.aws;
-    const dimensionsYaml = {
-      builtIn: builtInDimensions.filter(d => !absentDims.has(d.name)),
-      tags: tagDimensions,
-    };
-
     // Only (re)write dimensions.yaml when the wizard actually collected tag
     // choices or no file exists yet (true first run). A re-run that skipped
     // the tag step — per-tier Configure, Add Provider — must not wipe the
     // user's curated dimensions with the defaults.
     const dimensionsExist = await fs.access(ctx.dimensionsPath).then(() => true, () => false);
     if (!dimensionsExist || wizardConfig.tags !== undefined) {
-      await fs.writeFile(ctx.dimensionsPath, stringify(dimensionsYaml), 'utf-8');
+      await fs.writeFile(ctx.dimensionsPath, stringify(dimensionsConfigToYaml(dimensions)), 'utf-8');
     }
 
     invalidateConfig();
