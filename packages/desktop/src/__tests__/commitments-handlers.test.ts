@@ -106,8 +106,8 @@ describe('query:commitments', () => {
     const empty = { totals: { usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0 };
     expect(await h.ipc.invoke('query:commitments', { dateRange: withinLag })).toEqual({ dateRange: withinLag, ...empty });
     expect(await h.ipc.invoke('query:commitments', { dateRange: NO_DATA })).toEqual({ dateRange: NO_DATA, ...empty });
-    expect(await h.ipc.invoke('query:commitment-coverage', { dateRange: withinLag, groupBy: 'service' })).toEqual({ dateRange: withinLag, rows: [] });
-    expect(await h.ipc.invoke('query:commitment-coverage', { dateRange: NO_DATA, groupBy: 'service' })).toEqual({ dateRange: NO_DATA, rows: [] });
+    expect(await h.ipc.invoke('query:commitment-coverage', { dateRange: withinLag, groupBy: 'service' })).toEqual({ dateRange: withinLag, rows: [], entityCount: 0 });
+    expect(await h.ipc.invoke('query:commitment-coverage', { dateRange: NO_DATA, groupBy: 'service' })).toEqual({ dateRange: NO_DATA, rows: [], entityCount: 0 });
     expect(queryStatements(h.db)).toHaveLength(before);
   });
 });
@@ -117,8 +117,10 @@ describe('query:commitment-coverage', () => {
     const h = await queryApp();
     const totals = at(await h.ipc.invoke('query:commitments', { dateRange: FEBRUARY }), 'totals');
     for (const groupBy of ['service', 'region', 'tag_team']) {
-      const rows = list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy }), 'rows'));
+      const coverage = await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy });
+      const rows = list(at(coverage, 'rows'));
       expect(rows.length).toBeGreaterThan(0);
+      expect(at(coverage, 'entityCount')).toBe(rows.length);
       const sum = (key: string): number => rows.reduce<number>((s, r) => s + num(at(r, key)), 0);
       expect(sum('usedCost')).toBeCloseTo(num(at(totals, 'usedCost')), 6);
       expect(sum('coveredOnDemandCost')).toBeCloseTo(num(at(totals, 'coveredOnDemandCost')), 6);

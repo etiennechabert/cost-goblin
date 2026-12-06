@@ -54,13 +54,13 @@ export function registerCommitmentHandlers(app: AppContext): void {
   ipcMain.handle('query:commitment-coverage', (_event, params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> => originStore.run(params.origin ?? 'commitments:coverage', async () => {
     const [opts, costScope, accountMap] = await Promise.all([queryOptions(), getQueryCostScope(), getAccountMap()]);
     const dateRange = capToFreshnessLag(params.dateRange, ctx.now(), costScope.lagDays);
-    if (dateRange === null) return { dateRange: params.dateRange, rows: [] };
+    if (dateRange === null) return { dateRange: params.dateRange, rows: [], entityCount: 0 };
     const query = buildCommitmentCoverageQuery({ ...params, dateRange }, opts);
-    if (query === null) return { dateRange, rows: [] };
+    if (query === null) return { dateRange, rows: [], entityCount: 0 };
     logger.info('query:commitment-coverage', { groupBy: params.groupBy });
     const rows = await runPreparedQuery(query.sql, query.params, false);
     // Accounts are grouped by id and shown by name, as on the cost pages.
     const byAccount = columnForDimension(opts.dimensions, params.groupBy) === 'account_id';
-    return { dateRange, rows: buildCommitmentCoverage(rows, byAccount ? id => resolveEntityName(id, accountMap) : undefined) };
+    return { dateRange, ...buildCommitmentCoverage(rows, byAccount ? id => resolveEntityName(id, accountMap) : undefined) };
   }));
 }

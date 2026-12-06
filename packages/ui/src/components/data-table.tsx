@@ -218,6 +218,10 @@ interface DataTableProps<TData> {
   readonly error?: string | null | undefined;
   readonly emptyMessage?: string | undefined;
   readonly height?: number | undefined;
+  /** Makes `height` a cap instead of the table's size: a short list is as
+   *  tall as its rows, and grows with a row that is opened. At a fixed height
+   *  sized for the rows, an opened row's details scroll inside the box. */
+  readonly fitRows?: boolean | undefined;
   readonly rowHeight?: number | undefined;
   readonly overscan?: number | undefined;
   readonly totalRows?: number | undefined;
@@ -249,6 +253,7 @@ export function DataTable<TData extends RowData>({
   error,
   emptyMessage = 'No rows match the current filters.',
   height = 560,
+  fitRows = false,
   rowHeight = 32,
   overscan = 10,
   totalRows,
@@ -346,7 +351,7 @@ export function DataTable<TData extends RowData>({
     body = <div className="text-xs text-text-muted py-4 text-center">All columns are hidden — open <em>Columns</em> to show some again.</div>;
   } else {
     body = (
-      <div ref={scrollRef} className="border border-border rounded-md overflow-auto" style={{ height }}>
+      <div ref={scrollRef} className="border border-border rounded-md overflow-auto" style={fitRows ? { maxHeight: height } : { height }}>
         <table className="text-[11px] w-full border-collapse">
           <thead className="sticky top-0 z-10 bg-bg-tertiary/95 backdrop-blur-sm">
             {table.getHeaderGroups().map(headerGroup => (

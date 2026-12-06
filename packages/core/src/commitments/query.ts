@@ -192,8 +192,9 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
 
 /** Commitment coverage of the usage, split by a dimension: rows of
  *  `(entity, used_cost, covered_cost, uncovered_cost)`, the most eligible
- *  usage first, capped at COMMITMENT_COVERAGE_ROW_LIMIT. Unused commitment is
- *  no entity's usage and is left out. */
+ *  usage first, capped at COMMITMENT_COVERAGE_ROW_LIMIT; every row carries
+ *  the uncapped count as `entity_count`. Unused commitment is no entity's
+ *  usage and is left out. */
 export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
   const group = resolveField(params.groupBy, opts.dimensions);
   // A built-in has a `field`; anything else resolveField returns is a tag.
@@ -208,7 +209,8 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
       entity,
       CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS used_cost,
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS covered_cost,
-      CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost
+      CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost,
+      CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
     FROM eligible
     GROUP BY entity
     ORDER BY SUM(contracted_cost) DESC, entity

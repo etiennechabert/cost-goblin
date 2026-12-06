@@ -28,12 +28,6 @@ import type { SegmentBar, SegmentSeries } from '../components/segment-bar-chart.
 
 const NO_RATE = '—';
 
-/** A table's height for its rows: no taller than `max`, and no empty band
- *  under a short list. */
-function tableHeight(rows: number, max: number): number {
-  return Math.min(max, Math.max(96, rows * 32 + 40));
-}
-
 function rate(fraction: number | null): string {
   return fraction === null ? NO_RATE : formatShare(fraction);
 }
@@ -65,9 +59,15 @@ function Tile({ label, value, detail, tone }: Readonly<TileProps>) {
   );
 }
 
+/** Where the unused cost sits. An export that writes CommitmentDiscountStatus
+ *  without CommitmentDiscountId has unused cost and no commitment to list. */
+function unusedDetail(unusedCost: number, unusedCount: number, capped: boolean): string {
+  if (unusedCount > 0) return `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
+  return unusedCost > 0 ? 'On lines that name no commitment' : 'Every commitment was used in full';
+}
+
 function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean }>) {
   const m = commitmentMetrics(totals);
-  const count = `${unusedCount.toLocaleString()}${unusedCountCapped ? '+' : ''}`;
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
       <Tile
@@ -95,7 +95,7 @@ function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: Co
       <Tile
         label="Unused commitment"
         value={formatDollars(totals.unusedCost)}
-        detail={unusedCount === 0 ? 'Every commitment was used in full' : `Across ${count} commitment${unusedCount === 1 ? '' : 's'}`}
+        detail={unusedDetail(totals.unusedCost, unusedCount, unusedCountCapped)}
         tone={totals.unusedCost > 0 ? 'negative' : undefined}
       />
     </div>
@@ -210,8 +210,9 @@ function coverageColumns(dimensionLabel: string): readonly TableColumn<CoverageV
     { id: 'eligible', header: 'Eligible usage', align: 'right', mono: true, accessorFn: r => r.eligible, cell: dollarsCell },
     { id: 'covered', header: 'Covered', align: 'right', mono: true, accessorFn: r => r.covered, cell: dollarsCell },
     { id: 'onDemand', header: 'On demand', align: 'right', mono: true, accessorFn: r => r.onDemand, cell: dollarsCell },
-    // -1 sorts an entity with no rate below a real 0%.
-    { id: 'coverage', header: 'Coverage', align: 'right', mono: true, accessorFn: r => r.coverage ?? -1, cell: (_v, r) => rateCell(r.coverage) },
+    // An entity with no rate has no value: it sorts below a real 0%, and a
+    // CSV export leaves its cell empty.
+    { id: 'coverage', header: 'Coverage', align: 'right', mono: true, accessorFn: r => r.coverage ?? undefined, sortUndefined: -1, cell: rateCell },
     { id: 'savings', header: 'Savings', align: 'right', mono: true, accessorFn: r => r.savings, cell: dollarsCell },
   ];
 }
@@ -236,7 +237,7 @@ const COMMITMENT_COLUMNS: readonly TableColumn<CommitmentView>[] = [
   { id: 'account', header: 'Account', accessorFn: r => (r.accountName.length > 0 ? r.accountName : r.accountId), truncate: true },
   { id: 'cost', header: 'Cost', align: 'right', mono: true, accessorFn: r => r.cost, cell: dollarsCell },
   { id: 'unused', header: 'Unused', align: 'right', mono: true, accessorFn: r => r.unusedCost, cell: dollarsCell },
-  { id: 'utilization', header: 'Utilization', align: 'right', mono: true, accessorFn: r => r.utilization ?? -1, cell: (_v, r) => rateCell(r.utilization) },
+  { id: 'utilization', header: 'Utilization', align: 'right', mono: true, accessorFn: r => r.utilization ?? undefined, sortUndefined: -1, cell: rateCell },
   { id: 'netSavings', header: 'Net savings', align: 'right', mono: true, accessorFn: r => r.netSavings, cell: dollarsCell },
 ];
 
@@ -346,6 +347,7 @@ export function Commitments() {
     () => (coverageQuery.status === 'success' && coverageQuery.data !== null ? coverageQuery.data.rows.map(toCoverageView) : []),
     [coverageQuery],
   );
+  const coverageCount = coverageQuery.status === 'success' && coverageQuery.data !== null ? coverageQuery.data.entityCount : coverageRows.length;
   const renderCommitment = useCallback((row: CommitmentView) => <CommitmentDetails row={row} />, []);
 
   const hasGcp = configQuery.status === 'success' && configQuery.data.providers.some(p => p.type === 'gcp');
@@ -400,7 +402,10 @@ export function Commitments() {
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
               <div>
                 <h2 id="commitments-coverage-heading" className="text-sm font-medium text-text-primary">Coverage by {groupLabel.toLowerCase()}</h2>
-                <p className="text-xs text-text-muted">Where the eligible usage ran, and how much of it a commitment covered.</p>
+                <p className="text-xs text-text-muted">
+                  Where the eligible usage ran, and how much of it a commitment covered.
+                  {coverageCount > coverageRows.length && ` The ${coverageRows.length.toLocaleString()} with the most eligible usage, of ${coverageCount.toLocaleString()}.`}
+                </p>
               </div>
               {groupBy !== null && (
                 <DimensionSelector dimensions={dimensions} selected={groupBy} onSelect={(id) => { setPickedGroupBy(asDimensionId(id)); }} />
@@ -415,7 +420,9 @@ export function Commitments() {
                 loading={coverageQuery.status === 'loading' || coverageQuery.status === 'idle'}
                 error={coverageQuery.status === 'error' ? coverageQuery.error.message : null}
                 emptyMessage="No eligible usage in this period."
-                height={tableHeight(coverageRows.length, 320)}
+                height={320}
+                fitRows
+                totalRows={coverageCount}
                 csvFilename={`costgoblin-commitment-coverage-${groupBy ?? 'group'}-${rangeTag}`}
               />
             </div>
@@ -447,7 +454,8 @@ export function Commitments() {
                 renderExpandedRow={renderCommitment}
                 emptyMessage="No commitment was left unused."
                 totalRows={unusedOnly ? undefined : overview.commitmentCount}
-                height={tableHeight(shownCommitments.length, 420)}
+                height={420}
+                fitRows
                 csvFilename={`costgoblin-commitments-${rangeTag}`}
               />
             </div>

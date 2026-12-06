@@ -6,7 +6,7 @@ import type { CommitmentsResult } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
-import { MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentsResult } from '../__fixtures__/commitments.js';
+import { MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
 import { Commitments } from '../views/commitments.js';
 import { pinDate } from './helpers/pin-date.js';
 
@@ -138,6 +138,24 @@ describe('Commitments', () => {
     expect(within(section).getByText(/^The 2 with the most unused cost\./)).toBeDefined();
     // Both listed rows have an unused part, so rows past the cap may too.
     expect(within(tile('Unused commitment')).getByText('Across 2+ commitments')).toBeDefined();
+  });
+
+  it('does not call every commitment used when the unused cost names none', async () => {
+    renderCommitments(withOverview(base => ({ ...base, commitments: [], commitmentCount: 0 })));
+    await loaded();
+    expect(within(tile('Unused commitment')).getByText('On lines that name no commitment')).toBeDefined();
+  });
+
+  it('says so when the coverage split is the head of a longer one', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => Promise.resolve({
+      ...mockCommitmentCoverageResult(params.dateRange, params.groupBy),
+      entityCount: 1200,
+    }));
+    renderCommitments(api);
+    await loaded();
+    const section = screen.getByRole('region', { name: 'Coverage by service' });
+    await waitFor(() => { expect(within(section).getByText(/The 3 with the most eligible usage, of 1,200\./)).toBeDefined(); });
   });
 
   it('has no rate to show where nothing was committed or eligible', async () => {

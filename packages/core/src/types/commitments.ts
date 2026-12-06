@@ -107,6 +107,9 @@ export interface CommitmentCoverageResult {
   readonly dateRange: DateRange;
   /** Most commitment-eligible usage first. At most `COMMITMENT_COVERAGE_ROW_LIMIT`. */
   readonly rows: readonly CommitmentCoverageRow[];
+  /** How many entities the split has: more than `rows` holds when it was cut
+   *  at the limit, and the rows then add up to less than the totals. */
+  readonly entityCount: number;
 }
 
 export const COMMITMENT_COVERAGE_ROW_LIMIT = 500;

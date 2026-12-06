@@ -1,4 +1,5 @@
 import type {
+  CommitmentCoverageResult,
   CommitmentCoverageRow,
   CommitmentRow,
   CommitmentSeriesPoint,
@@ -139,13 +140,14 @@ export function buildCommitmentList(
   return { commitments, commitmentCount: rows[0] === undefined ? 0 : num(rows[0]['commitment_count']) };
 }
 
-/** The coverage rows of `buildCommitmentCoverageQuery`'s rows. `entityName`
- *  renames an entity for display (an account id to its name); entities that
- *  come out with one name are summed into one row. Most eligible usage first. */
+/** The coverage rows of `buildCommitmentCoverageQuery`'s rows and how many
+ *  entities the split has. `entityName` renames an entity for display (an
+ *  account id to its name); entities that come out with one name are summed
+ *  into one row. Most eligible usage first. */
 export function buildCommitmentCoverage(
   rows: readonly QueryRow[],
   entityName: (entity: string) => string = e => e,
-): CommitmentCoverageRow[] {
+): Pick<CommitmentCoverageResult, 'rows' | 'entityCount'> {
   const merged = new Map<string, { used: number; covered: number; uncovered: number }>();
   for (const row of rows) {
     const entity = entityName(str(row['entity']));
@@ -155,14 +157,18 @@ export function buildCommitmentCoverage(
     sums.uncovered += num(row['uncovered_cost']);
     merged.set(entity, sums);
   }
-  return [...merged.entries()]
+  const coverage = [...merged.entries()]
     .sort(([a, x], [b, y]) => (y.covered + y.uncovered) - (x.covered + x.uncovered) || a.localeCompare(b))
-    .map(([entity, sums]) => ({
+    .map(([entity, sums]): CommitmentCoverageRow => ({
       entity: asEntityRef(entity),
       usedCost: asDollars(sums.used),
       coveredOnDemandCost: asDollars(sums.covered),
       uncoveredOnDemandCost: asDollars(sums.uncovered),
     }));
+  // The query counts what it grouped, before its cap. When it returned every
+  // group, the count is of the rows shown, which a shared name has merged.
+  const grouped = rows[0] === undefined ? 0 : num(rows[0]['entity_count']);
+  return { rows: coverage, entityCount: grouped > rows.length ? grouped : coverage.length };
 }
 
 /** What a commitments query answers when there is nothing to read. */

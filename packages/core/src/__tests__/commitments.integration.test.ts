@@ -276,7 +276,8 @@ describe('commitment queries (DuckDB execution)', () => {
   });
 
   it('splits coverage by a built-in dimension, without the unused commitment', async () => {
-    const rows = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('account') }, opts(AWS))));
+    const { rows, entityCount } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('account') }, opts(AWS))));
+    expect(entityCount).toBe(2);
     expect(rows).toEqual([
       { entity: '111', usedCost: 75, coveredOnDemandCost: 120, uncoveredOnDemandCost: 50 },
       { entity: '222', usedCost: 38, coveredOnDemandCost: 52, uncoveredOnDemandCost: 0 },
@@ -284,7 +285,7 @@ describe('commitment queries (DuckDB execution)', () => {
   });
 
   it('splits coverage by a tag, untagged usage under the empty value', async () => {
-    const rows = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: TEAM_ID }, opts(AWS))));
+    const { rows } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: TEAM_ID }, opts(AWS))));
     expect(rows).toEqual([
       { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 },
       { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 },
@@ -307,7 +308,7 @@ describe('commitment queries (DuckDB execution)', () => {
     const byTeam = buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: TEAM_ID }, withFallback);
     // The untagged reservation hours of account 111 take its team; those of
     // account 222, which has none, stay untagged.
-    expect(buildCommitmentCoverage(await run(byTeam))).toEqual([
+    expect(buildCommitmentCoverage(await run(byTeam)).rows).toEqual([
       { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 },
       { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 },
       { entity: 'platform', usedCost: 15, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0 },

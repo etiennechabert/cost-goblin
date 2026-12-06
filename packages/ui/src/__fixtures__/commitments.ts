@@ -67,6 +67,7 @@ export function mockCommitmentCoverageResult(dateRange: DateRange, groupBy: stri
   const sums: readonly (readonly [used: number, covered: number, uncovered: number])[] = [[5000, 9000, 3000], [4000, 5800, 2000], [0, 0, 200]];
   return {
     dateRange,
+    entityCount: names.length,
     rows: names.map((name, i) => {
       const [used, covered, uncovered] = sums[i] ?? [0, 0, 0];
       return { entity: asEntityRef(name), usedCost: asDollars(used), coveredOnDemandCost: asDollars(covered), uncoveredOnDemandCost: asDollars(uncovered) };

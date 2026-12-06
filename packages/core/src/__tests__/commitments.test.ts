@@ -48,19 +48,32 @@ describe('commitment results', () => {
     expect(t).toEqual(EMPTY_COMMITMENT_TOTALS);
   });
 
-  it('sums coverage rows that come out under one name', () => {
-    const rows = buildCommitmentCoverage(
+  it('sums coverage rows that come out under one name, and counts the rows left', () => {
+    const coverage = buildCommitmentCoverage(
       [
-        { entity: '111', used_cost: 1, covered_cost: 2, uncovered_cost: 4 },
-        { entity: '222', used_cost: 8, covered_cost: 16, uncovered_cost: 32 },
-        { entity: '333', used_cost: 64, covered_cost: 128, uncovered_cost: 0 },
+        { entity: '111', used_cost: 1, covered_cost: 2, uncovered_cost: 4, entity_count: 3 },
+        { entity: '222', used_cost: 8, covered_cost: 16, uncovered_cost: 32, entity_count: 3 },
+        { entity: '333', used_cost: 64, covered_cost: 128, uncovered_cost: 0, entity_count: 3 },
       ],
       id => (id === '333' ? 'Other' : 'Shared'),
     );
-    expect(rows).toEqual([
-      { entity: 'Other', usedCost: 64, coveredOnDemandCost: 128, uncoveredOnDemandCost: 0 },
-      { entity: 'Shared', usedCost: 9, coveredOnDemandCost: 18, uncoveredOnDemandCost: 36 },
+    expect(coverage).toEqual({
+      rows: [
+        { entity: 'Other', usedCost: 64, coveredOnDemandCost: 128, uncoveredOnDemandCost: 0 },
+        { entity: 'Shared', usedCost: 9, coveredOnDemandCost: 18, uncoveredOnDemandCost: 36 },
+      ],
+      entityCount: 2,
+    });
+  });
+
+  it('counts the entities the query grouped when its cap cut some off', () => {
+    const coverage = buildCommitmentCoverage([
+      { entity: 'a', used_cost: 1, covered_cost: 2, uncovered_cost: 0, entity_count: 700 },
+      { entity: 'b', used_cost: 1, covered_cost: 1, uncovered_cost: 0, entity_count: 700 },
     ]);
+    expect(coverage.rows.map(r => r.entity)).toEqual(['a', 'b']);
+    expect(coverage.entityCount).toBe(700);
+    expect(buildCommitmentCoverage([])).toEqual({ rows: [], entityCount: 0 });
   });
 
   it('answers an empty list and result for no rows', () => {
