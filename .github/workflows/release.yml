@@ -95,8 +95,8 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # >= 24.18 bundles npm >= 11.16, the first that knows the .npmrc guards.
-          node-version: '^24.18.0'
+          # >= 26.3 bundles npm >= 11.16, the first that knows the .npmrc guards.
+          node-version: '^26.3.0'
           cache: npm
 
       # The .npmrc guards fail OPEN on an npm that doesn't know them; refuse to
@@ -150,7 +150,7 @@ jobs:
       # and never runs.
       #
       # Why a path and not `npx --no-install sentry-cli`: npm 11.16/11.17 (Node
-      # 24.18/24.19, which '^24.18.0' still admits) skip the node_modules/.bin
+      # 26.3-26.5, which '^26.3.0' still admits) skip the node_modules/.bin
       # link of a package whose install script is denied, so npx finds nothing
       # ("could not determine executable to run"). npm >= 11.18 links it. The
       # path works on every npm the guard script admits.
@@ -266,8 +266,8 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # >= 24.18 bundles npm >= 11.16, the first that knows the .npmrc guards.
-          node-version: '^24.18.0'
+          # >= 26.3 bundles npm >= 11.16, the first that knows the .npmrc guards.
+          node-version: '^26.3.0'
 
       - name: Assert supply-chain guards are active
         shell: bash

@@ -17,11 +17,8 @@ import { parse } from 'yaml';
 const repoRoot = new URL('../../', import.meta.url);
 const workflowsDir = new URL('.github/workflows/', repoRoot);
 
-const NODE_VERSION = '^24.18.0';
-/** The one job allowed another Node line: it tests the GCP exporter on the
- *  major its Docker image runs (pinned to the Dockerfile below). Still a range
- *  whose floor bundles npm >= 11.16. */
-const NODE_VERSION_EXCEPTIONS = { 'ci.yml': { 'test-exporter-node26': '^26.3.0' } };
+/** Its floor, 26.3, is the first Node 26 to bundle npm >= 11.16. */
+const NODE_VERSION = '^26.3.0';
 /** The only jobs that may hold a write scope: `publish` and `notes` create and
  *  publish the release; `publish-template` holds only `id-token: write`, to
  *  exchange GitHub's OIDC token for AWS credentials (pinned below). */
@@ -127,7 +124,7 @@ function checkSetupNode(name, wf) {
       if (!usesAction(step, 'actions/setup-node')) continue;
       count += 1;
       const v = step.with?.['node-version'];
-      if (v !== (NODE_VERSION_EXCEPTIONS[name]?.[jobName] ?? NODE_VERSION)) {
+      if (v !== NODE_VERSION) {
         violations.push(`${name} ${jobName}: setup-node node-version ${JSON.stringify(v)}`);
       }
     }
@@ -225,7 +222,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@abc
         with:
-          node-version: '^24.18.0'
+          node-version: '^26.3.0'
       - run: bash .github/scripts/assert-npm-guards.sh
       - run: npm ci --ignore-scripts
       - run: |
@@ -257,28 +254,6 @@ jobs:
   it('flags a setup-node without the pinned node-version range', () => {
     expect(checkSetupNode('ci.yml', bad).violations).toHaveLength(1);
     expect(checkSetupNode('ci.yml', good)).toEqual({ count: 1, violations: [] });
-  });
-
-  it('allows the exporter job its own Node line, and only that job, only in ci.yml', () => {
-    const exporterJob = (version) => parse(`
-jobs:
-  test-exporter-node26:
-    steps:
-      - uses: actions/setup-node@abc
-        with:
-          node-version: '${version}'
-`);
-    expect(checkSetupNode('ci.yml', exporterJob('^26.3.0')).violations).toEqual([]);
-    expect(checkSetupNode('ci.yml', exporterJob('^24.18.0')).violations).toHaveLength(1);
-    expect(checkSetupNode('release.yml', exporterJob('^26.3.0')).violations).toHaveLength(1);
-    expect(checkSetupNode('ci.yml', parse(`
-jobs:
-  lint:
-    steps:
-      - uses: actions/setup-node@abc
-        with:
-          node-version: '^26.3.0'
-`)).violations).toHaveLength(1);
   });
 
   it('flags run-time-resolved packages but not comments or npx --no-install', () => {

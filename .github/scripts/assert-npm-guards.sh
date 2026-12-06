@@ -41,7 +41,7 @@ if ! node -e '
     if (have[i] !== want[i]) process.exit(have[i] > want[i] ? 0 : 1);
   }
 ' "$npm_v" "$MIN_NPM"; then
-  err "npm $npm_v is older than $MIN_NPM (or unparsable): the .npmrc guards are silently inert. Use Node >= 24.18 (nvm install 24)."
+  err "npm $npm_v is older than $MIN_NPM (or unparsable): the .npmrc guards are silently inert. Use Node >= 26.3 (nvm install 26)."
 fi
 
 for key in $GUARDS; do

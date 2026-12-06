@@ -263,8 +263,8 @@ updates:
       # Odd-numbered Node lines never become LTS and reach end of life within
       # months (25 did on 2026-06-01), so the image stays on an even line (see
       # the Dockerfile). Add the next odd line here when it appears. A major
-      # bump also moves ci.yml's test-exporter-node26 (workflow-policy.test.mjs
-      # fails until it does).
+      # bump also has to move ci.yml's test-exporter-node26, which shares the
+      # repo-wide setup-node pin (workflow-policy.test.mjs fails until it does).
       - dependency-name: "node"
         versions: [">=27, <28"]
     labels:

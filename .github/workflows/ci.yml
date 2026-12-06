@@ -23,8 +23,8 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # >= 24.18 bundles npm >= 11.16, the first that knows the .npmrc guards.
-          node-version: '^24.18.0'
+          # >= 26.3 bundles npm >= 11.16, the first that knows the .npmrc guards.
+          node-version: '^26.3.0'
           cache: npm
 
       - name: Assert supply-chain guards are active
@@ -53,7 +53,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '^24.18.0'
+          node-version: '^26.3.0'
           cache: npm
 
       # The .npmrc guards fail OPEN on an npm that doesn't know them: npm prints
@@ -104,7 +104,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '^24.18.0'
+          node-version: '^26.3.0'
           cache: npm
 
       - name: Assert supply-chain guards are active
@@ -128,9 +128,8 @@ jobs:
           if-no-files-found: ignore
 
   # The GCP exporter's image runs Node 26 (scripts/gcp-focus-exporter/Dockerfile),
-  # one major ahead of the app and every other job, so its tests also run on
-  # that line. workflow-policy.test.mjs keeps this pin and the image's base in
-  # step.
+  # and its tests run on that line, against its own lockfile.
+  # workflow-policy.test.mjs keeps this pin and the image's base in step.
   test-exporter-node26:
     runs-on: ubuntu-latest
     steps:
@@ -185,7 +184,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '^24.18.0'
+          node-version: '^26.3.0'
           cache: npm
       - name: Assert supply-chain guards are active
         shell: bash
