@@ -48,5 +48,5 @@ export function digestNotificationText(findings: readonly DigestUnusualSpend[]):
   const name = top.entity === '' ? NO_VALUE_LABEL : top.entity;
   const when = top.start === top.end ? formatDay(top.start) : `${formatDay(top.start)} to ${formatDay(top.end)}`;
   const lead = `${top.dimension.label} ${name}: ${dollars.format(top.actual)} on ${when}, usually about ${dollars.format(top.expected)}.`;
-  return { title, body: findings.length > 1 ? `${lead} More in What changed.` : lead };
+  return { title, body: findings.length > 1 ? `${lead} More in the Digest.` : lead };
 }

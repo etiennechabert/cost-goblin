@@ -74,7 +74,7 @@ type View =
   | { page: 'trends' }
   // `opened` re-keys the page when a clicked notification names a period
   // while it is already open, so it moves there.
-  | { page: 'what-changed'; target?: DigestTarget; opened?: number }
+  | { page: 'digest'; target?: DigestTarget; opened?: number }
   | { page: 'missing-tags' }
   | { page: 'savings' }
   | { page: 'baselines' }
@@ -89,7 +89,7 @@ interface AnalyticalNavItem {
 }
 
 const ANALYTICAL_NAV: readonly AnalyticalNavItem[] = [
-  { id: 'what-changed', label: 'What changed', description: 'Unusual days and the biggest moves', Icon: Activity },
+  { id: 'digest', label: 'Digest', description: 'Unusual days and the biggest moves', Icon: Activity },
   { id: 'trends', label: 'Trends', description: 'Period-over-period changes', Icon: TrendingUp },
   { id: 'savings', label: 'Findings', description: 'Savings recommendations', Icon: Lightbulb },
   { id: 'baselines', label: 'Baselines', description: 'Track drift against a baseline', Icon: Gauge },
@@ -685,7 +685,7 @@ function AppShell(): React.JSX.Element {
       confirmLeave(() => {
         api.cancelPendingQueries().catch(() => undefined);
         setSettingsTab(null);
-        setView({ page: 'what-changed', target: { granularity: event.granularity, day: event.day }, opened: Date.now() });
+        setView({ page: 'digest', target: { granularity: event.granularity, day: event.day }, opened: Date.now() });
       });
     });
   }, [api, confirmLeave]);
@@ -967,7 +967,7 @@ function AppShell(): React.JSX.Element {
       setSettingsTab(null);
       switch (id) {
         case 'trends': setView({ page: 'trends' }); break;
-        case 'what-changed': setView({ page: 'what-changed' }); break;
+        case 'digest': setView({ page: 'digest' }); break;
         case 'missing-tags': setView({ page: 'missing-tags' }); break;
         case 'savings': setView({ page: 'savings' }); break;
         case 'baselines': setView({ page: 'baselines' }); break;
@@ -1136,7 +1136,7 @@ function AppShell(): React.JSX.Element {
     if (settingsTab !== null) return null;
     if (view.page === 'custom') return shownViewId(view.viewId);
     if (view.page === 'trends') return 'trends';
-    if (view.page === 'what-changed') return 'what-changed';
+    if (view.page === 'digest') return 'digest';
     if (view.page === 'missing-tags') return 'missing-tags';
     if (view.page === 'savings') return 'savings';
     if (view.page === 'baselines') return 'baselines';
@@ -1329,7 +1329,7 @@ function AppShell(): React.JSX.Element {
               const Icon = item.Icon;
               const isActive = active === item.id;
               // New findings wait on the page until it is opened.
-              const hasNews = item.id === 'what-changed' && digestUnseen > 0 && !isActive;
+              const hasNews = item.id === 'digest' && digestUnseen > 0 && !isActive;
               const inactiveLabel = hasNews ? `${item.label}, new findings` : item.label;
               return (
                 <ButtonTooltip key={item.id} name={item.label} description={item.description}>
@@ -1514,8 +1514,8 @@ function AppShell(): React.JSX.Element {
                 <CostTrends onEntityClick={handleEntityClick} rollupStatus={rollupStatus} />
               </Profiler>
             )}
-            {view.page === 'what-changed' && (
-              <Profiler id="what-changed" onRender={onPerfRender}>
+            {view.page === 'digest' && (
+              <Profiler id="digest" onRender={onPerfRender}>
                 <WhatChanged key={view.opened ?? 0} target={view.target} onEntityClick={handleEntityClick} rollupStatus={rollupStatus} />
               </Profiler>
             )}

@@ -500,7 +500,7 @@ export function WhatChanged({ target, onEntityClick, rollupStatus }: WhatChanged
     <div className="flex flex-col gap-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-base font-medium text-text-secondary">What changed</p>
+          <p className="text-base font-medium text-text-secondary">Digest</p>
           <p className="text-sm text-text-muted">Unusual days and the biggest moves, {noun} by {noun}.</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-border bg-bg-tertiary/30 p-1" aria-label="Period length">

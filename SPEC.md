@@ -685,7 +685,7 @@ Compares costs between the current period and the previous equivalent period.
 
 #### Feature: What Changed Digest (MVP)
 
-Answers "what changed in my bill?" for any week or month, without the user picking a dimension or a threshold, and tells them after a sync when something new stands out. Everything is computed locally, from the data on the machine.
+Answers "what changed in my bill?" for any week or month, without the user picking a dimension or a threshold, and tells them after a sync when something new stands out. Everything is computed locally, from the data on the machine. The page is labelled **Digest** in the header: "What changed" is the name of a built-in dashboard.
 
 **Layout:**
 - Period navigation: Weekly / Monthly toggle (ISO weeks and calendar months, UTC like the billing days), previous / next arrows, a Latest button, and a strip of the last twelve periods' totals to jump from.

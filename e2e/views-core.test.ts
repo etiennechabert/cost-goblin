@@ -372,13 +372,13 @@ test.describe('Cost Trends', () => {
 });
 
 // ---------------------------------------------------------------------------
-// What changed
+// Digest
 // ---------------------------------------------------------------------------
-test.describe('What changed', () => {
+test.describe('Digest', () => {
   const periodHeading = (name: string): Locator => page.getByRole('heading', { level: 1, name, exact: true });
 
   test.beforeAll(async () => {
-    await navigateToText(page, 'What changed', 'Unusual days and the biggest moves');
+    await navigateToText(page, 'Digest', 'Unusual days and the biggest moves');
   });
 
   test('opens on the newest week with settled data', async () => {
@@ -390,7 +390,7 @@ test.describe('What changed', () => {
     await expect(page.getByRole('heading', { name: /^Biggest movers \(\d+\)$/ })).toBeVisible();
     await expect(page.getByText(/^Against Feb 16 to Feb 21, by \$/)).toBeVisible();
     await expectVisibleData(page);
-    await screenshot(page, 'what-changed-week');
+    await screenshot(page, 'digest-week');
   });
 
   test('steps week to week and month to month', async () => {
@@ -409,7 +409,7 @@ test.describe('What changed', () => {
     await expect(periodHeading('Feb 2026')).toBeVisible();
     // February is over at the newest settled day: it is compared with all of January.
     await expect(page.getByText(/^Against Jan 1 to Jan 31, by \$/)).toBeVisible();
-    await screenshot(page, 'what-changed-month');
+    await screenshot(page, 'digest-month');
 
     // January is the first month of data: nothing earlier to compare it with.
     await page.getByRole('button', { name: 'Previous month', exact: true }).click();

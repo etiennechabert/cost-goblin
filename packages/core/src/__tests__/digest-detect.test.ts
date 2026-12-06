@@ -318,7 +318,7 @@ describe('digest notifications', () => {
   it('names the largest finding and how many days are affected', () => {
     expect(digestNotificationText(unannouncedIncreases(findings, new Set()))).toEqual({
       title: 'Unusual spend on 4 days',
-      body: 'Account (none): $7,200 on Fri, Dec 4 to Sun, Dec 6, usually about $3,000. More in What changed.',
+      body: 'Account (none): $7,200 on Fri, Dec 4 to Sun, Dec 6, usually about $3,000. More in the Digest.',
     });
     // One run of three days is three days, whichever day it starts on.
     expect(digestNotificationText(findings.filter((f) => f.entity === ''))?.title).toBe('Unusual spend on 3 days');

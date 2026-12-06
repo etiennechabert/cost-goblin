@@ -460,8 +460,8 @@ test.describe('Clickability (workspace mode)', () => {
           await expect(leftNav.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
         },
       },
-      // What changed is the widest label the nav shows.
-      ...['What changed', 'Baselines', 'Explorer'].map(label => ({
+      // The digest adds a sixth entry to the nav.
+      ...['Digest', 'Baselines', 'Explorer'].map(label => ({
         name: `${label} active`,
         enter: async () => {
           await ensureViewMode(p);
