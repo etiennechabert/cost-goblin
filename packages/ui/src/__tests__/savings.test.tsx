@@ -23,6 +23,21 @@ function renderSavings() {
   };
 }
 
+/** The view over the mock's recommendations, with its result changed by `change`. */
+function renderSavingsWith(change: (result: SavingsResult) => SavingsResult) {
+  const api = new MockCostApi();
+  const querySavings = api.querySavings.bind(api);
+  vi.spyOn(api, 'querySavings').mockImplementation(async () => change(await querySavings()));
+  return {
+    api,
+    ...render(
+      <CostApiProvider value={api}>
+        <Savings />
+      </CostApiProvider>,
+    ),
+  };
+}
+
 afterEach(cleanup);
 
 describe('Savings', () => {
@@ -43,6 +58,20 @@ describe('Savings', () => {
     } finally {
       setDisplayCurrency({ kind: 'unknown' });
     }
+  });
+
+  it('says so when the recommendations come in more than one currency, and writes no sign', async () => {
+    renderSavingsWith(result => ({
+      ...result,
+      currency: {
+        kind: 'mixed',
+        codes: ['CNY', 'USD'],
+        providers: [{ provider: asProviderName('aws-cn'), codes: ['CNY'] }, { provider: asProviderName('aws-main'), codes: ['USD'] }],
+      },
+    }));
+    expect(await screen.findByText(/These recommendations are in more than one currency \(aws-cn in CNY, aws-main in USD\)/)).toBeDefined();
+    expect(screen.getByText(/· 4\.0k\/mo potential savings/)).toBeDefined();
+    expect(document.body.textContent).not.toContain('$');
   });
 
   it('displays action type filter badges', async () => {

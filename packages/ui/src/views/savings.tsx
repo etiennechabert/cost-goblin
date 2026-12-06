@@ -356,6 +356,14 @@ export function Savings() {
               <p className="text-xs text-text-muted mt-1 tabular-nums">
                 {plural(filtered.length, 'action')} · {money(filteredSavings)}/mo potential savings
               </p>
+              {data.currency.kind === 'mixed' && (
+                <p className="text-[11px] text-warning mt-0.5">
+                  {/* The exports' own currencies, not the billing files': the
+                      app-wide notice says nothing of these. */}
+                  These recommendations are in more than one currency ({data.currency.providers.map(p => `${String(p.provider)} in ${p.codes.join(' and ')}`).join(', ')}).
+                  {' '}Nothing is converted, so the totals add them together and no currency sign is shown.
+                </p>
+              )}
               {data.recommendations.length > 0 && (
                 <p className="text-[11px] text-text-muted mt-0.5">
                   {[
