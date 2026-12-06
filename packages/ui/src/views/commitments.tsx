@@ -1,0 +1,489 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  CommitmentCoverageRow,
+  CommitmentRow,
+  CommitmentTotals,
+  CommitmentTypeTotals,
+  CommitmentsResult,
+  Dimension,
+  DimensionId,
+} from '@costgoblin/core/browser';
+import { asDimensionId, commitmentMetrics } from '@costgoblin/core/browser';
+import type { SortingState } from '@tanstack/react-table';
+import { useCostApi } from '../hooks/use-cost-api.js';
+import { useSeriesColors } from '../hooks/use-palette.js';
+import { useQuery } from '../hooks/use-query.js';
+import { useViewDateRange } from '../hooks/use-view-date-range.js';
+import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
+import type { SeriesColors } from '../lib/palette.js';
+import type { TableColumn } from '../lib/table-types.js';
+import { CoinRainLoader } from '../components/coin-rain-loader.js';
+import { DataTable } from '../components/data-table.js';
+import { DateRangePicker } from '../components/date-range-picker.js';
+import type { Granularity } from '../components/date-range-picker.js';
+import { DimensionSelector } from '../components/dimension-selector.js';
+import { formatDollars, formatShare } from '../components/format.js';
+import { SegmentBarChart } from '../components/segment-bar-chart.js';
+import type { SegmentBar, SegmentSeries } from '../components/segment-bar-chart.js';
+
+const NO_RATE = '—';
+
+/** A table's height for its rows: no taller than `max`, and no empty band
+ *  under a short list. */
+function tableHeight(rows: number, max: number): number {
+  return Math.min(max, Math.max(96, rows * 32 + 40));
+}
+
+function rate(fraction: number | null): string {
+  return fraction === null ? NO_RATE : formatShare(fraction);
+}
+
+/** The last segment of a commitment id: an ARN's own name, the part that
+ *  tells one reservation from the next. */
+function shortCommitmentId(id: string): string {
+  const tail = id.slice(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+  return tail.length > 0 ? tail : id;
+}
+
+interface TileProps {
+  readonly label: string;
+  readonly value: string;
+  readonly detail: string;
+  readonly tone?: 'positive' | 'negative' | undefined;
+}
+
+function Tile({ label, value, detail, tone }: Readonly<TileProps>) {
+  let color = 'text-text-primary';
+  if (tone === 'positive') color = 'text-positive';
+  else if (tone === 'negative') color = 'text-negative';
+  return (
+    <div role="group" aria-label={label} className="rounded-xl border border-border bg-bg-secondary px-5 py-4">
+      <p className="text-xs font-medium uppercase tracking-wider text-text-secondary">{label}</p>
+      <p className={`mt-2 text-3xl font-bold tabular-nums ${color}`}>{value}</p>
+      <p className="mt-1 text-xs text-text-muted">{detail}</p>
+    </div>
+  );
+}
+
+function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean }>) {
+  const m = commitmentMetrics(totals);
+  const count = `${unusedCount.toLocaleString()}${unusedCountCapped ? '+' : ''}`;
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <Tile
+        label="Effective savings rate"
+        value={rate(m.effectiveSavingsRate)}
+        detail={`${formatDollars(m.netSavings)} saved on ${formatDollars(m.eligibleOnDemandCost)} of eligible usage`}
+        tone={m.netSavings < 0 ? 'negative' : undefined}
+      />
+      <Tile
+        label="Net savings"
+        value={formatDollars(m.netSavings)}
+        detail={`${formatDollars(totals.coveredOnDemandCost - totals.usedCost)} off the covered usage, less ${formatDollars(totals.unusedCost)} unused`}
+        tone={m.netSavings < 0 ? 'negative' : 'positive'}
+      />
+      <Tile
+        label="Coverage"
+        value={rate(m.coverage)}
+        detail={`${formatDollars(totals.uncoveredOnDemandCost)} of eligible usage ran on demand`}
+      />
+      <Tile
+        label="Utilization"
+        value={rate(m.utilization)}
+        detail={`${formatDollars(totals.usedCost)} used of ${formatDollars(m.commitmentCost)} committed`}
+      />
+      <Tile
+        label="Unused commitment"
+        value={formatDollars(totals.unusedCost)}
+        detail={unusedCount === 0 ? 'Every commitment was used in full' : `Across ${count} commitment${unusedCount === 1 ? '' : 's'}`}
+        tone={totals.unusedCost > 0 ? 'negative' : undefined}
+      />
+    </div>
+  );
+}
+
+function TypeTable({ types }: Readonly<{ types: readonly CommitmentTypeTotals[] }>) {
+  if (types.length === 0) return null;
+  return (
+    <div className="overflow-x-auto rounded-xl border border-border bg-bg-secondary/30">
+      <table className="w-full text-xs">
+        <caption className="sr-only">Commitments by type</caption>
+        <thead>
+          <tr className="border-b border-border text-left text-text-secondary">
+            <th scope="col" className="px-4 py-2 font-medium">Type</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Cost</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Unused</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Utilization</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Covered usage, on demand</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Net savings</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Savings rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {types.map((t) => {
+            const m = commitmentMetrics(t);
+            return (
+              <tr key={t.type} className="border-b border-border-subtle last:border-b-0">
+                <th scope="row" className="px-4 py-2 text-left font-medium text-text-primary">{t.type}</th>
+                <td className="px-4 py-2 text-right tabular-nums text-text-primary">{formatDollars(m.commitmentCost)}</td>
+                <td className={`px-4 py-2 text-right tabular-nums ${t.unusedCost > 0 ? 'text-negative' : 'text-text-secondary'}`}>{formatDollars(t.unusedCost)}</td>
+                <td className="px-4 py-2 text-right tabular-nums text-text-primary">{rate(m.utilization)}</td>
+                <td className="px-4 py-2 text-right tabular-nums text-text-secondary">{formatDollars(t.coveredOnDemandCost)}</td>
+                <td className={`px-4 py-2 text-right tabular-nums ${m.netSavings < 0 ? 'text-negative' : 'text-positive'}`}>{formatDollars(m.netSavings)}</td>
+                {/* A type's own rate: its net savings over the usage it covered. */}
+                <td className="px-4 py-2 text-right tabular-nums text-text-primary">{rate(m.effectiveSavingsRate)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const ON_DEMAND_KEY = 'on-demand';
+const ON_DEMAND_COLOR = 'rgb(from var(--color-text-muted) r g b / 0.55)';
+
+interface Charts {
+  readonly coverageSeries: readonly SegmentSeries[];
+  readonly coverageBars: readonly SegmentBar[];
+  readonly useBars: readonly SegmentBar[];
+}
+
+const USE_SERIES: readonly SegmentSeries[] = [
+  { key: 'used', label: 'Used', color: 'var(--color-accent)' },
+  { key: 'unused', label: 'Unused', color: 'var(--color-negative)' },
+];
+
+function buildCharts(result: CommitmentsResult, typeColor: SeriesColors): Charts {
+  // The types are series like any dashboard's, colored by name; the on-demand
+  // part and the used/unused split are roles, with a color for what they mean.
+  const coverageSeries: SegmentSeries[] = [
+    ...result.byType.map((t): SegmentSeries => ({ key: t.type, label: `Covered: ${t.type}`, color: typeColor(t.type) })),
+    { key: ON_DEMAND_KEY, label: 'On demand', color: ON_DEMAND_COLOR },
+  ];
+  const coverageBars = result.series.map((p): SegmentBar => ({
+    date: p.date,
+    values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost },
+    note: `Coverage ${rate(commitmentMetrics(p).coverage)}`,
+  }));
+  const useBars = result.series.map((p): SegmentBar => ({
+    date: p.date,
+    values: { used: p.usedCost, unused: p.unusedCost },
+    note: `Utilization ${rate(commitmentMetrics(p).utilization)}`,
+  }));
+  return { coverageSeries, coverageBars, useBars };
+}
+
+interface CoverageView {
+  readonly entity: string;
+  readonly eligible: number;
+  readonly covered: number;
+  readonly onDemand: number;
+  readonly coverage: number | null;
+  readonly savings: number;
+}
+
+function toCoverageView(row: CommitmentCoverageRow): CoverageView {
+  const eligible = row.coveredOnDemandCost + row.uncoveredOnDemandCost;
+  return {
+    entity: row.entity,
+    eligible,
+    covered: row.coveredOnDemandCost,
+    onDemand: row.uncoveredOnDemandCost,
+    coverage: eligible > 0 ? row.coveredOnDemandCost / eligible : null,
+    savings: row.coveredOnDemandCost - row.usedCost,
+  };
+}
+
+function dollarsCell(v: unknown): string {
+  return typeof v === 'number' ? formatDollars(v) : '';
+}
+
+function rateCell(v: unknown): string {
+  return typeof v === 'number' ? formatShare(v) : NO_RATE;
+}
+
+function coverageColumns(dimensionLabel: string): readonly TableColumn<CoverageView>[] {
+  return [
+    { id: 'entity', header: dimensionLabel, accessorFn: r => r.entity, cell: v => (v === '' ? EMPTY_VALUE_LABEL : String(v)), truncate: true },
+    { id: 'eligible', header: 'Eligible usage', align: 'right', mono: true, accessorFn: r => r.eligible, cell: dollarsCell },
+    { id: 'covered', header: 'Covered', align: 'right', mono: true, accessorFn: r => r.covered, cell: dollarsCell },
+    { id: 'onDemand', header: 'On demand', align: 'right', mono: true, accessorFn: r => r.onDemand, cell: dollarsCell },
+    // -1 sorts an entity with no rate below a real 0%.
+    { id: 'coverage', header: 'Coverage', align: 'right', mono: true, accessorFn: r => r.coverage ?? -1, cell: (_v, r) => rateCell(r.coverage) },
+    { id: 'savings', header: 'Savings', align: 'right', mono: true, accessorFn: r => r.savings, cell: dollarsCell },
+  ];
+}
+
+interface CommitmentView extends CommitmentRow {
+  readonly cost: number;
+  readonly utilization: number | null;
+  readonly netSavings: number;
+}
+
+function toCommitmentView(row: CommitmentRow): CommitmentView {
+  const cost = row.usedCost + row.unusedCost;
+  return { ...row, cost, utilization: cost > 0 ? row.usedCost / cost : null, netSavings: row.coveredOnDemandCost - cost };
+}
+
+const COMMITMENT_COLUMNS: readonly TableColumn<CommitmentView>[] = [
+  { id: 'id', header: 'Commitment', accessorFn: r => shortCommitmentId(r.id), mono: true, truncate: true },
+  { id: 'type', header: 'Type', accessorFn: r => r.type },
+  { id: 'details', header: 'Details', accessorFn: r => (r.description.length > 0 ? r.description : r.skuMeter), truncate: true },
+  { id: 'service', header: 'Service', accessorFn: r => r.service, truncate: true },
+  { id: 'region', header: 'Region', accessorFn: r => r.region },
+  { id: 'account', header: 'Account', accessorFn: r => (r.accountName.length > 0 ? r.accountName : r.accountId), truncate: true },
+  { id: 'cost', header: 'Cost', align: 'right', mono: true, accessorFn: r => r.cost, cell: dollarsCell },
+  { id: 'unused', header: 'Unused', align: 'right', mono: true, accessorFn: r => r.unusedCost, cell: dollarsCell },
+  { id: 'utilization', header: 'Utilization', align: 'right', mono: true, accessorFn: r => r.utilization ?? -1, cell: (_v, r) => rateCell(r.utilization) },
+  { id: 'netSavings', header: 'Net savings', align: 'right', mono: true, accessorFn: r => r.netSavings, cell: dollarsCell },
+];
+
+function Detail({ label, value, mono }: Readonly<{ label: string; value: string; mono?: boolean }>) {
+  return (
+    <div className="flex min-w-0 gap-1.5 py-0.5">
+      <span className="shrink-0 text-text-muted">{label}</span>
+      <span className={`truncate text-text-primary ${mono === true ? 'font-mono' : ''}`} title={value}>{value.length > 0 ? value : NO_RATE}</span>
+    </div>
+  );
+}
+
+function CommitmentDetails({ row }: Readonly<{ row: CommitmentView }>) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-0.5 text-[11px]">
+      <div className="col-span-full"><Detail label="ID" value={row.id} mono /></div>
+      <Detail label="Purchase line" value={row.description} />
+      <Detail label="Meter" value={row.skuMeter} mono />
+      <Detail label="Account ID" value={row.accountId} mono />
+      <Detail label="Provider" value={row.provider} />
+      <Detail label="Used" value={formatDollars(row.usedCost)} />
+      <Detail label="Unused" value={formatDollars(row.unusedCost)} />
+      <Detail label="Covered usage, on demand" value={formatDollars(row.coveredOnDemandCost)} />
+    </div>
+  );
+}
+
+function ErrorBox({ message }: Readonly<{ message: string }>) {
+  return (
+    <div role="alert" className="break-words rounded-lg border border-negative bg-negative-muted px-4 py-3 text-sm text-negative">
+      {message}
+    </div>
+  );
+}
+
+function hasActivity(totals: CommitmentTotals): boolean {
+  return totals.usedCost !== 0 || totals.unusedCost !== 0;
+}
+
+/** The group-by the coverage table opens on: the service, where a
+ *  commitment's reach is easiest to read, else the first dimension. */
+function defaultGroupBy(dimensions: readonly Dimension[]): DimensionId | null {
+  const ids = dimensions.map(getDimensionId);
+  return ids.find(id => id === 'service') ?? ids[0] ?? null;
+}
+
+export function Commitments() {
+  const api = useCostApi();
+  const { lagDays, dateRange, setDateRange } = useViewDateRange();
+  const [granularity, setGranularity] = useState<Granularity>('daily');
+  const [pickedGroupBy, setPickedGroupBy] = useState<DimensionId | null>(null);
+  const [unusedOnly, setUnusedOnly] = useState(false);
+  const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
+  const [commitmentSorting, setCommitmentSorting] = useState<SortingState>([{ id: 'unused', desc: true }]);
+
+  const dimensionsQuery = useQuery(() => api.getDimensions(), [api], { urgent: true });
+  const configQuery = useQuery(() => api.getConfig(), [api]);
+  const dimensions = useMemo(
+    // Coverage is of usage: a resource is its own group, and the provider is
+    // the scope the eligible usage is already worked out in.
+    () => (dimensionsQuery.status === 'success' ? dimensionsQuery.data.filter(d => !['resource_id', 'provider'].includes(getDimensionId(d))) : []),
+    [dimensionsQuery],
+  );
+  const groupBy = pickedGroupBy !== null && dimensions.some(d => getDimensionId(d) === pickedGroupBy)
+    ? pickedGroupBy
+    : defaultGroupBy(dimensions);
+
+  // A new range makes the queries of the old one useless: stop them.
+  const firstRangeRef = useRef(true);
+  useEffect(() => {
+    if (firstRangeRef.current) {
+      firstRangeRef.current = false;
+      return;
+    }
+    api.cancelPendingQueries().catch(() => undefined);
+  }, [dateRange, granularity, api]);
+
+  const overviewQuery = useQuery(
+    () => api.queryCommitments({ dateRange: { start: dateRange.start, end: dateRange.end }, granularity, origin: 'commitments:overview' }),
+    [dateRange.start, dateRange.end, granularity, api],
+  );
+  const coverageQuery = useQuery(
+    () => (groupBy === null
+      ? Promise.resolve(null)
+      : api.queryCommitmentCoverage({ dateRange: { start: dateRange.start, end: dateRange.end }, groupBy, origin: `commitments:coverage:${groupBy}` })),
+    [dateRange.start, dateRange.end, groupBy, api],
+  );
+
+  const overview = overviewQuery.status === 'success' ? overviewQuery.data : null;
+  const typeSeries = useMemo(
+    () => (overview === null ? [] : overview.byType.map(t => ({ name: t.type, cost: t.usedCost + t.unusedCost }))),
+    [overview],
+  );
+  const typeColor = useSeriesColors(typeSeries);
+  const charts = useMemo(() => (overview === null ? null : buildCharts(overview, typeColor)), [overview, typeColor]);
+  const commitments = useMemo(() => (overview === null ? [] : overview.commitments.map(toCommitmentView)), [overview]);
+  const shownCommitments = useMemo(() => (unusedOnly ? commitments.filter(c => c.unusedCost > 0) : commitments), [commitments, unusedOnly]);
+  const unusedCount = useMemo(() => commitments.filter(c => c.unusedCost > 0).length, [commitments]);
+  // The list is capped with the most unused first: when even its last row has
+  // an unused part, the commitments past the cap may have one too.
+  const listCapped = overview !== null && overview.commitmentCount > overview.commitments.length;
+  const unusedCountCapped = listCapped && (commitments.at(-1)?.unusedCost ?? 0) > 0;
+
+  const groupLabel = dimensions.find(d => getDimensionId(d) === groupBy)?.label ?? 'Group';
+  const coverageCols = useMemo(() => coverageColumns(groupLabel), [groupLabel]);
+  const coverageRows = useMemo(
+    () => (coverageQuery.status === 'success' && coverageQuery.data !== null ? coverageQuery.data.rows.map(toCoverageView) : []),
+    [coverageQuery],
+  );
+  const renderCommitment = useCallback((row: CommitmentView) => <CommitmentDetails row={row} />, []);
+
+  const hasGcp = configQuery.status === 'success' && configQuery.data.providers.some(p => p.type === 'gcp');
+  const rangeTag = `${dateRange.start}-${dateRange.end}`;
+
+  return (
+    <div className="flex flex-col gap-6 p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-base font-medium text-text-secondary">Commitments</h1>
+          <p className="mt-1 text-xs text-text-muted">What your reservations and savings plans cover, what they save, and what goes unused.</p>
+        </div>
+        <DateRangePicker
+          value={dateRange}
+          granularity={granularity}
+          onChange={(range, g) => { setDateRange(range); setGranularity(g); }}
+          hideHourly
+          lagDays={lagDays}
+        />
+      </div>
+
+      {hasGcp && (
+        <p className="rounded-lg border border-border bg-bg-secondary/50 px-4 py-2 text-xs text-text-secondary">
+          Google Cloud reports committed use discounts as credits rather than commitment lines, so this page does not count them yet.
+        </p>
+      )}
+
+      {overviewQuery.status === 'loading' && <CoinRainLoader height={420} count={10} />}
+      {overviewQuery.status === 'error' && <ErrorBox message={overviewQuery.error.message} />}
+
+      {overview !== null && !hasActivity(overview.totals) && (
+        <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center">
+          <p className="text-sm font-medium text-text-primary">No commitments in this period</p>
+          <p className="mx-auto mt-1 max-w-xl text-xs text-text-secondary">
+            No usage here was priced by a reservation or a savings plan, and no commitment was left unused.
+            Findings lists the commitments Cost Optimization Hub recommends buying.
+          </p>
+        </div>
+      )}
+
+      {overview !== null && charts !== null && hasActivity(overview.totals) && (
+        <>
+          <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
+          <TypeTable types={overview.byType} />
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <SegmentBarChart title="Eligible usage, at on-demand cost" series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
+            <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
+          </div>
+
+          <section aria-labelledby="commitments-coverage-heading" className="rounded-xl border border-border bg-bg-secondary/30">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <div>
+                <h2 id="commitments-coverage-heading" className="text-sm font-medium text-text-primary">Coverage by {groupLabel.toLowerCase()}</h2>
+                <p className="text-xs text-text-muted">Where the eligible usage ran, and how much of it a commitment covered.</p>
+              </div>
+              {groupBy !== null && (
+                <DimensionSelector dimensions={dimensions} selected={groupBy} onSelect={(id) => { setPickedGroupBy(asDimensionId(id)); }} />
+              )}
+            </div>
+            <div className="border-t border-border px-4 py-3">
+              <DataTable<CoverageView>
+                data={coverageRows}
+                columns={coverageCols}
+                sorting={coverageSorting}
+                onSortingChange={setCoverageSorting}
+                loading={coverageQuery.status === 'loading' || coverageQuery.status === 'idle'}
+                error={coverageQuery.status === 'error' ? coverageQuery.error.message : null}
+                emptyMessage="No eligible usage in this period."
+                height={tableHeight(coverageRows.length, 320)}
+                csvFilename={`costgoblin-commitment-coverage-${groupBy ?? 'group'}-${rangeTag}`}
+              />
+            </div>
+          </section>
+
+          <section aria-labelledby="commitments-list-heading" className="rounded-xl border border-border bg-bg-secondary/30">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <div>
+                <h2 id="commitments-list-heading" className="text-sm font-medium text-text-primary">
+                  {overview.commitmentCount.toLocaleString()} commitment{overview.commitmentCount === 1 ? '' : 's'}
+                </h2>
+                <p className="text-xs text-text-muted">
+                  {listCapped
+                    ? `The ${overview.commitments.length.toLocaleString()} with the most unused cost. Cost is amortized over the period.`
+                    : 'Cost is amortized over the period.'}
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-text-secondary">
+                <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); }} className="accent-accent" />
+                Only those with unused cost
+              </label>
+            </div>
+            <div className="border-t border-border px-4 py-3">
+              <DataTable<CommitmentView>
+                data={shownCommitments}
+                columns={COMMITMENT_COLUMNS}
+                sorting={commitmentSorting}
+                onSortingChange={setCommitmentSorting}
+                renderExpandedRow={renderCommitment}
+                emptyMessage="No commitment was left unused."
+                totalRows={unusedOnly ? undefined : overview.commitmentCount}
+                height={tableHeight(shownCommitments.length, 420)}
+                csvFilename={`costgoblin-commitments-${rangeTag}`}
+              />
+            </div>
+          </section>
+
+          <details className="rounded-xl border border-border bg-bg-secondary/30 px-5 py-3 text-xs text-text-secondary">
+            <summary className="cursor-pointer text-sm font-medium text-text-primary">How these figures are worked out</summary>
+            <dl className="mt-3 grid grid-cols-1 gap-x-8 gap-y-2 lg:grid-cols-2">
+              <div>
+                <dt className="font-medium text-text-primary">Cost, used and unused</dt>
+                <dd>The amortized cost (EffectiveCost) of each commitment: upfront and recurring fees spread over its term, split into the part that paid for usage and the part nothing used.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">On-demand cost</dt>
+                <dd>What the same usage costs without a commitment, at your negotiated rates (ContractedCost), not at public list prices.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">Eligible usage</dt>
+                <dd>Usage a commitment covered, plus on-demand usage of the same service, operation and pricing unit as usage one covered in the period. Spot usage is left out.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">Coverage and utilization</dt>
+                <dd>Coverage is the covered share of eligible usage. Utilization is the used share of commitment cost.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">Net savings</dt>
+                <dd>The on-demand cost of the covered usage, less the whole commitment cost, unused part included.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">Effective savings rate</dt>
+                <dd>Net savings over the on-demand cost of all eligible usage: how far below on-demand rates you bought it, the part left on demand counted.</dd>
+              </div>
+            </dl>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}

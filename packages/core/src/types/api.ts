@@ -51,6 +51,12 @@ import type {
   AggregatedTableResult,
 } from './explorer.js';
 import type {
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentsParams,
+  CommitmentsResult,
+} from './commitments.js';
+import type {
   CostQueryParams,
   CostResult,
   DailyCostsParams,
@@ -308,6 +314,11 @@ export interface CostApi {
   queryTrends(params: TrendQueryParams): Promise<TrendResult>;
   queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
   querySavings(): Promise<SavingsResult>;
+  /** What the reservations and savings plans did over the range: used and
+   *  unused cost, the usage they covered, each commitment. */
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult>;
+  /** Commitment coverage of the usage, split by a dimension. */
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult>;
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult>;
   /** `syncId` addresses one (provider, tier) sync: `'{providerName}:{tier}'`.
    *  The legacy tier-only ids ('default'|'hourly'|'cost-optimization') are

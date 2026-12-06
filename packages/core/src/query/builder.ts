@@ -14,7 +14,8 @@ import { rollupGrainColumns, rollupGrainDimensions } from '../rollup/grain.js';
 import { RESOURCE_ROLLUP_KEY_COLUMNS, resourceRollupDimensionColumns } from '../rollup/resource-rollup.js';
 import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
-import { providerColumnExprs, withOptionalSourceColumns } from './provider-projection.js';
+import { optionalSourceColumns, providerColumnExprs, withNullableColumns } from './provider-projection.js';
+import type { NullableColumn } from './provider-projection.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -204,7 +205,7 @@ function tryExpandAccountIds(
  *  a filter on '' keeps (missingValueSql). Grouped bare, they came back as two
  *  rows read alike: where rows are kept per entity one was dropped, and the
  *  NULL one never joined its per-service breakdown. */
-function groupValueSql(resolved: ResolvedDimension): string {
+export function groupValueSql(resolved: ResolvedDimension): string {
   return `COALESCE(${resolved.fieldExpr}, '')`;
 }
 
@@ -420,6 +421,30 @@ export interface BuildSourceOptions {
    *  service (and, on the `list` metric, swaps the $0 list price for billed
    *  cost). Omitted/disabled → raw FOCUS attribution. */
   readonly marketplaceAttribution?: MarketplaceAttributionConfig | undefined;
+  /** When true, adds what the commitment queries read and no other query
+   *  does (see COMMITMENT_SOURCE_COLUMNS): the effective and contracted cost
+   *  side by side, whatever `costMetric` backs `cost`, and the commitment
+   *  each row belongs to. */
+  readonly commitmentColumns?: boolean | undefined;
+}
+
+/** The raw columns behind `commitmentColumns` that a provider's files may
+ *  lack: FOCUS lets a provider without commitment discounts leave the
+ *  `CommitmentDiscount*` family out, and the app's ingest contract does not
+ *  ask for `PricingUnit`. A file without one reads NULL. */
+const COMMITMENT_NULLABLE_COLUMNS: readonly NullableColumn[] = [
+  { name: 'CommitmentDiscountId', type: 'VARCHAR' },
+  { name: 'CommitmentDiscountType', type: 'VARCHAR' },
+  { name: 'PricingUnit', type: 'VARCHAR' },
+];
+
+function commitmentSelects(prefix: string): string {
+  return `
+      COALESCE(${prefix}EffectiveCost, 0) AS effective_cost,
+      COALESCE(${prefix}ContractedCost, 0) AS contracted_cost,
+      COALESCE(${prefix}CommitmentDiscountId, '') AS commitment_id,
+      COALESCE(${prefix}CommitmentDiscountType, '') AS commitment_type,
+      COALESCE(${prefix}PricingUnit, '') AS pricing_unit,`;
 }
 
 /** Active marketplace rules: only when enabled, dropping malformed entries. */
@@ -479,7 +504,12 @@ function buildRawTagSelects(dimensions: DimensionsConfig): string[] {
   return selects;
 }
 
-function buildParquetSource(dataDir: string, branch: ProviderSourceBranch, tier: string): string {
+function buildParquetSource(
+  dataDir: string,
+  branch: ProviderSourceBranch,
+  tier: string,
+  extraNullable: readonly NullableColumn[] = [],
+): string {
   // The path components land inside a single-quoted SQL glob literal, so each
   // untrusted-shaped one is validated at this interpolation site: tier and
   // every period must match their allow-list/pattern (provider names are
@@ -509,7 +539,7 @@ function buildParquetSource(dataDir: string, branch: ProviderSourceBranch, tier:
   }
   // A column absent from EVERY file is still a binder error: the columns a
   // provider's projection may find missing get their NULL fill here.
-  return withOptionalSourceColumns(read, branch.type);
+  return withNullableColumns(read, [...optionalSourceColumns(branch.type), ...extraNullable]);
 }
 
 function buildFromClause(
@@ -580,6 +610,7 @@ export function buildSource(opts: BuildSourceOptions): string {
       COALESCE(${tablePrefix}ChargeDescription, '') AS description,
       COALESCE(${tablePrefix}ConsumedQuantity, 0) AS usage_amount,
       ${listCostExpr} AS list_cost,`;
+  const commitmentColumns = opts.commitmentColumns === true ? commitmentSelects(tablePrefix) : '';
 
   // The rate-comparison metrics (`list` and `contracted`) report a rate applied
   // to usage that actually happened. Purchase/Tax/Credit rows have no retail
@@ -602,7 +633,7 @@ export function buildSource(opts: BuildSourceOptions): string {
     ? marketplaceListFallback(tablePrefix, costExprFor(costMetric, tablePrefix), mktMatch)
     : costExprFor(costMetric, tablePrefix);
   const branches = providers.map(branch => {
-    const parquetSource = buildParquetSource(dataDir, branch, tier);
+    const parquetSource = buildParquetSource(dataDir, branch, tier, opts.commitmentColumns === true ? COMMITMENT_NULLABLE_COLUMNS : []);
     const fromClause = orgJoinPath !== undefined
       ? buildFromClause(parquetSource, dimensions, orgJoinPath)
       : parquetSource;
@@ -616,7 +647,7 @@ export function buildSource(opts: BuildSourceOptions): string {
       ${typed.region} AS region,
       ${serviceExpr} AS service,
       COALESCE(${tablePrefix}x_ServiceCode, '') AS service_code,
-      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns}
+      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns}${commitmentColumns}
       COALESCE(${tablePrefix}ResourceId, '') AS resource_id,
       ${costExpr} AS cost,
       COALESCE(${tablePrefix}ChargeCategory, '') AS charge_category,

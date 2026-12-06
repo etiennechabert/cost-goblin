@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { CostTrends, MissingTags, Savings, Baselines, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, ExplorerView, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
+import { CostTrends, MissingTags, Savings, Commitments, Baselines, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, ExplorerView, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
 import type { NavItem, SettingsTabId } from '@costgoblin/ui';
 import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, WorkspacesInfo } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn } from '@costgoblin/core/browser';
-import { Download, RefreshCw, TrendingUp, Lightbulb, Tag, Search, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
+import { Download, RefreshCw, TrendingUp, Lightbulb, BadgePercent, Tag, Search, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
 import { DebugPanel, useDebugBadge } from './debug-panel.js';
 import { DashboardsSidebar, resolveLastDashboard } from './dashboards-sidebar.js';
 import { SyncStatusButton, type SyncActivity, type SyncTier } from './top-menu/sync-status-button.js';
@@ -74,6 +74,7 @@ type View =
   | { page: 'trends' }
   | { page: 'missing-tags' }
   | { page: 'savings' }
+  | { page: 'commitments' }
   | { page: 'baselines' }
   | { page: 'explorer' };
 
@@ -88,6 +89,7 @@ interface AnalyticalNavItem {
 const ANALYTICAL_NAV: readonly AnalyticalNavItem[] = [
   { id: 'trends', label: 'Trends', description: 'Period-over-period changes', Icon: TrendingUp },
   { id: 'savings', label: 'Findings', description: 'Savings recommendations', Icon: Lightbulb },
+  { id: 'commitments', label: 'Commitments', description: 'Reservation and savings plan coverage', Icon: BadgePercent },
   { id: 'baselines', label: 'Baselines', description: 'Track drift against a baseline', Icon: Gauge },
   { id: 'missing-tags', label: 'Tags', description: 'Find untagged spend', Icon: Tag },
   { id: 'explorer', label: 'Explorer', description: 'Inspect the raw billing data', Icon: Search },
@@ -947,6 +949,7 @@ function AppShell(): React.JSX.Element {
         case 'trends': setView({ page: 'trends' }); break;
         case 'missing-tags': setView({ page: 'missing-tags' }); break;
         case 'savings': setView({ page: 'savings' }); break;
+        case 'commitments': setView({ page: 'commitments' }); break;
         case 'baselines': setView({ page: 'baselines' }); break;
         case 'explorer': setView({ page: 'explorer' }); break;
         default:
@@ -1115,6 +1118,7 @@ function AppShell(): React.JSX.Element {
     if (view.page === 'trends') return 'trends';
     if (view.page === 'missing-tags') return 'missing-tags';
     if (view.page === 'savings') return 'savings';
+    if (view.page === 'commitments') return 'commitments';
     if (view.page === 'baselines') return 'baselines';
     if (view.page === 'explorer') return 'explorer';
     return null;
@@ -1494,6 +1498,11 @@ function AppShell(): React.JSX.Element {
             {view.page === 'savings' && (
               <Profiler id="savings" onRender={onPerfRender}>
                 <Savings />
+              </Profiler>
+            )}
+            {view.page === 'commitments' && (
+              <Profiler id="commitments" onRender={onPerfRender}>
+                <Commitments />
               </Profiler>
             )}
             {view.page === 'baselines' && (

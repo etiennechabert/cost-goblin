@@ -801,6 +801,26 @@ Surfaces AWS Cost Optimization Hub recommendations (Reserved Instances, Savings 
 - The MCP tool `list_savings_recommendations` returns the same counted list, with the view's saved settings.
 - Recommendations are read-only — the app does not apply them.
 
+#### Feature: Commitments View (MVP)
+
+What the reservations and savings plans already bought are doing: how much of the usage they could cover they do cover, what they save, and what goes unused. Findings says what to buy; this page says how what was bought performs.
+
+**Layout:**
+- Five headline figures for the date range: effective savings rate, net savings, coverage, utilization, unused commitment.
+- A table by commitment type (`CommitmentDiscountType`, as the provider writes it).
+- Two charts over time, bucketed by the date picker's day / week / month: eligible usage at on-demand cost (covered, by type, against on demand), and commitment cost (used against unused).
+- Coverage split by any enabled dimension, tags included: eligible usage, covered, on demand, coverage, savings.
+- One row per commitment (most unused first, capped at 1,000): type, purchase line, service, region, holding account, cost, unused, utilization, net savings. The row expands to the commitment's id and meter. Both tables export CSV.
+
+**Behavior:**
+- Every figure derives from four sums over `ChargeCategory = 'Usage'` rows (`CommitmentTotals`, `commitmentMetrics` in `packages/core/src/commitments/`): the `EffectiveCost` of `CommitmentDiscountStatus = 'Used'` rows (used cost) and of `'Unused'` rows (unused cost), the `ContractedCost` of the `'Used'` rows (what the covered usage costs on demand, at the account's negotiated rates), and the `ContractedCost` of the eligible `PricingCategory = 'Standard'` rows.
+- FOCUS has no "eligible" flag. On-demand usage is eligible when a commitment covered usage of the same provider, service code, operation and pricing unit in the range. On AWS that separates instance hours from the storage and transfer the same service bills. Spot (`Dynamic`) usage is neither covered nor eligible.
+- Utilization = used / (used + unused). Coverage = covered / (covered + eligible on demand). Net savings = covered on-demand cost − (used + unused). Effective savings rate = net savings / (covered + eligible on demand). A rate with a zero denominator shows as "—".
+- Reads the raw daily tier (`commitmentColumns` on `buildSource`): the rollup holds neither `ContractedCost` nor the commitment a row belongs to. `PricingUnit` and the `CommitmentDiscountId` / `CommitmentDiscountType` columns are optional: an export without them reads as having no commitments.
+- The cost scope's freshness lag applies. Its metric and exclusion rules do not: a commitment's figures are fixed columns summed over every account that drew on it.
+- A commitment's description, meter, service, region and holder come from its purchase lines, read over the whole billing periods the range reads (AWS writes a reservation's fee once a month, on the 1st), then from its unused lines, then from the usage it covered.
+- GCP is not counted yet: Google's export carries committed use discounts in `x_Credits`, not as commitment lines. The page says so when the workspace has a GCP provider.
+
 #### Feature: Update Notifications (MVP)
 
 Release builds (`app.isPackaged`) use electron-updater against GitHub Releases. Dev and e2e runs never check at launch.

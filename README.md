@@ -231,6 +231,7 @@ GCP's billing data reaches CostGoblin through its native **FOCUS BigQuery export
 - **Interactive dashboard** — pie charts, stacked bar charts, treemaps, and more, with drill-down into any dimension
 - **Trends** — period-over-period comparison with bubble chart visualization, filterable by dimension with configurable thresholds
 - **Findings** — surfaces AWS cost optimization recommendations (rightsize, delete unused, purchase SPs/RIs) with effort estimates and savings projections
+- **Commitments** — coverage, utilization, unused cost and effective savings rate of your reservations and savings plans, by type, over time, by any dimension and per commitment
 - **Missing Tags** — identifies untagged resources by taggability, with Slack/Jira copy and CSV export
 - **Explorer** — browse raw line items with configurable columns, filters, and sorting
 - **Filter by any dimension** — account, service, region, team, product, environment, or custom tags

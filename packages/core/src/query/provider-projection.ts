@@ -43,9 +43,9 @@ export function withNullableColumns(read: string, columns: readonly NullableColu
   return `(SELECT * FROM ${read} UNION ALL BY NAME SELECT ${nulls} WHERE FALSE)`;
 }
 
-/** `read` widened with the provider's optional columns. */
-export function withOptionalSourceColumns(read: string, type: ProviderType): string {
-  return withNullableColumns(read, OPTIONAL_SOURCE_COLUMNS[type].map((name): NullableColumn => ({ name, type: 'VARCHAR' })));
+/** The provider's optional columns, as `withNullableColumns` takes them. */
+export function optionalSourceColumns(type: ProviderType): readonly NullableColumn[] {
+  return OPTIONAL_SOURCE_COLUMNS[type].map((name): NullableColumn => ({ name, type: 'VARCHAR' }));
 }
 
 /** FOCUS's PricingCategory values, in the spec's casing. */

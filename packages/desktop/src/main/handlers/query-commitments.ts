@@ -1,0 +1,66 @@
+import { ipcMain } from 'electron';
+import {
+  buildCommitmentCoverage,
+  buildCommitmentCoverageQuery,
+  buildCommitmentList,
+  buildCommitmentListQuery,
+  buildCommitmentSeries,
+  buildCommitmentSeriesQuery,
+  capToFreshnessLag,
+  emptyCommitmentsResult,
+  logger,
+} from '@costgoblin/core';
+import type {
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentQueryOptions,
+  CommitmentsParams,
+  CommitmentsResult,
+} from '@costgoblin/core';
+import type { AppContext } from './context.js';
+import { columnForDimension, resolveEntityName } from './query-utils.js';
+import { originStore } from '../query-log.js';
+
+/** The Commitments page's queries. They read the raw daily files: the rollup
+ *  holds neither the contracted cost nor the commitment a row belongs to. The
+ *  cost scope gives the freshness lag and nothing else: its metric and its
+ *  exclusion rules say what counts as cost on the cost pages, while a
+ *  commitment's figures are sums of two fixed columns over every account that
+ *  drew on it. */
+export function registerCommitmentHandlers(app: AppContext): void {
+  const { ctx, getQueryDimensions: getDimensions, getAccountMap, getOrgAccountsPath, getQueryCostScope, getQueryProviders, runPreparedQuery } = app;
+
+  async function queryOptions(): Promise<CommitmentQueryOptions> {
+    const [dimensions, orgAccountsPath, providers] = await Promise.all([getDimensions(), getOrgAccountsPath(), getQueryProviders('daily')]);
+    return { dataDir: ctx.dataDir, dimensions, orgAccountsPath, providers };
+  }
+
+  ipcMain.handle('query:commitments', (_event, params: CommitmentsParams): Promise<CommitmentsResult> => originStore.run(params.origin ?? 'commitments', async () => {
+    const [opts, costScope, accountMap] = await Promise.all([queryOptions(), getQueryCostScope(), getAccountMap()]);
+    const dateRange = capToFreshnessLag(params.dateRange, ctx.now(), costScope.lagDays);
+    if (dateRange === null) return emptyCommitmentsResult(params.dateRange);
+    const ranged = { ...params, dateRange };
+    const series = buildCommitmentSeriesQuery(ranged, opts);
+    const list = buildCommitmentListQuery(ranged, opts);
+    if (series === null || list === null) return emptyCommitmentsResult(dateRange);
+    logger.info('query:commitments', { granularity: params.granularity ?? 'daily' });
+    const [seriesRows, listRows] = await Promise.all([
+      runPreparedQuery(series.sql, series.params, false),
+      runPreparedQuery(list.sql, list.params, false),
+    ]);
+    return { dateRange, ...buildCommitmentSeries(seriesRows), ...buildCommitmentList(listRows, accountMap) };
+  }));
+
+  ipcMain.handle('query:commitment-coverage', (_event, params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> => originStore.run(params.origin ?? 'commitments:coverage', async () => {
+    const [opts, costScope, accountMap] = await Promise.all([queryOptions(), getQueryCostScope(), getAccountMap()]);
+    const dateRange = capToFreshnessLag(params.dateRange, ctx.now(), costScope.lagDays);
+    if (dateRange === null) return { dateRange: params.dateRange, rows: [] };
+    const query = buildCommitmentCoverageQuery({ ...params, dateRange }, opts);
+    if (query === null) return { dateRange, rows: [] };
+    logger.info('query:commitment-coverage', { groupBy: params.groupBy });
+    const rows = await runPreparedQuery(query.sql, query.params, false);
+    // Accounts are grouped by id and shown by name, as on the cost pages.
+    const byAccount = columnForDimension(opts.dimensions, params.groupBy) === 'account_id';
+    return { dateRange, rows: buildCommitmentCoverage(rows, byAccount ? id => resolveEntityName(id, accountMap) : undefined) };
+  }));
+}
