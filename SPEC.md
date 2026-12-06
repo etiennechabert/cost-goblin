@@ -807,11 +807,11 @@ Where a period's spend will end, from what it has cost so far.
 
 **Method:** the spend so far, plus the median day of the last 7 days for each day left. The spend so far is kept as it is, so a one-off charge (a commitment purchase on the 1st, a credit) counts once and is not projected onto the remaining days. The range around the forecast puts each remaining day at the 10th and 90th percentile day of the last 28 days. A charge that has not landed yet is not predicted. On the billed-cost metric a straight run rate (spend so far / days elapsed) is far off early in a month, which is why the forecast does not use one.
 
-**As of:** the forecast counts from the newest day the workspace has billing data for, never past the cost scope's freshness lag. A filtered scope that stopped spending is forecast from its quiet days; a workspace that has not synced for a week is forecast from its last synced day.
+**As of:** the forecast counts from the newest day the workspace has billing data for, never past the cost scope's freshness lag. A filtered scope that stopped spending is forecast from its quiet days; a workspace that has not synced for a week is forecast from its last synced day. A filtered scope's days before its first spend count as days without spend too, as far back as the workspace is known to have data, so a scope whose only charge is a one-off (a fee on the 1st) is not forecast at that charge per day.
 
 **Where it shows:**
 - The burndown widget (Spend pacing dashboard). With "This month", "This quarter" or "This year" picked, the chart runs to the period's last day, draws the forecast and its range from the newest data day, and compares with the previous month, quarter or year. Its optional budget is compared with the forecast. A period that is over shows its total.
-- The MCP tool `get_spend_forecast` (default: the current month; takes filters).
+- The MCP tool `get_spend_forecast` (default: the month today is in, forecast from the days before it while none of its own is readable yet; takes filters).
 
 One implementation serves both: `forecastPeriod` / `computeForecast` in `packages/core/src/forecast/`, behind `CostApi.queryForecast`.
 

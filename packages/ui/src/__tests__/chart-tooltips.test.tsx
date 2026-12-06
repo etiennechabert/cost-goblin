@@ -145,6 +145,28 @@ describe('BurndownChart', () => {
     expect(tip.textContent).toContain('Previous · Sep 7$300.00');
   });
 
+  it('dates a shorter previous period no later than its last day', async () => {
+    // A 10-day period against one that ended after 8 days: days 9 and 10 have
+    // no counterpart, and the previous total stays dated on its own last day.
+    const { container } = renderChart(
+      <BurndownChart
+        current={current}
+        previous={previous}
+        totalDays={10}
+        projected={1000}
+        periodStart="2026-09-15"
+        previousStart="2026-09-05"
+        previousEnd="2026-09-12"
+        title="Pacing"
+      />,
+    );
+    const inside = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 7 * DAY_PX);
+    expect(inside.textContent).toContain('Previous · Sep 12$300.00');
+    const past = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
+    expect(past.textContent).toContain('Previous · Sep 12$300.00');
+    expect(past.textContent).not.toContain('Sep 14');
+  });
+
   it('switches to the projection past the last data day', async () => {
     const { container } = renderBurndown();
     const tip = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);

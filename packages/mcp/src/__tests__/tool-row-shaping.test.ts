@@ -474,6 +474,22 @@ describe('get_spend_forecast', () => {
     expect(prepared[0]?.params).toEqual(expect.arrayContaining(['2026-01-04', '2026-02-23']));
   });
 
+  it('forecasts the month today is in while the freshness cutoff is still in the month before', async () => {
+    // February 1: the newest readable day is January 30.
+    const { ctx, prepared } = harness({ rows: () => flatRows(1).filter(r => typeof r['date'] === 'string' && r['date'] <= '2026-01-30') });
+    const result = json(await getSpendForecast({ ...ctx, now: () => Date.UTC(2026, 1, 1, 12) }, { format: 'json' }));
+    expect(result.title).toBe('Spend Forecast (2026-02-01 to 2026-02-28)');
+    // Nothing of February is readable yet: 28 days at January's $100 median day.
+    expect(Object.fromEntries(result.meta)).toMatchObject({
+      'Data through': '2026-01-30',
+      'Spent so far': 0,
+      'Forecast': 2800,
+      'Days left': 28,
+    });
+    expect(prepared).toHaveLength(1);
+    expect(prepared[0]?.params).toEqual(expect.arrayContaining(['2026-01-02', '2026-01-30']));
+  });
+
   it('does not cut the period at the freshness lag, and reads the newest day apart under filters', async () => {
     const { ctx, prepared } = harness({ rows: () => flatRows(23) });
     const result = json(await getSpendForecast(ctx, { dateRange: { start: '2026-02-01', end: '2026-03-31' }, filters: { service: ['EC2'] }, format: 'json' }));

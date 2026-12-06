@@ -3,6 +3,7 @@ import {
   asDimensionId,
   buildDailyCostsQuery,
   computeForecast,
+  daysBefore,
   FORECAST_RANGE_DAYS,
   FORECAST_RATE_DAYS,
   freshnessCutoff,
@@ -61,10 +62,14 @@ export async function getSpendForecast(
 ): Promise<{ content: [{ type: 'text'; text: string }] }> {
   const format = resolveFormat(params.format);
   const { lagDays } = await ctx.getCostScope();
-  const cutoff = freshnessCutoff(ctx.now(), lagDays);
+  const nowMs = ctx.now();
+  const cutoff = freshnessCutoff(nowMs, lagDays);
   // Not capped at the freshness lag like the other tools' ranges: the period
   // runs past the newest data by design. The reads below stop at the cutoff.
-  const period = params.dateRange === undefined ? monthOf(cutoff) : toDateRange(params.dateRange);
+  // The default is the month today is in, not the month of the cutoff. On a
+  // month's first days the cutoff is still in the month before: the new month
+  // has no readable day yet and is forecast from the days before it.
+  const period = params.dateRange === undefined ? monthOf(asDateString(daysBefore(nowMs, 0))) : toDateRange(params.dateRange);
   const filters = toFilterMap(params.filters);
 
   const { asOf, forecast } = await computeForecast({ period, filters, cutoff }, (range, f) => readDailyTotals(ctx, range, f));

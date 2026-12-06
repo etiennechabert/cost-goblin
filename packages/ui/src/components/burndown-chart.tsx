@@ -32,6 +32,10 @@ export interface BurndownChartProps {
   /** First day of the previous period, to date its tooltip row: it is the
    *  preceding N days, not necessarily a calendar month. */
   readonly previousStart?: string | undefined;
+  /** Last day of the previous period. A calendar period can be shorter than
+   *  the one it is compared with (February against March): past its end, the
+   *  tooltip row keeps this date, since the total shown is that day's. */
+  readonly previousEnd?: string | undefined;
   readonly title: ReactNode;
   readonly subtitle?: string | undefined;
 }
@@ -42,6 +46,12 @@ function linePath(points: readonly { readonly x: number; readonly y: number }[])
 
 function dayLabel(periodStart: string | undefined, dayIndex: number): string {
   return periodStart === undefined ? `Day ${String(dayIndex + 1)}` : formatShortDate(shiftDay(periodStart, dayIndex));
+}
+
+/** The previous period's day at a calendar position, no later than its last. */
+function previousDayLabel(previousStart: string, previousEnd: string | undefined, dayIndex: number): string {
+  const day = shiftDay(previousStart, dayIndex);
+  return formatShortDate(previousEnd !== undefined && day > previousEnd ? previousEnd : day);
 }
 
 /** This period's cumulative spend at a day: actual up to the last data day,
@@ -68,7 +78,7 @@ function projectedRangeAt({ current, projected, projectedRange, totalDays }: Bur
 /** This period (actual, or the projection past the last data day) against the
  *  previous period at the same calendar position. */
 function dayTooltip(props: BurndownChartProps, dayIndex: number): ChartTooltipContent {
-  const { previous, periodStart, previousStart } = props;
+  const { previous, periodStart, previousStart, previousEnd } = props;
   const thisPeriod = thisPeriodAt(props, dayIndex);
   const thisValue = thisPeriod.value;
   const rows: ChartTooltipRow[] = [
@@ -80,7 +90,7 @@ function dayTooltip(props: BurndownChartProps, dayIndex: number): ChartTooltipCo
   if (range !== null) rows.push({ label: 'Likely range', value: range });
   if (previous !== null && previous !== undefined && previous.length > 0) {
     const prevValue = cumulativeAt(previous, dayIndex);
-    const prevLabel = previousStart === undefined ? 'Previous period' : `Previous · ${dayLabel(previousStart, dayIndex)}`;
+    const prevLabel = previousStart === undefined ? 'Previous period' : `Previous · ${previousDayLabel(previousStart, previousEnd, dayIndex)}`;
     rows.push({ label: prevLabel, value: formatDollars(prevValue), color: PREVIOUS_COLOR, dashed: true });
     const diff = thisValue - prevValue;
     rows.push({
@@ -191,11 +201,12 @@ function BurndownSvg(props: BurndownChartProps & { readonly width: number }) {
           <path d={linePath(prevPts)} fill="none" stroke={PREVIOUS_COLOR} strokeWidth={1.6} strokeDasharray="4 4" opacity={0.7} />
         )}
 
-        {/* projection: its likely range, then the line */}
+        {/* projection: its likely range, then the line. The axis starts at $0,
+            so a range below it (a scope that nets to a credit) is held there. */}
         {lastCur !== undefined && hasProjection && projectedRange !== undefined && todayIdx < lastDay && (
           <polygon
             data-testid="burndown-projection-range"
-            points={`${String(lastCur.x)},${String(lastCur.y)} ${String(xOf(lastDay))},${String(yOf(projectedRange.high))} ${String(xOf(lastDay))},${String(yOf(Math.max(projectedRange.low, 0)))}`}
+            points={`${String(lastCur.x)},${String(lastCur.y)} ${String(xOf(lastDay))},${String(yOf(Math.max(projectedRange.high, 0)))} ${String(xOf(lastDay))},${String(yOf(Math.max(projectedRange.low, 0)))}`}
             fill={`rgb(from ${CURRENT_COLOR} r g b / 0.12)`}
           />
         )}

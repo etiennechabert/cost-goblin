@@ -76,6 +76,20 @@ describe('forecastPeriod', () => {
     expect(f.total).toBe(270 + 27 * 90);
   });
 
+  it('counts the days from historyStart on as days with no spend', () => {
+    // A fee charged on the 1st of each month, and nothing else: the only day
+    // given is the charge itself, in a workspace with data since March 19.
+    const days = [{ date: '2026-04-01', total: 900 }];
+    const period = range('2026-04-01', '2026-04-30');
+    const f = projected(forecastPeriod({ days, period, asOf: asDateString('2026-04-01'), historyStart: asDateString('2026-03-19') }));
+    expect(f.basisDays).toBe(7);
+    expect(f.dailyRate).toBe(0);
+    expect(f.total).toBe(900);
+    // A history that starts after the first day given changes nothing.
+    const later = projected(forecastPeriod({ days, period, asOf: asDateString('2026-04-01'), historyStart: asDateString('2026-04-01') }));
+    expect(later.basisDays).toBe(1);
+  });
+
   it('ignores days after asOf, which are still being consolidated', () => {
     const days = [...series('2026-06-01', 10, () => 100), { date: '2026-06-11', total: 3 }, { date: '2026-06-12', total: 1 }];
     const f = projected(forecastPeriod({ days, period: range('2026-06-01', '2026-06-30'), asOf: asDateString('2026-06-10') }));
@@ -146,6 +160,9 @@ describe('forecastPeriod', () => {
       .toEqual({ status: 'no-data' });
     expect(forecastPeriod({ days, period: range('2026-06-01', 'soon'), asOf: asDateString('2026-06-10') }))
       .toEqual({ status: 'no-data' });
+    // June has 30 days: the 31st is not read as July 1, a day longer.
+    expect(forecastPeriod({ days, period: range('2026-06-01', '2026-06-31'), asOf: asDateString('2026-06-10') }))
+      .toEqual({ status: 'no-data' });
   });
 
   it('adds up a day listed twice and skips a day whose date does not parse', () => {
@@ -206,6 +223,35 @@ describe('computeForecast', () => {
     expect(projected(result.forecast)).toMatchObject({ actual: 200, dailyRate: 0, total: 200 });
   });
 
+  it('does not project a one-off charge of a filtered scope that spent nothing else', async () => {
+    // A fee charged on the 1st of each month. May's is before the read window,
+    // so June's is the only day the scoped read returns.
+    const scoped = [{ date: '2026-05-01', total: 900 }, { date: '2026-06-01', total: 900 }];
+    const { read, reads } = reader(scoped, series('2026-04-01', 62, () => 100)); // through June 1
+    const result = await computeForecast({ period: JUNE, filters: TEAM, cutoff: asDateString('2026-06-01') }, read);
+    expect(reads).toEqual([
+      { start: '2026-05-04', end: '2026-06-01', filtered: true },
+      { start: '2026-05-19', end: '2026-06-01', filtered: false },
+    ]);
+    // The workspace has data for the days before the charge: the scope spent nothing on them.
+    expect(projected(result.forecast)).toMatchObject({ actual: 900, dailyRate: 0, basisDays: 7, total: 900 });
+  });
+
+  it('looks further back for the newest day of the workspace when a filtered scope has had no sync for two weeks', async () => {
+    // The team last spent on May 20. The workspace has data through June 5,
+    // and nothing in the two weeks before the June 30 cutoff.
+    const scoped = series('2026-05-01', 20, () => 50);
+    const { read, reads } = reader(scoped, series('2026-04-01', 66, () => 100));
+    const result = await computeForecast({ period: range('2026-05-01', '2026-05-31'), filters: TEAM, cutoff: asDateString('2026-06-30') }, read);
+    expect(reads).toEqual([
+      { start: '2026-04-03', end: '2026-05-31', filtered: true },
+      { start: '2026-06-17', end: '2026-06-30', filtered: false },
+      { start: '2026-04-03', end: '2026-06-16', filtered: false },
+    ]);
+    // May is over: its quiet last days are not days still to sync.
+    expect(result).toEqual({ asOf: '2026-06-05', forecast: { status: 'complete', actual: 1000 } });
+  });
+
   it('reports a period that ended before the cutoff as complete', async () => {
     const { read, reads } = reader(series('2026-04-01', 91, () => 100)); // through June 30
     const result = await computeForecast({ period: range('2026-05-01', '2026-05-31'), filters: {}, cutoff: asDateString('2026-06-30') }, read);
@@ -237,6 +283,8 @@ describe('computeForecast', () => {
     expect(await computeForecast({ period: range('2026-06-30', '2026-06-01'), filters: {}, cutoff: asDateString('2026-06-10') }, read)).toEqual(noData);
     expect(await computeForecast({ period: range('2026-06-01', "'; DROP"), filters: {}, cutoff: asDateString('2026-06-10') }, read)).toEqual(noData);
     expect(await computeForecast({ period: JUNE, filters: {}, cutoff: asDateString('2026-13-45') }, read)).toEqual(noData);
+    // A day no month has: Date reads June 31 as July 1.
+    expect(await computeForecast({ period: range('2026-06-01', '2026-06-31'), filters: {}, cutoff: asDateString('2026-06-10') }, read)).toEqual(noData);
     expect(reads).toEqual([]);
   });
 });

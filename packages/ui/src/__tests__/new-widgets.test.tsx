@@ -1,6 +1,6 @@
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
-import { asDateString, asDimensionId, asDollars } from '@costgoblin/core/browser';
+import { asDateString, asDimensionId, asDollars, asHourString } from '@costgoblin/core/browser';
 import type { DailyCostsParams, DailyCostsResult, DateRange, ForecastResult, Granularity, ViewSpec } from '@costgoblin/core/browser';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { BurndownWidget } from '../widgets/burndown-widget.js';
@@ -180,8 +180,8 @@ describe('burndown widget forecast', () => {
   const FEBRUARY = range('2026-02-01', '2026-02-28');
   const JANUARY = range('2026-01-01', '2026-01-31');
 
-  function renderBurndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, budget?: number) {
-    return render(
+  function burndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, budget?: number) {
+    return (
       <PaletteProvider>
         <CostApiProvider value={api}>
           <BurndownWidget
@@ -195,8 +195,12 @@ describe('burndown widget forecast', () => {
             onSetFilter={() => undefined}
           />
         </CostApiProvider>
-      </PaletteProvider>,
+      </PaletteProvider>
     );
+  }
+
+  function renderBurndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, budget?: number) {
+    return render(burndown(api, dateRange, previousDateRange, budget));
   }
 
   it('paces This month over the whole month: projected to its last day, against last month', async () => {
@@ -251,6 +255,31 @@ describe('burndown widget forecast', () => {
     const lastThirty = new FlatDailyApi('2026-03-13');
     renderBurndown(lastThirty, range('2026-02-12', '2026-03-13'), range('2026-01-13', '2026-02-11'));
     expect(await screen.findByText('Total $3.0k')).toBeDefined();
+  });
+
+  it('compares a window zoomed to hours with the hours before it, and reads again when only the hours move', async () => {
+    const api = new FlatDailyApi('2026-03-13');
+    const hours = (startHour: string, endHour: string): DateRange => ({
+      ...range('2026-03-10', '2026-03-10'),
+      startHour: asHourString(`2026-03-10 ${startHour}`),
+      endHour: asHourString(`2026-03-10 ${endHour}`),
+    });
+    const morning = hours('08:00:00', '11:00:00');
+    const afternoon = hours('12:00:00', '15:00:00');
+    const evening = hours('16:00:00', '19:00:00');
+    const startHours = (origin: string): (string | undefined)[] =>
+      api.dailyCalls.filter(c => c.origin === origin).map(c => c.dateRange.startHour);
+
+    const { rerender } = renderBurndown(api, afternoon, morning);
+    // The comparison keeps its hour bounds: the four hours before, not the whole day.
+    await waitFor(() => { expect(api.dailyCalls.find(c => c.origin === 'widget:burndown/prev')?.dateRange).toEqual(morning); });
+
+    // The same day, four hours later.
+    rerender(burndown(api, evening, afternoon));
+    await waitFor(() => {
+      expect(startHours('widget:burndown')).toEqual(['2026-03-10 12:00:00', '2026-03-10 16:00:00']);
+      expect(startHours('widget:burndown/prev')).toEqual(['2026-03-10 08:00:00', '2026-03-10 12:00:00']);
+    });
   });
 
   it('keeps the chart, without a projection, when the forecast fails', async () => {

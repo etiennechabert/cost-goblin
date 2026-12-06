@@ -6,7 +6,7 @@ import { BurndownChart } from '../components/burndown-chart.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 import { formatDollars } from '../components/format.js';
 import { FORECAST_RATE_DAYS } from '@costgoblin/core/browser';
-import type { DailyCostsResult, ForecastResult } from '@costgoblin/core/browser';
+import type { DailyCostsResult, DateRange, ForecastResult } from '@costgoblin/core/browser';
 import type { WidgetCommonProps } from './widget.js';
 import { filtersKey, TOTALS_GROUP_BY } from './widget.js';
 import { toCumulative, type CumulativePoint } from '../lib/day-series.js';
@@ -62,20 +62,21 @@ export function BurndownWidget({ spec, dateRange, previousDateRange, globalFilte
   const lagDays = useLagDays();
   const toDate = dateRange.startHour === undefined ? calendarPeriodToDate(dateRange, daysAgo(lagDays)) : null;
   const periodEndDay = toDate?.period.end ?? dateRange.end;
-  const comparisonStart = toDate?.previous.start ?? previousDateRange.start;
-  const comparisonEnd = toDate?.previous.end ?? previousDateRange.end;
+  // A range zoomed to hours keeps the hour bounds of its comparison: the same
+  // hours before it, not the whole days they fall on.
+  const comparison: DateRange = toDate === null ? previousDateRange : toDate.previous;
 
   // Pacing is a per-day concept; always query the daily tier so the hourly
   // toggle (which constrains the range and emits sub-day buckets) can't distort
   // the cumulative curve.
   const curQuery = useQuery<DailyCostsResult>(
     () => api.queryDailyCosts({ groupBy: TOTALS_GROUP_BY, dateRange, filters: globalFilters, granularity: 'daily', origin: 'widget:burndown' }),
-    [dateRange.start, dateRange.end, fk, api],
+    [dateRange.start, dateRange.end, dateRange.startHour, dateRange.endHour, fk, api],
   );
 
   const prevQuery = useQuery<DailyCostsResult>(
-    () => api.queryDailyCosts({ groupBy: TOTALS_GROUP_BY, dateRange: { start: comparisonStart, end: comparisonEnd }, filters: globalFilters, granularity: 'daily', origin: 'widget:burndown/prev' }),
-    [comparisonStart, comparisonEnd, fk, api],
+    () => api.queryDailyCosts({ groupBy: TOTALS_GROUP_BY, dateRange: comparison, filters: globalFilters, granularity: 'daily', origin: 'widget:burndown/prev' }),
+    [comparison.start, comparison.end, comparison.startHour, comparison.endHour, fk, api],
   );
 
   const forecastQuery = useQuery<ForecastResult>(
@@ -92,9 +93,9 @@ export function BurndownWidget({ spec, dateRange, previousDateRange, globalFilte
   // last have no position on the axis.
   const previous = useMemo(
     () => (prevQuery.status === 'success'
-      ? toCumulative(prevQuery.data.days.map(d => ({ date: d.date, total: d.total })), comparisonStart).filter(p => p.dayIndex < totalDays)
+      ? toCumulative(prevQuery.data.days.map(d => ({ date: d.date, total: d.total })), comparison.start).filter(p => p.dayIndex < totalDays)
       : null),
-    [prevQuery, comparisonStart, totalDays],
+    [prevQuery, comparison.start, totalDays],
   );
 
   const end = useMemo(
@@ -136,7 +137,8 @@ export function BurndownWidget({ spec, dateRange, previousDateRange, globalFilte
       projectionNote={PROJECTION_NOTE}
       budget={budget}
       periodStart={dateRange.start}
-      previousStart={comparisonStart}
+      previousStart={comparison.start}
+      previousEnd={comparison.end}
       title={title}
       subtitle={endLabel(end, budget)}
     />

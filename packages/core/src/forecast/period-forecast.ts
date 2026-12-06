@@ -32,6 +32,13 @@ export interface PeriodForecastInput {
   /** The newest day whose billing data is in (the freshness cutoff). Days
    *  after it are ignored. */
   readonly asOf: DateString;
+  /** A day the workspace is known to have billing data from, when `days` is
+   *  one scope of it (a team, a service): such a scope's days start at its
+   *  first spend, not where its history does. From this day on, a day `days`
+   *  leaves out had no spend, so a charge that is the scope's only one is not
+   *  taken for its daily rate. Left out, the history starts at the first day
+   *  given. */
+  readonly historyStart?: DateString | undefined;
 }
 
 export type PeriodForecast =
@@ -62,8 +69,13 @@ export type PeriodForecast =
   /** No day at or before `asOf`, or a period that can't be read. */
   | { readonly status: 'no-data' };
 
-function dayMs(day: string): number {
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : Number.NaN;
+/** UTC midnight of a YYYY-MM-DD day in milliseconds; NaN for anything else.
+ *  Date reads a day its month does not have as a day of the next month
+ *  (February 30 as March 2), so a day counts only when it reads back as itself. */
+export function dayMs(day: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return Number.NaN;
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== day ? Number.NaN : ms;
 }
 
 /** The value at quantile `q` (0..1) of `sorted`, interpolating between ranks. */
@@ -78,7 +90,7 @@ function quantile(sorted: readonly number[], q: number): number {
  *  a one-off charge counts once; each day left costs the median day of the last
  *  week. Charges that have not landed yet (a commitment purchase later in the
  *  month, a credit) are not predicted. */
-export function forecastPeriod({ days, period, asOf }: PeriodForecastInput): PeriodForecast {
+export function forecastPeriod({ days, period, asOf, historyStart }: PeriodForecastInput): PeriodForecast {
   const startMs = dayMs(period.start);
   const endMs = dayMs(period.end);
   const asOfMs = dayMs(asOf);
@@ -97,8 +109,11 @@ export function forecastPeriod({ days, period, asOf }: PeriodForecastInput): Per
   if (totals.size === 0) return { status: 'no-data' };
   if (asOfMs >= endMs) return { status: 'complete', actual: asDollars(actual) };
 
+  const historyMs = historyStart === undefined ? Number.NaN : dayMs(historyStart);
+  if (historyMs < firstMs) firstMs = historyMs;
+
   /** The totals of the `count` days ending at `asOf`, sorted, without the days
-   *  before the first one given. */
+   *  before the history starts: the first day given, or `historyStart`. */
   const trailing = (count: number): number[] => {
     const values: number[] = [];
     for (let ms = asOfMs; ms > asOfMs - count * DAY_MS && ms >= firstMs; ms -= DAY_MS) values.push(totals.get(ms) ?? 0);

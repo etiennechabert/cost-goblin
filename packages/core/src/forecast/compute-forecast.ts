@@ -4,13 +4,14 @@
 import { asDateString } from '../types/branded.js';
 import type { DateString } from '../types/branded.js';
 import type { DateRange, FilterMap } from '../types/query.js';
-import { FORECAST_RANGE_DAYS, forecastPeriod } from './period-forecast.js';
+import { FORECAST_RANGE_DAYS, dayMs, forecastPeriod } from './period-forecast.js';
 import type { ForecastDay, PeriodForecast } from './period-forecast.js';
 
 const DAY_MS = 86_400_000;
 
 /** How far back from the freshness cutoff the newest day of billing data is
- *  looked for. Older than this, the data is too stale to forecast from. */
+ *  first looked for. A workspace synced less recently than this is rare: only
+ *  then, and only under filters, are the older days read a second time. */
 const NEWEST_DAY_PROBE_DAYS = 14;
 
 export interface ForecastParams {
@@ -35,16 +36,20 @@ function shiftDay(day: DateString, days: number): DateString {
   return asDateString(new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10));
 }
 
-function newestDay(days: readonly ForecastDay[]): string | null {
-  let newest: string | null = null;
-  for (const day of days) {
-    if (newest === null || day.date > newest) newest = day.date;
-  }
-  return newest;
+function isDay(value: string): boolean {
+  return !Number.isNaN(dayMs(value));
 }
 
-function isDay(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+/** The oldest and the newest day of `days`; null when it holds none. */
+function daySpan(days: readonly ForecastDay[]): { readonly oldest: string; readonly newest: string } | null {
+  let oldest: string | null = null;
+  let newest: string | null = null;
+  for (const { date } of days) {
+    if (!isDay(date)) continue;
+    if (oldest === null || date < oldest) oldest = date;
+    if (newest === null || date > newest) newest = date;
+  }
+  return oldest === null || newest === null ? null : { oldest, newest };
 }
 
 /** Where `period` will end under `filters`, reading no day after `cutoff` (the
@@ -68,16 +73,28 @@ export async function computeForecast(
 
   // The scoped read already is the workspace's newest days when nothing
   // filters it and it runs up to the cutoff.
-  const unfilteredToCutoff = Object.keys(filters).length === 0 && readEnd === cutoff;
-  const probe = unfilteredToCutoff
-    ? scoped
-    : await readDailyTotals({ start: shiftDay(cutoff, -(NEWEST_DAY_PROBE_DAYS - 1)), end: cutoff }, {});
-  const newest = [newestDay(probe), newestDay(scoped)].reduce<string | null>(
-    (a, b) => (a === null || (b !== null && b > a) ? b : a),
-    null,
-  );
+  const filtered = Object.keys(filters).length > 0;
+  let newest = daySpan(scoped)?.newest ?? null;
+  let historyStart: DateString | undefined;
+  if (filtered || readEnd !== cutoff) {
+    const probeStart = shiftDay(cutoff, -(NEWEST_DAY_PROBE_DAYS - 1));
+    let workspace = daySpan(await readDailyTotals({ start: probeStart, end: cutoff }, {}));
+    // Nothing synced for two weeks. Unfiltered, the scoped read holds the
+    // workspace's older days. Filtered, it holds the scope's only, and its
+    // last day of spend is not the workspace's last synced day: the days
+    // before the probe are read again without the filters.
+    if (workspace === null && filtered) {
+      workspace = daySpan(await readDailyTotals({ start: readStart, end: shiftDay(probeStart, -1) }, {}));
+    }
+    if (workspace !== null) {
+      if (newest === null || workspace.newest > newest) newest = workspace.newest;
+      // The workspace has data from this day on: a day the scope's own read
+      // leaves out since then had no spend, even before the scope's first.
+      historyStart = asDateString(workspace.oldest);
+    }
+  }
   if (newest === null) return { asOf: null, forecast: { status: 'no-data' } };
 
   const asOf = asDateString(newest);
-  return { asOf, forecast: forecastPeriod({ days: scoped, period, asOf }) };
+  return { asOf, forecast: forecastPeriod({ days: scoped, period, asOf, historyStart }) };
 }
