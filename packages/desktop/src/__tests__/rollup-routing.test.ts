@@ -12,7 +12,7 @@ import {
   computePartitionEtagHash,
   tagSqlColumn,
 } from '@costgoblin/core';
-import { columnForDimension, providersEmptyForRange, resolveRollupSource } from '../main/handlers/query-utils.js';
+import { columnForDimension, providersEmptyForRange, providersWithoutDataForRange, resolveRollupSource } from '../main/handlers/query-utils.js';
 import { RollupStore } from '../main/rollup-store.js';
 
 const dims: DimensionsConfig = {
@@ -153,6 +153,14 @@ describe('providersEmptyForRange', () => {
   it('is empty when no provider intersects the range, and for an empty provider list', () => {
     expect(providersEmptyForRange([{ name: asProviderName('a'), type: 'aws', availablePeriods: ['2025-01'] }], range)).toBe(true);
     expect(providersEmptyForRange([], range)).toBe(true);
+  });
+  it('names the providers with nothing in range, counting one whose periods are unknown as having data', () => {
+    const providers: ProviderSourceSpec[] = [
+      { name: asProviderName('stale-payer'), type: 'aws', availablePeriods: ['2025-01'] },
+      { name: asProviderName('active-payer'), type: 'aws', availablePeriods: ['2026-06'] },
+      { name: asProviderName('unknown'), type: 'aws' },
+    ];
+    expect(providersWithoutDataForRange(providers, range).map(p => String(p.name))).toEqual(['stale-payer']);
   });
 });
 

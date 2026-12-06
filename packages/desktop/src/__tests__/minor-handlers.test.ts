@@ -266,7 +266,7 @@ describe('baselines, MCP and sync-log channels', () => {
     expect(await h.ipc.invoke('baselines:status')).toEqual(h.app.baselineStore.getStatus());
     // Subscribing replays the current status to the open window.
     expect(win.webContents.send).toHaveBeenCalledWith('baselines:status-changed', h.app.baselineStore.getStatus());
-    await h.app.baselineStore.resetConfig();
+    await h.app.baselineStore.resetConfig(h.app.baselineEngineDeps);
     expect(win.webContents.send.mock.calls.every(c => c[0] === 'baselines:status-changed')).toBe(true);
   });
 

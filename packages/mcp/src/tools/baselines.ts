@@ -1,13 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  asDateString,
-  asDollars,
   computeBands,
   computeCurrent,
   computeSavings,
   deriveStatus,
   effectiveBands,
+  parseBaselineHistory,
   runRateSeries,
 } from '@costgoblin/core';
 import type { BaselineDailyPoint, BaselineStatus, ManualBand } from '@costgoblin/core';
@@ -91,11 +90,18 @@ function parseBandConfig(config: unknown): { lowerPct: number; upperPct: number;
   return { lowerPct, upperPct, windowDays };
 }
 
-function parseSpecs(baselines: unknown): Spec[] {
+/** The ids the app writes back while they fail validation (their scope names a
+ *  dimension that has since gone, say): hidden in the app, so here too. */
+function parseHidden(hidden: unknown): ReadonlySet<string> {
+  return new Set(Array.isArray(hidden) ? hidden.filter((v): v is string => typeof v === 'string') : []);
+}
+
+function parseSpecs(baselines: unknown, hidden: ReadonlySet<string>): Spec[] {
   const specs: Spec[] = [];
   if (!Array.isArray(baselines)) return specs;
   for (const s of baselines) {
     if (!isRecord(s)) continue;
+    if (typeof s['id'] === 'string' && hidden.has(s['id'])) continue;
     specs.push({
       id: str(s['id']),
       name: typeof s['name'] === 'string' ? s['name'] : undefined,
@@ -105,16 +111,6 @@ function parseSpecs(baselines: unknown): Spec[] {
     });
   }
   return specs;
-}
-
-function parseHistory(historyRaw: unknown): Map<string, readonly BaselineDailyPoint[]> {
-  const history = new Map<string, readonly BaselineDailyPoint[]>();
-  if (!isRecord(historyRaw)) return history;
-  for (const [id, pts] of Object.entries(historyRaw)) {
-    if (!Array.isArray(pts)) continue;
-    history.set(id, pts.filter(isRecord).map((p) => ({ date: asDateString(str(p['date'])), cost: asDollars(num(p['cost'])) })));
-  }
-  return history;
 }
 
 function parseSnapshots(snapshotsRaw: unknown): Map<string, readonly Record<string, unknown>[]> {
@@ -138,8 +134,8 @@ async function load(ctx: McpContext): Promise<Loaded> {
   const specsRoot = isRecord(specsRaw) ? specsRaw : {};
   const dataRoot = isRecord(dataRaw) ? dataRaw : {};
   return {
-    specs: parseSpecs(specsRoot['baselines']),
-    history: parseHistory(dataRoot['history']),
+    specs: parseSpecs(specsRoot['baselines'], parseHidden(specsRoot['hidden'])),
+    history: parseBaselineHistory(dataRoot['history']),
     snapshots: parseSnapshots(dataRoot['snapshots']),
     ...parseBandConfig(specsRoot['config']),
   };

@@ -226,6 +226,43 @@ describe('list_baselines with missing or malformed state', () => {
     expect(byId.get('b2')).toMatchObject({ dataPoints: 0, currentPerDay: 0 });
   });
 
+  // A persisted date that isn't a calendar day reached computeCurrent as an
+  // invalid Date and threw, so list_baselines failed for every baseline and
+  // get_baseline_drift for this one.
+  it('skips history points whose date is not a calendar day, in both tools', async () => {
+    const ctx = await stateWith({
+      specs: JSON.stringify({ baselines: [{ id: 'b1' }] }),
+      data: JSON.stringify({
+        history: {
+          b1: [
+            { date: 7, cost: 1 },
+            { date: '2026-02-01', cost: 10 },
+            { date: 'garbage', cost: 1 },
+            { date: '2026-02-02', cost: 20 },
+            // Shape-valid, but Date.parse rolls it into March: a window that starts after it ends.
+            { date: '2026-02-31', cost: 1 },
+            { cost: 1 },
+          ],
+        },
+      }),
+    });
+    const rows = parseJsonResult(resultText(await listBaselines(ctx, { format: 'json' }))).tables[0]?.rows ?? [];
+    expect(rows).toEqual([expect.objectContaining({ id: 'b1', dataPoints: 2, currentPerDay: 15 })]);
+    expect(resultText(await getBaselineDrift(ctx, { id: 'b1' }))).toContain('15');
+  });
+
+  // The app writes back a spec that fails validation (its dimension has gone)
+  // and names it in `hidden`: it is no baseline the app shows.
+  it('leaves out the specs the app keeps hidden, in both tools', async () => {
+    const ctx = await stateWith({
+      specs: JSON.stringify({ baselines: [{ id: 'b1' }, { id: 'gone', name: 'Old region' }], hidden: ['gone', 7] }),
+      data: JSON.stringify({ history: { gone: [{ date: '2026-02-01', cost: 10 }] } }),
+    });
+    const rows = parseJsonResult(resultText(await listBaselines(ctx, { format: 'json' }))).tables[0]?.rows ?? [];
+    expect(rows.map(r => r['id'])).toEqual(['b1']);
+    expect(resultText(await getBaselineDrift(ctx, { id: 'gone' }))).toContain('No matching baseline');
+  });
+
   it('labels a spec with no id and a non-string name by its scope', async () => {
     const ctx = await stateWith({ specs: JSON.stringify({ baselines: [{ name: 42, scope: { filters: { team: ['a', 1] } } }] }) });
     const rows = parseJsonResult(resultText(await listBaselines(ctx, { format: 'json' }))).tables[0]?.rows ?? [];

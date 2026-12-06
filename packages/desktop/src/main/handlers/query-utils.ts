@@ -106,7 +106,17 @@ export function providersEmptyForRange(
   providers: readonly ProviderSourceSpec[],
   dateRange: { readonly start: string; readonly end: string },
 ): boolean {
-  return !providers.some(p => p.availablePeriods === undefined || periodsForRange(p, dateRange).length > 0);
+  return providersWithoutDataForRange(providers, dateRange).length === providers.length;
+}
+
+/** The providers with no billing period on disk holding a day of the range:
+ *  they add no row to a query over it. An undefined `availablePeriods` is
+ *  unknown, so counts as having data. */
+export function providersWithoutDataForRange(
+  providers: readonly ProviderSourceSpec[],
+  dateRange: { readonly start: string; readonly end: string },
+): readonly ProviderSourceSpec[] {
+  return providers.filter(p => p.availablePeriods !== undefined && periodsForRange(p, dateRange).length === 0);
 }
 
 export function toNum(v: unknown): number {
