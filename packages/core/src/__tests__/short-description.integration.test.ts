@@ -4,11 +4,21 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildCostQuery, buildRollupPartitionQuery, buildSource, sqlStringLiteral } from '../query/builder.js';
-import type { ProviderSourceBranch, ProviderSourceSpec } from '../query/builder.js';
-import { awsShortDescriptionSql, shortDescriptionSource } from '../query/short-description.js';
+import {
+  buildCostQuery,
+  buildDimCardinalityQuery,
+  buildGrainProbeQuery,
+  buildRollupPartitionQuery,
+  buildSource,
+  buildTrendQuery,
+  sqlStringLiteral,
+} from '../query/builder.js';
+import type { ProviderSourceBranch, ProviderSourceSpec, QueryContextOptions } from '../query/builder.js';
+import { awsShortDescriptionSql, namesShortDescription, shortDescriptionSource } from '../query/short-description.js';
 import type { DimensionsConfig } from '../types/config.js';
-import { asDateString, asDimensionId, asProviderName, asTagValue } from '../types/branded.js';
+import type { CostScopeConfig } from '../types/cost-scope.js';
+import type { FilterMap } from '../types/query.js';
+import { asDateString, asDimensionId, asDollars, asProviderName, asTagValue } from '../types/branded.js';
 import { writeAwsUsageRows } from './helpers/filed-rows.js';
 import { queryAll, runPrepared } from './helpers/duckdb-rows.js';
 
@@ -271,5 +281,105 @@ describe('buildSource short_description', () => {
     );
     const rows = await runPrepared(conn, filtered.sql, filtered.params);
     expect(new Set(rows.map(r => Number(r['total_cost'])))).toEqual(new Set([3]));
+  });
+});
+
+/**
+ * DuckDB drops the join nothing reads from under a GROUP BY, and keeps it
+ * under other shapes. The builders of those ask for a source without the
+ * column unless their query names it: `short_descriptions` is the join.
+ */
+describe('a query DuckDB keeps the join under', () => {
+  const JOIN = 'short_descriptions';
+  const SERVICE = asDimensionId('service');
+  const NAT = 'GB Data Processed by NAT Gateways';
+  const dateRange = { start: asDateString('2026-03-10'), end: asDateString('2026-03-10') };
+  const providers: readonly ProviderSourceSpec[] = [{ name: AWS, type: 'aws', availablePeriods: [PERIOD] }];
+  const enabled: DimensionsConfig = {
+    builtIn: dimensions.builtIn.map(d => (d.name === SHORT ? { name: d.name, label: d.label, field: d.field } : d)),
+    tags: [],
+  };
+  /** A cost scope whose one rule drops the NAT charges, by their short description. */
+  const natExcluded: CostScopeConfig = {
+    costMetric: 'billed',
+    rules: [{ id: 'nat', name: 'NAT', enabled: true, builtIn: false, conditions: [{ dimensionId: SHORT, values: [asTagValue(NAT)] }] }],
+  };
+  const context = (extra: Partial<QueryContextOptions> = {}): QueryContextOptions => ({ dataDir, dimensions, providers, ...extra });
+
+  it('tells a query that names the column from one that does not', () => {
+    expect(namesShortDescription(['service', `COALESCE(short_description, '')`])).toBe(true);
+    expect(namesShortDescription(['service', 'description', 'usage_date BETWEEN $1 AND $2'])).toBe(false);
+    expect(namesShortDescription([])).toBe(false);
+  });
+
+  it('builds a source without the column when asked', async () => {
+    const sql = buildSource({ dataDir, tier: 'daily', dimensions, providers: [branch(AWS, 'aws'), branch(GCP, 'gcp')], costMetric: 'billed', shortDescription: false });
+    expect(sql).not.toContain(JOIN);
+    const columns = (await queryAll(conn, `DESCRIBE SELECT * FROM ${sql}`)).map(r => String(r['column_name']));
+    expect(columns).toContain('description');
+    expect(columns).not.toContain('short_description');
+  });
+
+  it('joins a trend query only when its group-by, a filter or a rule names the column', async () => {
+    const trend = (groupBy: typeof SHORT, extra: Partial<QueryContextOptions> = {}, filters: FilterMap = {}): ReturnType<typeof buildTrendQuery> =>
+      buildTrendQuery({ groupBy, dateRange, filters, deltaThreshold: asDollars(0), percentThreshold: 0 }, context(extra));
+    const current = async (query: ReturnType<typeof buildTrendQuery>): Promise<Record<string, number>> =>
+      Object.fromEntries((await runPrepared(conn, query.sql, query.params)).map(r => [String(r['entity']), Number(r['current_cost'])]));
+
+    const byService = trend(SERVICE);
+    expect(byService.sql).not.toContain(JOIN);
+    expect(Object.values(await current(byService))).toEqual([31]);
+
+    const byShort = trend(SHORT);
+    expect(byShort.sql).toContain(JOIN);
+    expect(await current(byShort)).toEqual({ 'AWS Support': 16, 'r6id.16xlarge Linux/UNIX Spot Instance-hour': 12, [NAT]: 3 });
+
+    const filtered = trend(SERVICE, {}, { [SHORT]: [asTagValue(NAT)] });
+    expect(filtered.sql).toContain(JOIN);
+    expect(Object.values(await current(filtered))).toEqual([3]);
+
+    const scoped = trend(SERVICE, { costScope: natExcluded });
+    expect(scoped.sql).toContain(JOIN);
+    expect(Object.values(await current(scoped))).toEqual([28]);
+  });
+
+  it('joins a cardinality probe only when a field or a rule names the column', async () => {
+    const counts = async (fields: readonly string[], extra: Partial<QueryContextOptions> = {}): Promise<{ sql: string; row: Record<string, number> }> => {
+      const query = buildDimCardinalityQuery(fields, dateRange, context(extra));
+      const row = (await runPrepared(conn, query.sql, query.params))[0] ?? {};
+      return { sql: query.sql, row: Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)])) };
+    };
+
+    const plain = await counts(['service', 'description']);
+    expect(plain.sql).not.toContain(JOIN);
+    expect(plain.row).toEqual({ service: 1, description: 5, row_count: 5 });
+
+    const short = await counts(['short_description']);
+    expect(short.sql).toContain(JOIN);
+    expect(short.row).toEqual({ short_description: 3, row_count: 5 });
+
+    const scoped = await counts(['description'], { costScope: natExcluded });
+    expect(scoped.sql).toContain(JOIN);
+    expect(scoped.row).toEqual({ description: 3, row_count: 3 });
+  });
+
+  it('joins a grain probe only when the grain or a rule names the column', async () => {
+    const probe = async (dims: DimensionsConfig, grain: readonly string[], extra: Partial<QueryContextOptions> = {}): Promise<{ sql: string; row: Record<string, number> }> => {
+      const sql = buildGrainProbeQuery(PERIOD, grain, context({ dimensions: dims, ...extra }));
+      const row = (await queryAll(conn, sql))[0] ?? {};
+      return { sql, row: Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)])) };
+    };
+
+    const plain = await probe(dimensions, ['usage_date', 'service']);
+    expect(plain.sql).not.toContain(JOIN);
+    expect(plain.row).toMatchObject({ line_items: 5, grain_rows: 1 });
+
+    const withShort = await probe(enabled, ['usage_date', 'service', 'short_description']);
+    expect(withShort.sql).toContain(JOIN);
+    expect(withShort.row).toMatchObject({ line_items: 5, grain_rows: 3 });
+
+    const scoped = await probe(dimensions, ['usage_date', 'service'], { costScope: natExcluded });
+    expect(scoped.sql).toContain(JOIN);
+    expect(scoped.row).toMatchObject({ line_items: 3, grain_rows: 1 });
   });
 });

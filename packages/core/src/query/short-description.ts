@@ -1,4 +1,5 @@
 import type { ProviderType } from '../types/config.js';
+import { rewritesChargeDescription } from './provider-projection.js';
 import { sqlStringLiteral } from './sql-escape.js';
 
 /**
@@ -104,13 +105,21 @@ export interface ShortDescriptionBranch {
   readonly read: string;
 }
 
-/** Provider types whose ChargeDescription needs rewriting; the others' short
- *  description is the description. */
-function rewritesDescription(type: ProviderType): boolean {
-  switch (type) {
-    case 'aws': return true;
-    case 'gcp': return false;
-  }
+/** The column `shortDescriptionSource` adds to the source. */
+export const SHORT_DESCRIPTION_COLUMN = 'short_description';
+
+/**
+ * True when one of the SQL fragments a query writes around its source names
+ * the column: what a caller asks before it leaves the column out of a source
+ * (`BuildSourceOptions.shortDescription`).
+ *
+ * By text. Every reference the builders write is the column's bare name, so
+ * fragments without the word read no such column. One that only holds the
+ * word in a value, or in a longer name, counts as well: that keeps a join the
+ * query did not need, and never drops one it did.
+ */
+export function namesShortDescription(fragments: readonly string[]): boolean {
+  return fragments.some(sql => sql.includes(SHORT_DESCRIPTION_COLUMN));
 }
 
 /** How many distinct descriptions the join below holds. Far more than a
@@ -130,9 +139,17 @@ const JOINED_DESCRIPTIONS = 100_000;
  * The shape is chosen for what DuckDB's optimizer does with it, measured on a
  * month of 28M line items:
  * - The join sits above the union, and its right side is one GROUP BY keyed
- *   by the description. A query that reads no `short_description` then loses
- *   the join and the scan behind it. Inside a branch, under the UNION ALL,
- *   the join is kept and every query pays for it.
+ *   by the description. A GROUP BY query that reads no `short_description`
+ *   then loses the join and the scan behind it. Inside a branch, under the
+ *   UNION ALL, the join is kept and every query pays for it.
+ * - DuckDB drops the unread join from under an aggregate only, and not from
+ *   under every one. A query that lists rows (ORDER BY … LIMIT, a window)
+ *   keeps it, and so do an aggregate over a column a subquery computed and
+ *   one with several COUNT(DISTINCT)s: each then reads every description a
+ *   second time and probes the join once per line item (a trend query took
+ *   72 ms where it took 31 ms, on 10M line items). Such a query asks for a
+ *   source without the column when it names none
+ *   (`BuildSourceOptions.shortDescription`, `namesShortDescription`).
  * - The LIMIT tells the planner the right side is small. It estimates a GROUP
  *   BY at most of its input's rows, so without one it builds the hash table
  *   on the line items and probes it with the descriptions (1.3 s where the
@@ -142,6 +159,8 @@ const JOINED_DESCRIPTIONS = 100_000;
  * - A row whose description the join does not hold (past the LIMIT) is
  *   rewritten on its own, so the LIMIT changes no value. A CASE, not a
  *   COALESCE over the two: DuckDB then runs the rewrite on those rows only.
+ *   A line item without a description never gets there: the join holds no
+ *   NULL to match it, so the CASE answers '' for it first.
  *
  * `joinedDescriptions` is that LIMIT, for a test of the rows past it.
  */
@@ -150,10 +169,10 @@ export function shortDescriptionSource(
   branches: readonly ShortDescriptionBranch[],
   joinedDescriptions: number = JOINED_DESCRIPTIONS,
 ): string {
-  const rewritten = branches.filter(b => rewritesDescription(b.type));
+  const rewritten = branches.filter(b => rewritesChargeDescription(b.type));
   if (rewritten.length === 0) {
     return `(
-    SELECT src_rows.*, src_rows.description AS short_description
+    SELECT src_rows.*, src_rows.description AS ${SHORT_DESCRIPTION_COLUMN}
     FROM (
     ${rows}
     ) AS src_rows
@@ -162,7 +181,7 @@ export function shortDescriptionSource(
   const descriptions = rewritten
     .map(b => `SELECT ChargeDescription AS sd_raw FROM ${b.read}`)
     .join('\n        UNION ALL\n        ');
-  const joined = `CASE WHEN short_descriptions.sd_raw IS NULL THEN ${awsShortDescriptionSql('src_rows.description')} ELSE short_descriptions.sd_short END`;
+  const joined = `CASE WHEN src_rows.description = '' THEN '' WHEN short_descriptions.sd_raw IS NULL THEN ${awsShortDescriptionSql('src_rows.description')} ELSE short_descriptions.sd_short END`;
   // Only the rewritten providers' rows take the join's value: another
   // provider's description that happens to equal one of theirs stays as is.
   const names = rewritten.map(b => sqlStringLiteral(b.name)).join(', ');
@@ -170,7 +189,7 @@ export function shortDescriptionSource(
     ? joined
     : `CASE WHEN src_rows.provider IN (${names}) THEN ${joined} ELSE src_rows.description END`;
   return `(
-    SELECT src_rows.*, ${shortDescription} AS short_description
+    SELECT src_rows.*, ${shortDescription} AS ${SHORT_DESCRIPTION_COLUMN}
     FROM (
     ${rows}
     ) AS src_rows
