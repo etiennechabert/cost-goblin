@@ -17,6 +17,7 @@ import type {
 import { asDimensionId, countPeriods, isPeriodGranularity } from '@costgoblin/core/browser';
 import { getDimensionId, getDimensionLabel } from '../lib/dimensions.js';
 import { daysBetween } from '../lib/dates.js';
+import type { CalendarPeriod } from '../lib/dates.js';
 
 /** Where a chart grouped by a dimension drills down to. No workspace has all of
  *  these: a GCP-only one has no Service Category or SKU Meter, and an AWS-only
@@ -71,6 +72,10 @@ export interface WidgetCommonProps {
   /** When true, widgets should query the previous period and render
    *  comparison overlays (delta %, ghost lines, etc.). */
   readonly compareEnabled: boolean;
+  /** Set while `dateRange` is "This month", "This quarter" or "This year" as
+   *  picked: the whole calendar period it is the start of, and the one before.
+   *  A widget that paces the period (burndown) runs to its last day. */
+  readonly calendarPeriod?: CalendarPeriod | undefined;
   readonly granularity: Granularity;
   readonly globalFilters: FilterMap;
   readonly dimensions: readonly Dimension[];

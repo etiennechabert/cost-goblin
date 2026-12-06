@@ -12,6 +12,7 @@ import { HourlyHintBanner } from '../components/hourly-hint-banner.js';
 import { UpdatingBadge } from '../components/updating-badge.js';
 import { RollupBuildingOverlay } from '../components/rollup-building-overlay.js';
 import { daysAgo, daysBetween } from '../lib/dates.js';
+import type { CalendarPeriod } from '../lib/dates.js';
 import { rollupGate } from '../lib/rollup-gate.js';
 import type {
   Dimension,
@@ -130,6 +131,14 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
   );
   const reRolling = rollupStatus?.state === 'computing' && !gate.blocked;
   const [granularity, setGranularity] = useState<Granularity>('daily');
+  // The calendar period the picker reported with "This month" and the like,
+  // with the range it came with: any other range (a zoom, a custom pick, a
+  // granularity switch) no longer matches, and the period lapses with it.
+  const [pickedCalendar, setPickedCalendar] = useState<{ readonly start: string; readonly end: string; readonly calendar: CalendarPeriod } | null>(null);
+  const calendarPeriod = pickedCalendar !== null
+    && pickedCalendar.start === dateRange.start && pickedCalendar.end === dateRange.end && dateRange.startHour === undefined
+    ? pickedCalendar.calendar
+    : undefined;
   const [compareEnabled, setCompareEnabled] = useState(false);
   const [filters, setFilters] = useState<FilterMap>(initialFilter ?? {});
   // Per-mount latch: seed defaults exactly once after dims load, unless the
@@ -319,7 +328,11 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
           <DateRangePicker
             value={dateRange}
             granularity={granularity}
-            onChange={(range, g) => { setDateRange(range); setGranularity(g); }}
+            onChange={(range, g, _lastNDays, calendar) => {
+              setDateRange(range);
+              setGranularity(g);
+              setPickedCalendar(calendar === undefined ? null : { start: range.start, end: range.end, calendar });
+            }}
             lagDays={lagDays}
             compareEnabled={compareEnabled}
             onCompareChange={setCompareEnabled}
@@ -376,6 +389,7 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
                       dateRange={dateRange}
                       previousDateRange={previousDateRange}
                       compareEnabled={compareEnabled}
+                      calendarPeriod={calendarPeriod}
                       granularity={granularity}
                       globalFilters={filters}
                       dimensions={dimensions}

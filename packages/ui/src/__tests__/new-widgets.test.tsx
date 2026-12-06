@@ -10,6 +10,7 @@ import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CustomView } from '../views/custom-view.js';
 import { setReducedMotion } from './setup.js';
 import { pinDate } from './helpers/pin-date.js';
+import type { CalendarPeriod } from '../lib/dates.js';
 
 const VIEW: ViewSpec = {
   id: 'new-widgets',
@@ -180,7 +181,12 @@ describe('burndown widget forecast', () => {
   const FEBRUARY = range('2026-02-01', '2026-02-28');
   const JANUARY = range('2026-01-01', '2026-01-31');
 
-  function burndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, budget?: number) {
+  // What the date picker reports with "This month" on March 15.
+  const THIS_MONTH: CalendarPeriod = { period: range('2026-03-01', '2026-03-31'), previous: FEBRUARY };
+
+  interface BurndownOptions { readonly budget?: number; readonly calendarPeriod?: CalendarPeriod }
+
+  function burndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, { budget, calendarPeriod }: BurndownOptions = {}) {
     return (
       <PaletteProvider>
         <CostApiProvider value={api}>
@@ -189,6 +195,7 @@ describe('burndown widget forecast', () => {
             dateRange={dateRange}
             previousDateRange={previousDateRange}
             compareEnabled={false}
+            calendarPeriod={calendarPeriod}
             granularity="daily"
             globalFilters={{}}
             dimensions={[]}
@@ -199,13 +206,13 @@ describe('burndown widget forecast', () => {
     );
   }
 
-  function renderBurndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, budget?: number) {
-    return render(burndown(api, dateRange, previousDateRange, budget));
+  function renderBurndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, options: BurndownOptions = {}) {
+    return render(burndown(api, dateRange, previousDateRange, options));
   }
 
   it('paces This month over the whole month: projected to its last day, against last month', async () => {
     const api = new FlatDailyApi('2026-03-13');
-    renderBurndown(api, MARCH_TO_DATE, BEFORE_MARCH, 3000);
+    renderBurndown(api, MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
     // 13 days at $100, then 18 days left at the $100 median day.
     expect(await screen.findByText('Projected $3.1k · $100.00 over')).toBeDefined();
     expect(await screen.findByText('Projection')).toBeDefined();
@@ -216,6 +223,22 @@ describe('burndown widget forecast', () => {
     expect(api.forecastCalls).toEqual([{ dateRange: range('2026-03-01', '2026-03-31'), filters: {}, origin: 'widget:burndown/forecast' }]);
   });
 
+  it('paces the period the picker reported, whichever the range could be read as', async () => {
+    // On March 15, This quarter and This year hand over the same days.
+    const toDate = range('2026-01-01', '2026-03-13');
+    const before = range('2025-10-20', '2025-12-31');
+    const year = new FlatDailyApi('2026-03-13');
+    renderBurndown(year, toDate, before, { calendarPeriod: { period: range('2026-01-01', '2026-12-31'), previous: range('2025-01-01', '2025-12-31') } });
+    // 72 days at $100, then 293 days left.
+    expect(await screen.findByText('Projected $36.5k')).toBeDefined();
+    expect(year.rangeOf('widget:burndown/prev')).toEqual(range('2025-01-01', '2025-12-31'));
+
+    const quarter = new FlatDailyApi('2026-03-13');
+    renderBurndown(quarter, toDate, before, { calendarPeriod: { period: range('2026-01-01', '2026-03-31'), previous: range('2025-10-01', '2025-12-31') } });
+    expect(await screen.findByText('Projected $9.0k')).toBeDefined();
+    expect(quarter.rangeOf('widget:burndown/prev')).toEqual(range('2025-10-01', '2025-12-31'));
+  });
+
   it('carries the line to the newest day with data when the last days had no spend', async () => {
     class QuietTailApi extends FlatDailyApi {
       override async queryForecast(): Promise<ForecastResult> {
@@ -224,7 +247,7 @@ describe('burndown widget forecast', () => {
         return { ...result, asOf: asDateString('2026-03-13') };
       }
     }
-    const { container } = renderBurndown(new QuietTailApi('2026-03-10'), MARCH_TO_DATE, BEFORE_MARCH);
+    const { container } = renderBurndown(new QuietTailApi('2026-03-10'), MARCH_TO_DATE, BEFORE_MARCH, { calendarPeriod: THIS_MONTH });
     // $1,000 so far; the forecast read 21 days left at $100 from the 10th.
     expect(await screen.findByText('Projected $3.1k')).toBeDefined();
     await waitFor(() => { expect(container.querySelector('circle')).not.toBeNull(); });
@@ -247,14 +270,19 @@ describe('burndown widget forecast', () => {
 
   it('shows the total, not a projection, for a range that is over', async () => {
     const api = new FlatDailyApi('2026-03-13');
-    renderBurndown(api, FEBRUARY, JANUARY, 3000);
+    renderBurndown(api, FEBRUARY, JANUARY, { budget: 3000 });
     expect(await screen.findByText('Total $2.8k · $200.00 under')).toBeDefined();
     expect(screen.queryByText('Projection')).toBeNull();
     expect(api.rangeOf('widget:burndown/prev')).toEqual(JANUARY);
-    // Nor for the last 30 days, which end today without being a calendar period.
+    // Nor for a range that ends today without a calendar period picked: the
+    // last 30 days, or the same days as This month picked by hand.
     const lastThirty = new FlatDailyApi('2026-03-13');
     renderBurndown(lastThirty, range('2026-02-12', '2026-03-13'), range('2026-01-13', '2026-02-11'));
     expect(await screen.findByText('Total $3.0k')).toBeDefined();
+    const byHand = new FlatDailyApi('2026-03-13');
+    renderBurndown(byHand, MARCH_TO_DATE, BEFORE_MARCH);
+    expect(await screen.findByText('Total $1.3k')).toBeDefined();
+    expect(byHand.rangeOf('widget:burndown/prev')).toEqual(BEFORE_MARCH);
   });
 
   it('compares a window zoomed to hours with the hours before it, and reads again when only the hours move', async () => {
@@ -288,7 +316,7 @@ describe('burndown widget forecast', () => {
         return Promise.reject(new Error("Error invoking remote method 'query:forecast': Error: boom"));
       }
     }
-    renderBurndown(new NoForecastApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH);
+    renderBurndown(new NoForecastApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH, { calendarPeriod: THIS_MONTH });
     expect(await screen.findByText('Pacing')).toBeDefined();
     expect(await screen.findByTestId('burndown-hit-area')).toBeDefined();
     expect(screen.queryByText('Projection')).toBeNull();

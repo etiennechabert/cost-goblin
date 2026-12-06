@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { calendarPeriodToDate, daysBetween, daysAgo, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD } from '../lib/dates.js';
+import { daysBetween, daysAgo, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD } from '../lib/dates.js';
 
 describe('daysBetween', () => {
   it('calculates inclusive days between dates', () => {
@@ -113,51 +113,5 @@ describe('getYTD', () => {
     const { start, end } = getYTD();
     expect(start).toBe('2024-01-01');
     expect(end).toBe('2024-12-31');
-  });
-});
-
-describe('calendarPeriodToDate', () => {
-  it('reads a month to date as its whole month, against the month before', () => {
-    expect(calendarPeriodToDate({ start: '2026-02-01', end: '2026-02-14' }, '2026-02-14')).toEqual({
-      period: { start: '2026-02-01', end: '2026-02-28' },
-      previous: { start: '2026-01-01', end: '2026-01-31' },
-    });
-    // January's previous month is in the year before.
-    expect(calendarPeriodToDate({ start: '2026-01-01', end: '2026-01-09' }, '2026-01-09')?.previous)
-      .toEqual({ start: '2025-12-01', end: '2025-12-31' });
-    // The month's first day alone.
-    expect(calendarPeriodToDate({ start: '2028-02-01', end: '2028-02-01' }, '2028-02-01')?.period.end).toBe('2028-02-29');
-  });
-
-  it('reads a quarter to date as its whole quarter once past its first month', () => {
-    expect(calendarPeriodToDate({ start: '2026-04-01', end: '2026-06-10' }, '2026-06-10')).toEqual({
-      period: { start: '2026-04-01', end: '2026-06-30' },
-      previous: { start: '2026-01-01', end: '2026-03-31' },
-    });
-    expect(calendarPeriodToDate({ start: '2026-01-01', end: '2026-02-14' }, '2026-02-14')).toEqual({
-      period: { start: '2026-01-01', end: '2026-03-31' },
-      previous: { start: '2025-10-01', end: '2025-12-31' },
-    });
-  });
-
-  it('reads a year to date as its whole year once past its first quarter', () => {
-    expect(calendarPeriodToDate({ start: '2026-01-01', end: '2026-08-20' }, '2026-08-20')).toEqual({
-      period: { start: '2026-01-01', end: '2026-12-31' },
-      previous: { start: '2025-01-01', end: '2025-12-31' },
-    });
-  });
-
-  it('is null for a range that is not a calendar period to date', () => {
-    const newest = '2026-06-10';
-    // Ends before the newest day: a past range, complete as it is.
-    expect(calendarPeriodToDate({ start: '2026-06-01', end: '2026-06-09' }, newest)).toBeNull();
-    // Does not start on a month's first day ("Last 30 days").
-    expect(calendarPeriodToDate({ start: '2026-05-12', end: newest }, newest)).toBeNull();
-    // Starts on a first day that opens neither this month, a quarter nor the year.
-    expect(calendarPeriodToDate({ start: '2026-05-01', end: newest }, newest)).toBeNull();
-    expect(calendarPeriodToDate({ start: '2026-02-01', end: newest }, newest)).toBeNull();
-    // Starts in an earlier year.
-    expect(calendarPeriodToDate({ start: '2025-06-01', end: newest }, newest)).toBeNull();
-    expect(calendarPeriodToDate({ start: '2025-01-01', end: newest }, newest)).toBeNull();
   });
 });

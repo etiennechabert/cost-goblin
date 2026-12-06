@@ -13,7 +13,8 @@ import {
   periodStart,
   widenToPeriods,
 } from '@costgoblin/core/browser';
-import { daysAgo, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD, getLastYear, shiftDay } from '../lib/dates.js';
+import { daysAgo, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD, getLastYear, previousCalendarPeriod, shiftDay } from '../lib/dates.js';
+import type { CalendarPeriod } from '../lib/dates.js';
 import { shouldAutoSwitchToHourly } from '../lib/drag-select.js';
 import { useHourlyRetentionDays } from '../hooks/use-hourly-configured.js';
 import { useOldestDailyPeriod } from '../hooks/use-oldest-daily-period.js';
@@ -35,6 +36,8 @@ type CalendarPreset = {
   readonly label: string;
   readonly type: 'calendar';
   readonly getRange: () => { start: DateString; end: DateString };
+  /** How many months the period spans: 1, 3 or 12. */
+  readonly months: number;
   readonly granularity: Granularity;
   readonly hint?: string;
 };
@@ -45,6 +48,8 @@ type PeriodPreset = {
   readonly label: string;
   readonly type: 'periods';
   readonly getRange: (newestDay: DateString) => { start: DateString; end: DateString };
+  /** The calendar period the range is the start of, when it is one ("This year"). */
+  readonly getCalendarPeriod?: (newestDay: DateString) => CalendarPeriod;
   readonly granularity: PeriodGranularity;
   readonly hint?: string;
 };
@@ -71,12 +76,12 @@ const DAY_PRESETS: readonly PresetSection[] = [
   {
     section: 'Period',
     items: [
-      { label: 'This month', type: 'calendar', getRange: () => getThisMonth(), granularity: 'daily' },
-      { label: 'Last month', type: 'calendar', getRange: () => getLastMonth(), granularity: 'daily' },
-      { label: 'This quarter', type: 'calendar', getRange: () => getCurrentQuarter(), granularity: 'daily' },
-      { label: 'Last quarter', type: 'calendar', getRange: () => getLastQuarter(), granularity: 'daily' },
-      { label: 'This year', type: 'calendar', getRange: () => getYTD(), granularity: 'daily' },
-      { label: 'Last year', type: 'calendar', getRange: () => getLastYear(), granularity: 'daily' },
+      { label: 'This month', type: 'calendar', getRange: () => getThisMonth(), months: 1, granularity: 'daily' },
+      { label: 'Last month', type: 'calendar', getRange: () => getLastMonth(), months: 1, granularity: 'daily' },
+      { label: 'This quarter', type: 'calendar', getRange: () => getCurrentQuarter(), months: 3, granularity: 'daily' },
+      { label: 'Last quarter', type: 'calendar', getRange: () => getLastQuarter(), months: 3, granularity: 'daily' },
+      { label: 'This year', type: 'calendar', getRange: () => getYTD(), months: 12, granularity: 'daily' },
+      { label: 'Last year', type: 'calendar', getRange: () => getLastYear(), months: 12, granularity: 'daily' },
     ],
   },
 ];
@@ -108,7 +113,16 @@ const MONTH_PRESETS: readonly PresetSection[] = [
     items: [
       // Both read the year off the newest day, like the month grid and "Last N
       // months": "This year" stops at the current month, never later ones.
-      { label: 'This year', type: 'periods', granularity: 'monthly', getRange: newestDay => ({ start: yearStart(yearOf(newestDay)), end: periodEnd(newestDay, 'monthly') }) },
+      {
+        label: 'This year',
+        type: 'periods',
+        granularity: 'monthly',
+        getRange: newestDay => ({ start: yearStart(yearOf(newestDay)), end: periodEnd(newestDay, 'monthly') }),
+        getCalendarPeriod: newestDay => ({
+          period: { start: yearStart(yearOf(newestDay)), end: yearEnd(yearOf(newestDay)) },
+          previous: { start: yearStart(yearOf(newestDay) - 1), end: yearEnd(yearOf(newestDay) - 1) },
+        }),
+      },
       { label: 'Last year', type: 'periods', granularity: 'monthly', getRange: newestDay => ({ start: yearStart(yearOf(newestDay) - 1), end: yearEnd(yearOf(newestDay) - 1) }) },
     ],
   },
@@ -173,8 +187,10 @@ interface DateRangePickerProps {
   readonly value: DateRange;
   readonly granularity: Granularity;
   /** `lastNDays` is set when a "Last N days" preset was picked, so a consumer
-   *  can keep that window relative (e.g. to a lag it lets the user edit). */
-  readonly onChange: (range: DateRange, granularity: Granularity, lastNDays?: number) => void;
+   *  can keep that window relative (e.g. to a lag it lets the user edit).
+   *  `calendarPeriod` is set when "This month", "This quarter" or "This year"
+   *  was picked and the range stops before the period's last day. */
+  readonly onChange: (range: DateRange, granularity: Granularity, lastNDays?: number, calendarPeriod?: CalendarPeriod) => void;
   /** For views that only read the daily tier: hides the Daily/Hourly toggle,
    *  and the presets that default to hourly (Last 7 days) pick daily. */
   readonly hideHourly?: boolean;
@@ -245,6 +261,20 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
     return range.end > latestDate ? { start: range.start, end: latestDate } : range;
   }
 
+  /** The calendar period `range` is the start of, for a preset that names one
+   *  whose last days the range leaves out: the period is still running, or
+   *  just over and its end still within the lag. None once the range reaches
+   *  the period's last day: it is then the whole period, like any other range. */
+  function calendarPeriodOf(preset: Preset, range: DateRange): CalendarPeriod | undefined {
+    let calendar: CalendarPeriod | undefined;
+    if (preset.type === 'calendar') {
+      const period = preset.getRange();
+      calendar = { period, previous: previousCalendarPeriod(period.start, preset.months) };
+    }
+    if (preset.type === 'periods') calendar = preset.getCalendarPeriod?.(latestDate);
+    return calendar !== undefined && calendar.period.end > range.end ? calendar : undefined;
+  }
+
   function isPresetAvailable(preset: Preset): boolean {
     const range = getPresetRange(preset);
     return range.start <= latestDate && range.start <= range.end;
@@ -289,7 +319,10 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
     const range = getPresetRange(preset);
     // Picking a preset is an explicit "back to whole-day mode" gesture —
     // don't carry a previous drag's hour bounds onto the new window.
-    onChange(range, resolveGranularity(range, preset.granularity), preset.type === 'days' ? preset.days : undefined);
+    const granularityPicked = resolveGranularity(range, preset.granularity);
+    const calendar = calendarPeriodOf(preset, range);
+    if (calendar === undefined) onChange(range, granularityPicked, preset.type === 'days' ? preset.days : undefined);
+    else onChange(range, granularityPicked, undefined, calendar);
     setDraftRange(undefined);
     setShowCustom(false);
     setOpen(false);

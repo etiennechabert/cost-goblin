@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useQuery } from '../hooks/use-query.js';
-import { useLagDays } from '../hooks/use-lag-days.js';
 import { BurndownChart } from '../components/burndown-chart.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 import { formatDollars } from '../components/format.js';
@@ -10,7 +9,7 @@ import type { DailyCostsResult, DateRange, ForecastResult } from '@costgoblin/co
 import type { WidgetCommonProps } from './widget.js';
 import { filtersKey, TOTALS_GROUP_BY } from './widget.js';
 import { toCumulative, type CumulativePoint } from '../lib/day-series.js';
-import { calendarPeriodToDate, daysAgo, daysBetween } from '../lib/dates.js';
+import { daysBetween } from '../lib/dates.js';
 
 const PROJECTION_NOTE = `Spend so far, plus the median day of the last ${String(FORECAST_RATE_DAYS)} days for each day left.`;
 
@@ -50,7 +49,7 @@ function endLabel(end: PeriodEnd, budget: number | undefined): string {
   return `${label} · ${gap >= 0 ? `${formatDollars(gap)} over` : `${formatDollars(-gap)} under`}`;
 }
 
-export function BurndownWidget({ spec, dateRange, previousDateRange, globalFilters }: WidgetCommonProps) {
+export function BurndownWidget({ spec, dateRange, previousDateRange, calendarPeriod, globalFilters }: WidgetCommonProps) {
   const api = useCostApi();
   const budget = spec.type === 'burndown' ? spec.budget : undefined;
   const fk = filtersKey(globalFilters);
@@ -58,12 +57,11 @@ export function BurndownWidget({ spec, dateRange, previousDateRange, globalFilte
   // "This month" reaches the widget cut at the newest day the freshness lag
   // allows. Its pacing is the whole month's: the axis runs to the month's last
   // day, the forecast says where it ends, and it is compared with last month.
-  // Any other range is paced as picked, against the days just before it.
-  const lagDays = useLagDays();
-  const toDate = dateRange.startHour === undefined ? calendarPeriodToDate(dateRange, daysAgo(lagDays)) : null;
-  const periodEndDay = toDate?.period.end ?? dateRange.end;
-  // A range zoomed to hours keeps the hour bounds of its comparison: the same
+  // Any other range is paced as picked, against the days just before it. A
+  // range zoomed to hours keeps the hour bounds of its comparison: the same
   // hours before it, not the whole days they fall on.
+  const toDate = dateRange.startHour === undefined && calendarPeriod?.period.start === dateRange.start ? calendarPeriod : null;
+  const periodEndDay = toDate?.period.end ?? dateRange.end;
   const comparison: DateRange = toDate === null ? previousDateRange : toDate.previous;
 
   // Pacing is a per-day concept; always query the daily tier so the hourly

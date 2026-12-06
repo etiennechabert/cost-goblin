@@ -160,33 +160,24 @@ export function getLastYear(): { start: DateString; end: DateString } {
   };
 }
 
-export interface CalendarPeriodToDate {
-  /** The whole calendar period: the range's month, quarter or year. */
+/** A calendar period (a month, a quarter, a year) that the picked range is
+ *  the start of, and the period of the same kind just before it. The date
+ *  picker reports it with "This month", "This quarter" and "This year", whose
+ *  ranges stop at the newest day with data: the range alone does not say which
+ *  of the three it is (in February, This quarter and This year are the same
+ *  days). */
+export interface CalendarPeriod {
   readonly period: { readonly start: DateString; readonly end: DateString };
-  /** The calendar period just before it, of the same kind. */
   readonly previous: { readonly start: DateString; readonly end: DateString };
 }
 
-/** The calendar period a range is the "to date" part of: This month, This
- *  quarter or This year as the date picker cuts them at `newestDay`, the
- *  newest day the freshness lag allows. Null for any other range. A range
- *  starting on January 1 or on a quarter's first day reads as its month while
- *  `newestDay` is still in that month, as the picker labels it. */
-export function calendarPeriodToDate(range: { readonly start: string; readonly end: string }, newestDay: string): CalendarPeriodToDate | null {
-  if (range.end !== newestDay || !range.start.endsWith('-01') || range.start.slice(0, 4) !== newestDay.slice(0, 4)) return null;
-  const year = Number(range.start.slice(0, 4));
-  const startMonth = Number(range.start.slice(5, 7)) - 1;
-  const newestMonth = Number(newestDay.slice(5, 7)) - 1;
-  let months: number;
-  if (newestMonth === startMonth) months = 1;
-  else if (startMonth % 3 === 0 && newestMonth > startMonth && newestMonth < startMonth + 3) months = 3;
-  else if (startMonth === 0 && newestMonth > 0) months = 12;
-  else return null;
+/** The calendar period of `months` months just before the one starting on
+ *  `start` (a month's first day): the month, quarter or year before. */
+export function previousCalendarPeriod(start: string, months: number): { start: DateString; end: DateString } {
+  const year = Number(start.slice(0, 4));
+  const month = Number(start.slice(5, 7)) - 1;
   return {
-    period: { start: asDateString(range.start), end: formatDateUTC(new Date(Date.UTC(year, startMonth + months, 0))) },
-    previous: {
-      start: formatDateUTC(new Date(Date.UTC(year, startMonth - months, 1))),
-      end: formatDateUTC(new Date(Date.UTC(year, startMonth, 0))),
-    },
+    start: formatDateUTC(new Date(Date.UTC(year, month - months, 1))),
+    end: formatDateUTC(new Date(Date.UTC(year, month, 0))),
   };
 }

@@ -181,6 +181,50 @@ describe('DateRangePicker calendar periods and the freshness lag', () => {
     expect(onChange.mock.calls[0]?.[0]).toEqual({ start: asDateString('2026-10-01'), end: asDateString('2026-10-13') });
   });
 
+  it('names the calendar period a pick is the start of, which the range alone does not say', async () => {
+    // February 16, lag 2: This quarter and This year are the same days.
+    const { onChange, user } = renderOn('2026-02-16T12:00:00Z', 2);
+    const toDate = { start: '2026-01-01', end: '2026-02-14' };
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('This quarter'));
+    expect(onChange).toHaveBeenLastCalledWith(toDate, 'daily', undefined, {
+      period: { start: '2026-01-01', end: '2026-03-31' },
+      previous: { start: '2025-10-01', end: '2025-12-31' },
+    });
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('This year'));
+    expect(onChange).toHaveBeenLastCalledWith(toDate, 'daily', undefined, {
+      period: { start: '2026-01-01', end: '2026-12-31' },
+      previous: { start: '2025-01-01', end: '2025-12-31' },
+    });
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('This month'));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-02-01', end: '2026-02-14' }, 'daily', undefined, {
+      period: { start: '2026-02-01', end: '2026-02-28' },
+      previous: { start: '2026-01-01', end: '2026-01-31' },
+    });
+  });
+
+  it('names no calendar period for a pick that holds the whole period, or for a days preset', async () => {
+    const { onChange, user } = renderOn('2026-02-16T12:00:00Z', 2);
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Last month'));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-01', end: '2026-01-31' }, 'daily', undefined);
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Last 14 days'));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-31', end: '2026-02-14' }, 'daily', 14);
+  });
+
+  it('names last month while its last days are still within the lag', async () => {
+    const { onChange, user } = renderOn('2026-10-03T12:00:00Z', 7);
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByRole('button', { name: 'Last month' }));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-09-01', end: '2026-09-26' }, 'daily', undefined, {
+      period: { start: '2026-09-01', end: '2026-09-30' },
+      previous: { start: '2026-08-01', end: '2026-08-31' },
+    });
+  });
+
   it('disables a period that starts after it', async () => {
     const { onChange, user } = renderOn('2026-10-03T12:00:00Z', 7);
     await user.click(screen.getByText('Last 30 days'));
@@ -263,7 +307,11 @@ describe('DateRangePicker monthly and weekly modes', () => {
     const { onChange, user } = renderMode('monthly', MARCH_TO_OCT_2026);
     await user.click(screen.getByRole('button', { name: /Mar 2026/ }));
     await user.click(screen.getByRole('button', { name: 'This year' }));
-    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-01', end: '2026-10-31' }, 'monthly', undefined);
+    // The year is still running: the pick names it, for a widget that paces it.
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-01', end: '2026-10-31' }, 'monthly', undefined, {
+      period: { start: '2026-01-01', end: '2026-12-31' },
+      previous: { start: '2025-01-01', end: '2025-12-31' },
+    });
     await user.click(screen.getByRole('button', { name: /Mar 2026/ }));
     await user.click(screen.getByRole('button', { name: 'Last year' }));
     expect(onChange).toHaveBeenLastCalledWith({ start: '2025-01-01', end: '2025-12-31' }, 'monthly', undefined);
