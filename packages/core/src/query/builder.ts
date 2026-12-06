@@ -15,6 +15,7 @@ import { RESOURCE_ROLLUP_KEY_COLUMNS, resourceRollupDimensionColumns } from '../
 import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
 import { providerColumnExprs, withOptionalSourceColumns } from './provider-projection.js';
+import { shortDescriptionSource } from './short-description.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -413,8 +414,8 @@ export interface BuildSourceOptions {
    *  the missing-tags query to detect truly untagged resources. */
   readonly includeRawTags?: boolean | undefined;
   /** When true, omits columns only needed by Explorer/aggregated-table:
-   *  description, usage_amount, list_cost. Used by the materialized base
-   *  to keep the in-memory table small. */
+   *  description (and short_description with it), usage_amount, list_cost.
+   *  Used by the materialized base to keep the in-memory table small. */
   readonly slim?: boolean | undefined;
   /** Re-attributes empty-x_ServiceCode AWS Marketplace rows to a real
    *  service (and, on the `list` metric, swaps the $0 list price for billed
@@ -601,8 +602,8 @@ export function buildSource(opts: BuildSourceOptions): string {
   const costExpr = costMetric === 'list'
     ? marketplaceListFallback(tablePrefix, costExprFor(costMetric, tablePrefix), mktMatch)
     : costExprFor(costMetric, tablePrefix);
-  const branches = providers.map(branch => {
-    const parquetSource = buildParquetSource(dataDir, branch, tier);
+  const reads = providers.map(branch => ({ branch, parquetSource: buildParquetSource(dataDir, branch, tier) }));
+  const branches = reads.map(({ branch, parquetSource }) => {
     const fromClause = orgJoinPath !== undefined
       ? buildFromClause(parquetSource, dimensions, orgJoinPath)
       : parquetSource;
@@ -627,9 +628,17 @@ export function buildSource(opts: BuildSourceOptions): string {
     FROM ${fromClause}${metricWhere}`;
   });
 
-  return `(
-    ${branches.join('\n    UNION ALL\n    ')}
+  const union = branches.join('\n    UNION ALL\n    ');
+  // A slim source has no description to shorten.
+  if (slim === true) {
+    return `(
+    ${union}
   )`;
+  }
+  return shortDescriptionSource(
+    union,
+    reads.map(({ branch, parquetSource }) => ({ name: String(branch.name), type: branch.type, read: parquetSource })),
+  );
 }
 
 /** Resolve which providers contribute to a query and with which month globs.

@@ -108,6 +108,19 @@ describe('mergeDefaultBuiltIns: Description', () => {
   });
 });
 
+describe('mergeDefaultBuiltIns: Short Description', () => {
+  const shortDescription = (d: DimensionsConfig): BuiltInDimension | undefined => d.builtIn.find(b => b.name === 'short_description');
+
+  it('gives an AWS workspace the dimension, off so the rollup does not carry it', () => {
+    expect(shortDescription(mergeDefaultBuiltIns(GCP_WIZARD_DIMS, ['aws']))).toMatchObject({ label: 'Short Description', field: 'short_description', enabled: false });
+    expect(shortDescription(mergeDefaultBuiltIns(GCP_WIZARD_DIMS, ['aws', 'gcp']))).toBeDefined();
+  });
+
+  it('leaves it out of a GCP-only workspace, where it would restate Description', () => {
+    expect(shortDescription(mergeDefaultBuiltIns(GCP_WIZARD_DIMS, ['gcp']))).toBeUndefined();
+  });
+});
+
 describe('mergeDefaultBuiltIns retired dimensions', () => {
   // Country and Continent regrouped the region column through the SSM
   // snapshot. Country split spend like Region; Continent held ISO 3166-2

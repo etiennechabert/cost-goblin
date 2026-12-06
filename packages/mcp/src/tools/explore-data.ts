@@ -30,7 +30,7 @@ const VALID_COLUMNS: ReadonlySet<string> = new Set([
   'usage_date', 'account_id', 'account_name', 'region', 'service',
   'service_code', 'service_category', 'charge_category', 'pricing_category',
   'commitment_status', 'operation', 'sku_meter',
-  'description', 'resource_id', 'usage_amount', 'cost', 'list_cost',
+  'description', 'short_description', 'resource_id', 'usage_amount', 'cost', 'list_cost',
 ]);
 
 /** Every name a caller may use for a column, mapped to the SQL column behind

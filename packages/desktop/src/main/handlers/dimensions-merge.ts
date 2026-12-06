@@ -30,6 +30,12 @@ export const DEFAULT_BUILT_INS: readonly BuiltInDimension[] = [
   // reads the raw Parquet, as SKU Meter does on AWS. An AWS-only workspace
   // leaves it out (PROVIDER_ABSENT_DIMENSIONS).
   { name: asDimensionId('description'), label: 'Description', field: 'description', description: 'What the charge is for, in the provider\'s words, such as "N2 Instance Core running". Breaks a service down into what it bills.', enabled: false },
+  // The AWS description without its price, region and ids (see
+  // short-description.ts in core): what an AWS service breaks down into, in
+  // words where SKU Meter has codes. Off by default, as Description is. A GCP
+  // row's short description is its description, so a GCP-only workspace
+  // leaves it out (PROVIDER_ABSENT_DIMENSIONS).
+  { name: asDimensionId('short_description'), label: 'Short Description', field: 'short_description', description: 'What the charge is for, without the price, region and ids AWS writes into the description, such as "GB Data Processed by NAT Gateways". Readable where SKU Meter is a code.', enabled: false },
   { name: asDimensionId('operation'), label: 'Operation', field: 'operation', description: 'API operation billed for (RunInstances, GetObject). Useful for API-level cost attribution.', enabled: false },
   // Very high cardinality. The Explorer references it directly, so
   // click-to-filter on a resource cell works whether or not this dim is

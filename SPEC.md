@@ -407,6 +407,7 @@ the DuckDB session's time zone (the machine's), so both come from
 | `service_code` | `VARCHAR` | `x_ServiceCode` | Exact provider service code |
 | `service_category` | `VARCHAR` | `ServiceCategory` | Standardized cross-cloud category |
 | `description` | `VARCHAR` | `ChargeDescription` | Line item description |
+| `short_description` | `VARCHAR` | `ChargeDescription`, rewritten on AWS (`short-description.ts`) | What the charge is for, without the unit price, region, Spot zone and ids AWS writes into the description (`$0.048 per GB Data Processed by NAT Gateways` reads `GB Data Processed by NAT Gateways`). On GCP it is the description. Computed once per distinct description of the files read and joined back, never per line item |
 | `resource_id` | `VARCHAR` | `ResourceId` | ARN or resource identifier |
 | `usage_amount` | `DOUBLE` | `ConsumedQuantity` | Quantity of usage |
 | `cost` | `DOUBLE` | metric column | Active cost metric (see Cost Scope) |
