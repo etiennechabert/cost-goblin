@@ -138,6 +138,8 @@ A main-process rejection reaches the renderer prefixed by Electron (`Error invok
 
 A new test goes in the file that already tests that module, when there is one (`grep -l` the module's import path in the package's `__tests__/`), and repeats no case a test there or in a sibling file already pins. Most duplicates the November 2026 audit found were of that kind: a later `*-edge-cases` / `*-rejections` style file asserting again, often by exact message, what the original file asserted loosely. Helpers that more than one test file needs live in the package's `__tests__/helpers/`, such as each package's `duckdb-rows.ts` for reading DuckDB rows and core's `config-error.ts`: look there before writing one, and import it rather than declare a copy in the test file.
 
+A test that fakes an SDK says nothing about that SDK's next version. `@google-cloud/storage` 9.0.0 passed every faked test while breaking the setup wizard's folder browse and the sync listing. The calls the app makes to it therefore also run through the real client: against a local stand-in for the API in `packages/desktop/src/__tests__/gcs-sdk-contract.test.ts`, and with a failing impersonation in `packages/core/src/__tests__/gcs-storage-auth-errors.test.ts`. A new call to that SDK gets a case there.
+
 ### Layer 1: Core Logic (Vitest)
 Pure functions: config loader, tag normalizer, alias resolver, org tree traversal, cost math.
 No I/O, no DuckDB. Tests run in milliseconds.
