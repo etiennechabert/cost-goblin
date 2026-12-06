@@ -96,6 +96,8 @@ export class PeriodDayIndex {
   private readonly indexed = new Map<string, IndexedPeriod>();
   /** Queries in flight, by fact, period and fingerprint. */
   private readonly reading = new Map<string, Promise<readonly string[]>>();
+  /** Fingerprints being read, by period. */
+  private readonly listing = new Map<string, Promise<string | null>>();
   /** The periods whose last read failed: logged when they start failing, not
    *  on every query that finds them still unreadable. */
   private readonly failing = new Set<string>();
@@ -171,10 +173,25 @@ export class PeriodDayIndex {
     }
   }
 
+  /** A period's fingerprint, read once for the callers that ask at the same
+   *  time: every query asks for a period's days and its currencies together,
+   *  and a dashboard sends a dozen queries at once, all over the same files. */
+  private fingerprint(provider: ProviderName, tier: string, period: string): Promise<string | null> {
+    const key = `${String(provider)}\0${tier}\0${period}`;
+    let listing = this.listing.get(key);
+    if (listing === undefined) {
+      listing = this.readFingerprint(provider, tier, period);
+      this.listing.set(key, listing);
+      const done = (): void => { this.listing.delete(key); };
+      void listing.then(done, done);
+    }
+    return listing;
+  }
+
   /** What changes when the period's files do: each Parquet file's name, size
    *  and modification time. Null when the directory can't be listed, or holds
    *  no Parquet file: there is nothing to read the days of. */
-  private async fingerprint(provider: ProviderName, tier: string, period: string): Promise<string | null> {
+  private async readFingerprint(provider: ProviderName, tier: string, period: string): Promise<string | null> {
     const dir = join(providerRawDir(this.dataDir, provider), `${tier}-${period}`);
     try {
       const files = (await readdir(dir)).filter(name => name.endsWith('.parquet')).sort((a, b) => a.localeCompare(b));

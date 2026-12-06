@@ -863,6 +863,34 @@ describe('App shell — workspace currency', () => {
     await waitFor(async () => { expect(await trendsAmountLabel(user)).toBe('Min €'); });
   });
 
+  it('holds a new sign while the page has unsaved edits, and shows it once they are gone', async () => {
+    const api = new AppApi();
+    const user = await bootApp(api);
+    // The next check answers late and in euros: by then the page it was
+    // started for holds a draft, which the remount for a new sign would drop.
+    const answer = deferred<WorkspaceCurrency>();
+    vi.spyOn(api, 'getWorkspaceCurrency').mockReturnValue(answer.promise);
+    await openSettingsTab(user, 'Performance');
+    const memoryLimit = async (): Promise<HTMLInputElement> => {
+      const field = await screen.findByLabelText('Memory limit (GB)');
+      if (!(field instanceof HTMLInputElement)) throw new Error('Memory limit is not an input');
+      return field;
+    };
+    const drafted = await memoryLimit();
+    await user.type(drafted, '3');
+
+    await act(async () => { answer.resolve({ kind: 'single', code: 'EUR' }); await Promise.resolve(); });
+    expect(await memoryLimit()).toBe(drafted);
+    expect(drafted.value).toBe('3');
+
+    // The draft is taken back: nothing is left to lose, so the page is
+    // written again, and amounts carry the new sign from here on.
+    await user.clear(drafted);
+    await waitFor(async () => { expect(await memoryLimit()).not.toBe(drafted); });
+    await user.click(screen.getByRole('button', { name: 'Done, return to dashboards' }));
+    expect(await trendsAmountLabel(user)).toBe('Min €');
+  });
+
   it('opens with the dollar sign when the currency cannot be read', async () => {
     const api = new AppApi();
     vi.spyOn(api, 'getWorkspaceCurrency').mockRejectedValue(new Error('The query engine was shut down.'));

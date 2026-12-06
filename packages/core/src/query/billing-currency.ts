@@ -44,18 +44,32 @@ function signOfCode(code: string): string {
   }
 }
 
+/** The prefix of each code asked for so far. Building an `Intl.NumberFormat`
+ *  is slow, and an MCP answer asks once for every amount it writes. */
+const PREFIX_OF_CODE = new Map<string, string>();
+
+function prefixOfCode(code: string): string {
+  const known = PREFIX_OF_CODE.get(code);
+  if (known !== undefined) return known;
+  const sign = signOfCode(code);
+  // A sign that ends in a letter reads as a word ("CHF", the CFA franc's
+  // "F CFA"), so it takes a no-break space before the number.
+  const prefix = /\p{L}$/u.test(sign) ? `${sign}\u00a0` : sign;
+  // Only what can be a code is kept: the codes are few, other strings are not.
+  if (isCurrencyCode(code)) PREFIX_OF_CODE.set(code, prefix);
+  return prefix;
+}
+
 /** What stands before an amount of the workspace: "$", "€", "CHF " (a code
  *  reads as a word, so it takes a no-break space). Empty over mixed
  *  currencies, which no one sign is true of, and the dollar sign while the
  *  currency is not known, as before the app read it. The app's views and the
- *  MCP answers write their amounts with the same one. */
+ *  MCP answers write their amounts with the same one, and the telemetry
+ *  scrubber finds an amount by it (`AMOUNT_RE` in `telemetry/scrub.ts`). */
 export function currencyAmountPrefix(currency: WorkspaceCurrency): string {
   switch (currency.kind) {
     case 'unknown': return '$';
     case 'mixed': return '';
-    case 'single': {
-      const sign = signOfCode(currency.code);
-      return /^[A-Za-z]+$/.test(sign) ? `${sign}\u00a0` : sign;
-    }
+    case 'single': return prefixOfCode(currency.code);
   }
 }

@@ -122,3 +122,10 @@ export function useUnsavedChanges(isDirty: boolean, label?: string): void {
 export function useConfirmLeave(): (onProceed: () => void) => void {
   return useContext(UnsavedChangesContext).confirmLeave;
 }
+
+/** Whether a mounted view holds unsaved edits. For what would remount the
+ *  views on its own rather than on a user's action (which goes through
+ *  `useConfirmLeave`): it waits until this is false. */
+export function useHasUnsavedChanges(): boolean {
+  return useContext(UnsavedChangesContext).hasUnsaved;
+}

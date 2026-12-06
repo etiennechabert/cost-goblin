@@ -562,7 +562,7 @@ function ExplorerOptions({
 }: ExplorerOptionsProps): React.JSX.Element {
   const metricOptions: { value: CostMetric; label: string; title: string }[] = [
     { value: 'effective', label: 'Effective (amortized)', title: 'Amortized cost including unused commitment — matches Cost Explorer amortized. The attribution default.' },
-    { value: 'billed', label: 'Billed', title: 'The invoiced amount. Commitment purchases land as Purchase rows; covered usage shows $0.' },
+    { value: 'billed', label: 'Billed', title: 'The invoiced amount. Commitment purchases land as Purchase rows; covered usage shows 0.' },
     { value: 'list', label: 'List price', title: 'Hypothetical on-demand list price (Usage rows only).' },
     { value: 'contracted', label: 'Contracted', title: 'After negotiated discounts, before commitment discounts.' },
   ];

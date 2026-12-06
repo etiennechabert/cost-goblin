@@ -15,6 +15,7 @@ import {
   sqlStringLiteral,
   tagDimColumn,
   trailingWindow,
+  UNKNOWN_WORKSPACE_CURRENCY,
   workspaceCurrencyOf,
 } from '@costgoblin/core';
 import type {
@@ -122,9 +123,16 @@ export async function getQueryProviders(
 }
 
 /** The currency the workspace's amounts are in, for an answer that carries
- *  no coverage (`computeDataCoverage` names it otherwise). */
+ *  no coverage (`computeDataCoverage` names it otherwise). Such an answer
+ *  reads no billing file, so when the providers can't be listed (the host
+ *  reads the files' days and currencies for it, and its query engine can be
+ *  down) the currency is unknown, not a reason to fail the answer. */
 export async function getWorkspaceCurrency(ctx: McpContext): Promise<WorkspaceCurrency> {
-  return workspaceCurrencyOf(await getQueryProviders(ctx, 'daily'));
+  try {
+    return workspaceCurrencyOf(await getQueryProviders(ctx, 'daily'));
+  } catch {
+    return UNKNOWN_WORKSPACE_CURRENCY;
+  }
 }
 
 export async function buildQueryContextOpts(

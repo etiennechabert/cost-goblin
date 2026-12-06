@@ -31,9 +31,13 @@ describe('MixedCurrencyNotice', () => {
     expect(text).toContain('Filter by provider');
   });
 
-  it('names both currencies of a provider whose own files hold two', () => {
+  it('names both currencies of a provider whose own files hold two, and advises no provider filter', () => {
     render(<MixedCurrencyNotice currency={{ kind: 'mixed', codes: ['EUR', 'GBP'], providers: [{ provider: AZURE, codes: ['EUR', 'GBP'] }] }} />);
-    expect(screen.getByRole('status').textContent).toContain('azure-main bills in EUR and GBP.');
+    const text = screen.getByRole('status').textContent;
+    expect(text).toContain('azure-main bills in EUR and GBP.');
+    expect(text).toContain('without conversion');
+    // Its figures are in two currencies under any provider filter.
+    expect(text).not.toContain('Filter by provider');
   });
 
   it('stays dismissed until the currencies change', () => {

@@ -32,10 +32,25 @@ function currencyNote(currency: WorkspaceCurrency): string | null {
     case 'single': return `Amounts are in ${currency.code}`;
     case 'mixed': {
       const billsIn = currency.providers.map(p => `${String(p.provider)} in ${p.codes.join(' and ')}`).join(', ');
-      return `Amounts are in mixed currencies (${billsIn}) and are added as billed, without conversion: `
-        + 'a total across those providers is not a real amount, so group or filter by provider and name the currency of each figure';
+      // One provider whose own files hold two currencies: splitting by
+      // provider separates nothing, so the note does not advise it.
+      const advice = currency.providers.length > 1
+        ? 'a total across those providers is not a real amount, so group or filter by provider and name the currency of each figure'
+        : 'a total across them is not a real amount, so give no figure as an amount of one currency';
+      return `Amounts are in mixed currencies (${billsIn}) and are added as billed, without conversion: ${advice}`;
     }
   }
+}
+
+/** The currency of an answer that carries no coverage banner (which names it
+ *  otherwise), as a sentence, or null when there is nothing to say. Without
+ *  it, the amounts of a workspace that mixes currencies would stand with no
+ *  sign and no reason, and json or csv, which carry bare numbers, would name
+ *  no currency at all. */
+function standaloneCurrencyNote(result: StructuredResult): string | null {
+  if (result.coverage !== undefined || result.currency === undefined) return null;
+  const note = currencyNote(result.currency);
+  return note === null ? null : `${note}.`;
 }
 
 function lagWord(lagDays: number): string {
@@ -167,6 +182,8 @@ export function formatAsMarkdown(result: StructuredResult): string {
   if (result.coverage !== undefined) {
     parts.push(toSingleLine(dataCoverageBanner(result.coverage)), '');
   }
+  const currencyLine = standaloneCurrencyNote(result);
+  if (currencyLine !== null) parts.push(toSingleLine(`*${currencyLine}*`), '');
   parts.push(`## ${toSingleLine(result.title)}`, '');
   if (result.meta !== undefined) {
     for (const field of result.meta) {
@@ -206,6 +223,8 @@ interface JsonMetaField {
 interface JsonResult {
   readonly title: string;
   readonly coverage?: DataCoverage;
+  /** The currency of an answer with no `coverage`, which carries it otherwise. */
+  readonly currency?: WorkspaceCurrency;
   readonly meta?: readonly JsonMetaField[];
   readonly notes?: readonly string[];
   readonly tables?: readonly JsonTable[];
@@ -215,6 +234,7 @@ export function formatAsJson(result: StructuredResult): string {
   const out: JsonResult = {
     title: result.title,
     ...(result.coverage !== undefined ? { coverage: result.coverage } : {}),
+    ...(result.coverage === undefined && result.currency !== undefined ? { currency: result.currency } : {}),
     ...(result.meta !== undefined ? {
       meta: result.meta.map(f => ({ label: f.label, value: f.value, type: f.type ?? 'string' })),
     } : {}),
@@ -275,6 +295,8 @@ export function formatAsCsv(result: StructuredResult): string {
   if (result.coverage !== undefined) {
     emit(`# ${dataCoverageBanner(result.coverage).replace(/^\*|\*$/g, '')}`);
   }
+  const currencyLine = standaloneCurrencyNote(result);
+  if (currencyLine !== null) emit(`# ${currencyLine}`);
   emit(`# ${result.title}`);
   if (result.meta !== undefined) {
     for (const field of result.meta) {

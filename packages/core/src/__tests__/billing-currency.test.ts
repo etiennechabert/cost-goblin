@@ -73,6 +73,13 @@ describe('currencyAmountPrefix', () => {
     expect(['CHF', 'SEK', 'XYZ'].map(prefixOf)).toEqual(['CHF\u00a0', 'SEK\u00a0', 'XYZ\u00a0']);
   });
 
+  it('puts the space after any sign that ends in a letter, also one that is more than letters', () => {
+    // The West African CFA franc's sign is "F CFA", with a space of its own.
+    expect(prefixOf('XOF')).toMatch(/^F\sCFA\u00a0$/);
+    // Asked a second time, the answer comes from the prefixes kept per code.
+    expect(['XOF', 'CAD', 'CHF'].map(prefixOf)).toEqual([prefixOf('XOF'), 'CA$', 'CHF\u00a0']);
+  });
+
   it('is empty over mixed currencies, and the dollar sign while the currency is not known', () => {
     expect(currencyAmountPrefix({ kind: 'mixed', codes: ['EUR', 'USD'], providers: [] })).toBe('');
     expect(currencyAmountPrefix({ kind: 'unknown' })).toBe('$');

@@ -31,8 +31,9 @@ import {
 
 /** Legend for the ±100% of an entity with no previous-period cost, which an
  *  MCP client would otherwise read as a doubling or a drop to zero. Anchored
- *  on the $0 previous cost: -100% alone is also a real drop to $0. */
-const NEW_TREND_NOTE = '*+100% / -100% with a previous cost of $0 is new spend / a new credit: there is nothing to compare against.*';
+ *  on the previous cost of 0: -100% alone is also a real drop to 0. No
+ *  currency sign: the note stands in answers of any billing currency. */
+const NEW_TREND_NOTE = '*+100% / -100% with a previous cost of 0 is new spend / a new credit: there is nothing to compare against.*';
 
 function showsNewTrend(rows: readonly TrendRow[]): boolean {
   return rows.some(r => isNewTrend(r.currentCost, r.previousCost));

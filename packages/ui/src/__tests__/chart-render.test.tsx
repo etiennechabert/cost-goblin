@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { asDollars, asEntityRef } from '@costgoblin/core/browser';
@@ -6,6 +6,7 @@ import type { TrendRow } from '@costgoblin/core/browser';
 import { PieChart } from '../components/pie-chart.js';
 import { LineChart } from '../components/line-chart.js';
 import { BubbleChart } from '../components/bubble-chart.js';
+import { setDisplayCurrency } from '../components/format.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 
 // Direct render-output tests for the chart bodies. The mocked ResizeObserver
@@ -191,6 +192,20 @@ describe('BubbleChart render output', () => {
     expect(screen.getByText('Percent Change')).toBeDefined();
     expect(screen.getByText('Absolute Delta ($)')).toBeDefined();
     expect(screen.getByLabelText(/Cost trend bubble chart/)).toBeDefined();
+  });
+
+  // The sign is module state of the formatter: no test hands it to the next.
+  afterEach(() => { setDisplayCurrency({ kind: 'unknown' }); });
+
+  it('titles the delta axis with the workspace currency\'s sign, and with none over mixed currencies', async () => {
+    setDisplayCurrency({ kind: 'single', code: 'EUR' });
+    const inEuros = renderChart(<BubbleChart data={TREND} onEntityClick={vi.fn()} />);
+    expect(await screen.findByText('Absolute Delta (€)')).toBeDefined();
+    inEuros.unmount();
+
+    setDisplayCurrency({ kind: 'mixed', codes: ['EUR', 'USD'], providers: [] });
+    renderChart(<BubbleChart data={TREND} onEntityClick={vi.fn()} />);
+    expect(await screen.findByText('Absolute Delta')).toBeDefined();
   });
 
   it('reports bubble clicks with the entity', async () => {

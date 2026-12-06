@@ -33,7 +33,10 @@ export function MixedCurrencyNotice({ currency }: Readonly<MixedCurrencyNoticePr
         <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
         <p className="min-w-0 text-xs text-text-secondary">
           <span className="font-medium text-text-primary">This workspace mixes currencies: {signature}.</span>
-          {' '}Amounts are added as billed, without conversion, so a total across them is not a real amount and no currency sign is shown. Filter by provider to read exact figures.
+          {' '}Amounts are added as billed, without conversion, so a total across them is not a real amount and no currency sign is shown.
+          {/* One provider whose own files hold two currencies: its figures
+              stay mixed under a provider filter. */}
+          {currency.providers.length > 1 && ' Filter by provider to read exact figures.'}
         </p>
       </div>
       <button

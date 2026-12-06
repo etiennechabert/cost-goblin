@@ -25,6 +25,12 @@ const USD_AND_EUR: WorkspaceCurrency = {
   codes: ['EUR', 'USD'],
   providers: [{ provider: asProviderName('aws-main'), codes: ['USD'] }, { provider: asProviderName('gcp-main'), codes: ['EUR'] }],
 };
+/** One provider whose own files hold two currencies. */
+const EUR_AND_GBP: WorkspaceCurrency = {
+  kind: 'mixed',
+  codes: ['EUR', 'GBP'],
+  providers: [{ provider: asProviderName('azure-main'), codes: ['EUR', 'GBP'] }],
+};
 
 describe('dataCoverageBanner', () => {
   it.each([
@@ -47,6 +53,10 @@ describe('dataCoverageBanner', () => {
       '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). '
       + 'Amounts are in mixed currencies (aws-main in USD, gcp-main in EUR) and are added as billed, without conversion: '
       + 'a total across those providers is not a real amount, so group or filter by provider and name the currency of each figure.*'],
+    ['one provider that bills in two currencies, without advising a split by provider', { ...COVERAGE, currency: EUR_AND_GBP },
+      '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). '
+      + 'Amounts are in mixed currencies (azure-main in EUR and GBP) and are added as billed, without conversion: '
+      + 'a total across them is not a real amount, so give no figure as an amount of one currency.*'],
   ])('describes %s', (_label, coverage, banner) => {
     expect(dataCoverageBanner(coverage)).toBe(banner);
   });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { asProviderName, type ProviderSourceSpec } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { getBaselineDrift, listBaselines } from '../tools/baselines.js';
-import { parseJsonResult, resultText } from './helpers/json-result.js';
+import { isRecord, parseJsonResult, resultText } from './helpers/json-result.js';
 
 // list_baselines / get_baseline_drift read only the two baselines state JSONs
 // under ctx.stateDir, and the host's providers for the currency the amounts
@@ -194,6 +194,38 @@ describe('list_baselines', () => {
     } finally {
       providers = [];
     }
+  });
+
+  it('names the currency of the amounts in every format: these answers carry no coverage banner to say it', async () => {
+    const aws = asProviderName('aws-main');
+    const gcp = asProviderName('gcp-main');
+    providers = [{ name: aws, type: 'aws', billingCurrencies: ['USD'] }, { name: gcp, type: 'gcp', billingCurrencies: ['EUR'] }];
+    try {
+      const markdown = resultText(await listBaselines(ctx, {}));
+      // No sign over mixed currencies, and a first line that says why.
+      expect(markdown).toMatch(/^\*Amounts are in mixed currencies \(aws-main in USD, gcp-main in EUR\) and are added as billed/);
+      expect(markdown).toContain('**Total potential**: 1500');
+      expect(resultText(await listBaselines(ctx, { format: 'csv' }))).toMatch(/^# Amounts are in mixed currencies \(aws-main in USD, gcp-main in EUR\)/);
+      // json holds bare numbers, so the currency is a field of the answer.
+      const json: unknown = JSON.parse(resultText(await getBaselineDrift(ctx, { id: 'b-over', format: 'json' })));
+      expect(isRecord(json) ? json['currency'] : undefined).toEqual({
+        kind: 'mixed',
+        codes: ['EUR', 'USD'],
+        providers: [{ provider: aws, codes: ['USD'] }, { provider: gcp, codes: ['EUR'] }],
+      });
+
+      providers = [{ name: gcp, type: 'gcp', billingCurrencies: ['EUR'] }];
+      expect(resultText(await getBaselineDrift(ctx, { id: 'b-over' }))).toMatch(/^\*Amounts are in EUR\.\*\n/);
+    } finally {
+      providers = [];
+    }
+  });
+
+  it('still answers, in dollars, when the host cannot list its providers', async () => {
+    // The host reads the billing files for that list; these tools read none.
+    const down: McpContext = { ...ctx, getQueryProviders: () => Promise.reject(new Error('The query engine was shut down.')) };
+    expect(resultText(await listBaselines(down, {}))).toContain('**Total potential**: $1500');
+    expect(resultText(await getBaselineDrift(down, { id: 'b-over' }))).toMatch(/\*\*Current\/day\*\*: \$\d/);
   });
 
   it('lists at most 25 baselines by default', async () => {
