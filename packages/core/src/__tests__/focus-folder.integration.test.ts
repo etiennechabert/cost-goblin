@@ -235,7 +235,8 @@ describe('listFocusFolder', () => {
     const early = await place(azureParquet, range, 'run-early', 'part_0_0001.parquet');
     await place(azureParquet, range, 'run-late', 'part_0_0001.parquet');
     await writeFile(join(range, 'run-early', 'manifest.json'), JSON.stringify({ runInfo: { submittedTime: '2026-05-10T04:00:00.000Z' } }));
-    await writeFile(join(range, 'run-late', 'manifest.json'), JSON.stringify({ runInfo: { submittedTime: '2026-05-31T04:00:00.000Z' } }));
+    // Either name the manifest goes by.
+    await writeFile(join(range, 'run-late', '_manifest.json'), JSON.stringify({ runInfo: { submittedTime: '2026-05-31T04:00:00.000Z' } }));
     // The earlier run's files are the newer ones on disk (a re-download):
     // the manifests decide, not the modification times.
     const future = new Date(Date.now() + 60_000);

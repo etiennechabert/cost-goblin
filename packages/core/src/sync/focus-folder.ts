@@ -119,10 +119,11 @@ function dateRangeFolderOf(relPath: string): string | null {
   return null;
 }
 
-/** When an export run was submitted, from the `manifest.json` Azure writes
- *  beside its files (`runInfo.submittedTime`), or null. */
-async function manifestRunTime(runDir: string): Promise<number | null> {
-  const path = join(runDir, 'manifest.json');
+/** Azure's own docs name the run's manifest `manifest.json`; exports in the
+ *  wild are also described with `_manifest.json`. */
+const MANIFEST_NAMES = ['manifest.json', '_manifest.json'] as const;
+
+async function manifestSubmittedTime(path: string): Promise<number | null> {
   try {
     const info = await stat(path);
     if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) return null;
@@ -136,6 +137,16 @@ async function manifestRunTime(runDir: string): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+/** When an export run was submitted, from the manifest Azure writes beside
+ *  its files (`runInfo.submittedTime`), or null. */
+async function manifestRunTime(runDir: string): Promise<number | null> {
+  for (const name of MANIFEST_NAMES) {
+    const time = await manifestSubmittedTime(join(runDir, name));
+    if (time !== null) return time;
+  }
+  return null;
 }
 
 /**
