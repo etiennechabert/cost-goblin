@@ -15,6 +15,7 @@ import {
   sqlStringLiteral,
   tagDimColumn,
   trailingWindow,
+  workspaceCurrencyOf,
 } from '@costgoblin/core';
 import type {
   DateRange,
@@ -23,6 +24,7 @@ import type {
   Dollars,
   ProviderSourceSpec,
   QueryContextOptions,
+  WorkspaceCurrency,
 } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { redactHome, toSingleLine } from '../formatters/neutralize.js';
@@ -117,6 +119,12 @@ export async function getQueryProviders(
     const availablePeriods = await listLocalMonths(ctx.dataDir, provider.name, tier);
     return { name: provider.name, type: provider.type, availablePeriods };
   }));
+}
+
+/** The currency the workspace's amounts are in, for an answer that carries
+ *  no coverage (`computeDataCoverage` names it otherwise). */
+export async function getWorkspaceCurrency(ctx: McpContext): Promise<WorkspaceCurrency> {
+  return workspaceCurrencyOf(await getQueryProviders(ctx, 'daily'));
 }
 
 export async function buildQueryContextOpts(
@@ -249,6 +257,8 @@ export async function computeDataCoverage(
   // rows came back in the query — actively misleading the MCP client.
   const providers = await getQueryProviders(ctx, 'daily');
   const available = [...new Set(providers.flatMap(p => p.availablePeriods ?? []))].sort((a, b) => a.localeCompare(b));
+  // What the amounts of the answer are in: the files' own billing currency.
+  const currency = workspaceCurrencyOf(providers);
   if (available.length === 0) {
     return {
       availableMonths: [],
@@ -259,6 +269,7 @@ export async function computeDataCoverage(
       missingInRange: dateRange !== undefined ? computePeriodsInRange(dateRange) : [],
       totalDays: null,
       ...(cappedAt === null ? {} : { cappedAt }),
+      currency,
     };
   }
   const earliestMonth = available[0];
@@ -316,6 +327,7 @@ export async function computeDataCoverage(
     missingInRange,
     totalDays,
     ...(cappedAt === null ? {} : { cappedAt }),
+    currency,
   };
 }
 

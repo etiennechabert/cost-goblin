@@ -1,7 +1,9 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  buildPeriodCurrenciesQuery,
   buildPeriodDaysQuery,
+  currencyCodes,
   isQueryCancelled,
   logger,
   providerRawDir,
@@ -23,11 +25,22 @@ interface PeriodDayIndexDeps {
 
 interface IndexedPeriod {
   readonly fingerprint: string;
-  readonly days: readonly string[];
+  readonly values: readonly string[];
 }
 
-/** Day-list queries running at once. A first use asks for every month on
- *  disk; each is a scan of one dictionary-encoded column. */
+type ProviderRef = { readonly name: ProviderName; readonly type: ProviderType };
+
+/** One thing the index reads from a period's files: the query that reads it,
+ *  how its rows become values, and what the log says when it can't be read. */
+interface PeriodFact {
+  readonly id: 'days' | 'currencies';
+  readonly query: (dataDir: string, provider: ProviderRef, tier: string, period: string) => string;
+  readonly parse: (rows: readonly RawRow[]) => string[];
+  readonly unreadable: (tier: string, period: string, provider: string) => string;
+}
+
+/** Index queries running at once. A first use asks for every month on disk;
+ *  each is a scan of one dictionary-encoded column. */
 const MAX_CONCURRENT_QUERIES = 4;
 
 function daysOf(rows: readonly RawRow[]): string[] {
@@ -37,11 +50,32 @@ function daysOf(rows: readonly RawRow[]): string[] {
   });
 }
 
+const DAYS: PeriodFact = {
+  id: 'days',
+  query: buildPeriodDaysQuery,
+  parse: daysOf,
+  unreadable: (tier, period, provider) => `period-days: could not read the days of ${tier} ${period} (${provider}); `
+    + 'ranges read it by its own month only',
+};
+
+const CURRENCIES: PeriodFact = {
+  id: 'currencies',
+  query: buildPeriodCurrenciesQuery,
+  // A value that is not a currency code (the column holds free text) is not
+  // taken as one: it would be shown beside every amount.
+  parse: rows => currencyCodes(rows.map(row => row['currency'])),
+  unreadable: (tier, period, provider) => `period-currencies: could not read the billing currency of ${tier} ${period} (${provider}); `
+    + 'it is left out of the workspace currency',
+};
+
 /**
  * Which UTC days each billing period's raw files hold rows of (`PeriodDays`):
  * what `periodsForRange` needs to tell which periods a date range reads. A
  * period's files hold days of other months too, so the answer comes from the
  * files themselves.
+ *
+ * The index also reads each period's billing currencies (`currenciesFor`), by
+ * the same rules: what a workspace's amounts are shown in.
  *
  * A period's days are read once (about 30 ms for a month of 30 million line
  * items) and kept for as long as its files stay the same: every call checks
@@ -60,7 +94,7 @@ export class PeriodDayIndex {
   private readonly runQuery: (sql: string) => Promise<RawRow[]>;
   private readonly isEngineFailure: (err: unknown) => boolean;
   private readonly indexed = new Map<string, IndexedPeriod>();
-  /** Day-list queries in flight, by period and fingerprint. */
+  /** Queries in flight, by fact, period and fingerprint. */
   private readonly reading = new Map<string, Promise<readonly string[]>>();
   /** The periods whose last read failed: logged when they start failing, not
    *  on every query that finds them still unreadable. */
@@ -77,49 +111,61 @@ export class PeriodDayIndex {
   /** The days of each of `periods` (the provider's months on disk for
    *  `tier`). Rejects only with a cancellation or an engine failure. */
   async daysFor(
-    provider: { readonly name: ProviderName; readonly type: ProviderType },
+    provider: ProviderRef,
     tier: 'daily' | 'hourly',
     periods: readonly string[],
   ): Promise<PeriodDays> {
     const entries = await Promise.all(periods.map(async (period): Promise<[string, readonly string[]] | null> => {
-      const days = await this.daysOfPeriod(provider, tier, period);
+      const days = await this.factOfPeriod(DAYS, provider, tier, period);
       return days === null ? null : [period, days];
     }));
     return Object.fromEntries(entries.filter(entry => entry !== null));
   }
 
-  private async daysOfPeriod(
-    provider: { readonly name: ProviderName; readonly type: ProviderType },
+  /** The billing currencies of `periods`' files, each once, sorted: ISO 4217
+   *  codes. A period that can't be read, or whose files name no currency,
+   *  adds none. Rejects only with a cancellation or an engine failure. */
+  async currenciesFor(
+    provider: ProviderRef,
+    tier: 'daily' | 'hourly',
+    periods: readonly string[],
+  ): Promise<readonly string[]> {
+    const perPeriod = await Promise.all(periods.map(period => this.factOfPeriod(CURRENCIES, provider, tier, period)));
+    return currencyCodes(perPeriod.flatMap(codes => codes ?? []));
+  }
+
+  private async factOfPeriod(
+    fact: PeriodFact,
+    provider: ProviderRef,
     tier: 'daily' | 'hourly',
     period: string,
   ): Promise<readonly string[] | null> {
-    const key = `${String(provider.name)}\0${tier}\0${period}`;
+    const key = `${fact.id}\0${String(provider.name)}\0${tier}\0${period}`;
     const fingerprint = await this.fingerprint(provider.name, tier, period);
     if (fingerprint === null) return null;
     const known = this.indexed.get(key);
-    if (known?.fingerprint === fingerprint) return known.days;
+    if (known?.fingerprint === fingerprint) return known.values;
 
     const readingKey = `${key}\0${fingerprint}`;
     let reading = this.reading.get(readingKey);
     if (reading === undefined) {
-      reading = this.limited(async () => daysOf(await this.runQuery(buildPeriodDaysQuery(this.dataDir, provider, tier, period))));
+      reading = this.limited(async () => fact.parse(await this.runQuery(fact.query(this.dataDir, provider, tier, period))));
       this.reading.set(readingKey, reading);
       const done = (): void => { this.reading.delete(readingKey); };
       void reading.then(done, done);
     }
     try {
-      const days = await reading;
-      this.indexed.set(key, { fingerprint, days });
+      const values = await reading;
+      this.indexed.set(key, { fingerprint, values });
       this.failing.delete(key);
-      return days;
+      return values;
     } catch (err: unknown) {
       if (isQueryCancelled(err) || this.isEngineFailure(err)) throw err;
       // Every query asks again until the files read; a file still being
       // downloaded changes on each, so the log says it once, not each time.
       if (!this.failing.has(key)) {
         this.failing.add(key);
-        logger.warn(`period-days: could not read the days of ${tier} ${period} (${String(provider.name)}); `
-          + `ranges read it by its own month only — ${err instanceof Error ? err.message : String(err)}`);
+        logger.warn(`${fact.unreadable(tier, period, String(provider.name))} — ${err instanceof Error ? err.message : String(err)}`);
       }
       return null;
     }

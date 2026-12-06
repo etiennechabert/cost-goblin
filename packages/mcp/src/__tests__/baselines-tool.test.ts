@@ -2,12 +2,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { asProviderName, type ProviderSourceSpec } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { getBaselineDrift, listBaselines } from '../tools/baselines.js';
 import { parseJsonResult, resultText } from './helpers/json-result.js';
 
 // list_baselines / get_baseline_drift read only the two baselines state JSONs
-// under ctx.stateDir. Every scenario writes its own state dir, so the parsing
+// under ctx.stateDir, and the host's providers for the currency the amounts
+// are in. Every scenario writes its own state dir, so the parsing
 // of a hand-edited, partial or corrupt file is exercised as well as the band,
 // status and savings maths the tools derive from the stored history.
 
@@ -21,6 +23,10 @@ function days(count: number, cost: (i: number) => number): { date: string; cost:
 
 const notUsed = (): never => { throw new Error('not used by the baselines tools'); };
 
+/** The host's providers, as `getQueryProviders` answers them. A test sets it
+ *  to bill the workspace in another currency. */
+let providers: readonly ProviderSourceSpec[] = [];
+
 function ctxFor(stateDir: string): McpContext {
   return {
     dataDir: stateDir,
@@ -28,6 +34,7 @@ function ctxFor(stateDir: string): McpContext {
     runQuery: notUsed,
     runPreparedQuery: notUsed,
     getConfig: notUsed,
+    getQueryProviders: () => Promise.resolve(providers),
     getDimensions: notUsed,
     getQueryDimensions: notUsed,
     getCostScope: notUsed,
@@ -177,6 +184,16 @@ describe('list_baselines', () => {
     expect(markdown).toContain('## Cost baselines (5)');
     expect(markdown).toContain('**Total potential**: $1500');
     expect(resultText(await listBaselines(ctx, { format: 'yaml' }))).toBe(markdown);
+  });
+
+  it('writes the amounts in the currency the workspace bills in, in both tools', async () => {
+    providers = [{ name: asProviderName('gcp-main'), type: 'gcp', billingCurrencies: ['EUR'] }];
+    try {
+      expect(resultText(await listBaselines(ctx, {}))).toContain('**Total potential**: €1500');
+      expect(resultText(await getBaselineDrift(ctx, { id: 'b-over' }))).toMatch(/\*\*Current\/day\*\*: €\d/);
+    } finally {
+      providers = [];
+    }
   });
 
   it('lists at most 25 baselines by default', async () => {

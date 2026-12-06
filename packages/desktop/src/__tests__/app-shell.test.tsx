@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CostApi,
   DataInventoryResult,
@@ -11,11 +11,12 @@ import type {
   UpdateInfo,
   UpdateStatus,
   ViewsConfig,
+  WorkspaceCurrency,
   WorkspaceSummary,
   WorkspacesInfo,
 } from '@costgoblin/core/browser';
-import { GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
-import { MockCostApi } from '@costgoblin/ui';
+import { asProviderName, GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
+import { MockCostApi, setDisplayCurrency } from '@costgoblin/ui';
 import { App } from '../renderer/App.js';
 import { fakeDebug, fakeEngine, fakeUpdate } from './helpers/renderer-bridges.js';
 
@@ -815,6 +816,73 @@ describe('App shell — updates', () => {
     act(() => { fakeUpdate.statusPushes.emit({ state: 'error', error: 'ENOSPC', stage: 'download', logs: [] }); });
     const dialog = await screen.findByRole('dialog', { name: 'Update failed' });
     expect(within(dialog).queryByText('Recent events')).toBeNull();
+  });
+});
+
+describe('App shell — workspace currency', () => {
+  const USD_AND_EUR: WorkspaceCurrency = {
+    kind: 'mixed',
+    codes: ['EUR', 'USD'],
+    providers: [{ provider: asProviderName('aws-main'), codes: ['USD'] }, { provider: asProviderName('gcp-main'), codes: ['EUR'] }],
+  };
+
+  // The sign is module state of the formatter: no test hands it to the next.
+  afterEach(() => { setDisplayCurrency({ kind: 'unknown' }); });
+
+  /** Opens Trends and gives back the label of its minimum-change field,
+   *  which names the currency sign amounts are written with. */
+  async function trendsAmountLabel(user: User): Promise<string | null> {
+    await user.click(headerButton('Trends'));
+    const field = await screen.findByRole('spinbutton', { name: /^Min(?! %)/ });
+    return field.closest('label')?.querySelector('span')?.textContent ?? null;
+  }
+
+  it('shows amounts in the currency the files bill in, from the first view on', async () => {
+    const api = new AppApi();
+    api.workspaceCurrency = { kind: 'single', code: 'EUR' };
+    const user = await bootApp(api);
+    expect(await trendsAmountLabel(user)).toBe('Min €');
+    expect(screen.queryByText(/mixes currencies/)).toBeNull();
+  });
+
+  it('says so, and drops the sign, when the workspace mixes currencies', async () => {
+    const api = new AppApi();
+    api.workspaceCurrency = USD_AND_EUR;
+    const user = await bootApp(api);
+    expect(await screen.findByText(/This workspace mixes currencies: aws-main bills in USD, gcp-main in EUR\./)).toBeDefined();
+    expect(await trendsAmountLabel(user)).toBe('Min amount');
+  });
+
+  it('follows a currency that changes under the open app, on the next page', async () => {
+    const api = new AppApi();
+    const user = await bootApp(api);
+    expect(await trendsAmountLabel(user)).toBe('Min $');
+    // A sync replaced the files with ones billed in euros.
+    api.workspaceCurrency = { kind: 'single', code: 'EUR' };
+    await user.click(headerButton('Explorer'));
+    await waitFor(async () => { expect(await trendsAmountLabel(user)).toBe('Min €'); });
+  });
+
+  it('opens with the dollar sign when the currency cannot be read', async () => {
+    const api = new AppApi();
+    vi.spyOn(api, 'getWorkspaceCurrency').mockRejectedValue(new Error('The query engine was shut down.'));
+    const user = await bootApp(api);
+    expect(await trendsAmountLabel(user)).toBe('Min $');
+  });
+
+  it('opens without the currency when it is slow to come, and takes it when it lands', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const api = new AppApi();
+    const answer = deferred<WorkspaceCurrency>();
+    vi.spyOn(api, 'getWorkspaceCurrency').mockReturnValue(answer.promise);
+    renderApp(api);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    await screen.findByRole('heading', { name: 'Cost Overview' });
+    expect(await trendsAmountLabel(user)).toBe('Min $');
+
+    await act(async () => { answer.resolve({ kind: 'single', code: 'EUR' }); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.getByRole('spinbutton', { name: 'Min €' })).toBeDefined(); });
   });
 });
 

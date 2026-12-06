@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatDelta, formatDollars, formatNumber, formatPercent } from '../formatters/cost.js';
+import { asProviderName, type WorkspaceCurrency } from '@costgoblin/core';
+import { formatDelta, formatDollars, formatNumber, formatPercent, truncateFooter } from '../formatters/cost.js';
 import { markdownTable } from '../formatters/markdown-table.js';
 import { dataCoverageBanner, formatAsCsv, formatAsJson, formatAsMarkdown, formatResult } from '../formatters/result.js';
 import type { DataCoverage, StructuredResult } from '../formatters/result.js';
@@ -15,6 +16,14 @@ const COVERAGE: DataCoverage = {
   totalDays: 31,
   missingPeriods: [],
   missingInRange: [],
+  currency: { kind: 'unknown' },
+};
+
+const EUR: WorkspaceCurrency = { kind: 'single', code: 'EUR' };
+const USD_AND_EUR: WorkspaceCurrency = {
+  kind: 'mixed',
+  codes: ['EUR', 'USD'],
+  providers: [{ provider: asProviderName('aws-main'), codes: ['USD'] }, { provider: asProviderName('gcp-main'), codes: ['EUR'] }],
 };
 
 describe('dataCoverageBanner', () => {
@@ -32,6 +41,12 @@ describe('dataCoverageBanner', () => {
       '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). Missing periods in your requested range: 2026-02.*'],
     ['only gaps when the latest day is unknown', { ...COVERAGE, latestDay: null, lagDays: null, totalDays: null, missingPeriods: ['2025-12'] },
       '*Data coverage: Missing periods: 2025-12.*'],
+    ['the currency the amounts are in', { ...COVERAGE, currency: EUR },
+      '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). Amounts are in EUR.*'],
+    ['who bills in what when the currencies are mixed, and that nothing is converted', { ...COVERAGE, currency: USD_AND_EUR },
+      '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). '
+      + 'Amounts are in mixed currencies (aws-main in USD, gcp-main in EUR) and are added as billed, without conversion: '
+      + 'a total across those providers is not a real amount, so group or filter by provider and name the currency of each figure.*'],
   ])('describes %s', (_label, coverage, banner) => {
     expect(dataCoverageBanner(coverage)).toBe(banner);
   });
@@ -42,7 +57,14 @@ describe('cost formatters', () => {
     [2_500_000, '$2.50M'], [-2_500_000, '-$2.50M'], [12_345, '$12.3k'], [250, '$250'], [5, '$5.00'],
     [0.5, '$0.50'], [0.004, '$0.0040'], [-0.004, '-$0.0040'], [0, '$0.0000'],
   ])('formatDollars(%s) = %s', (amount, text) => {
-    expect(formatDollars(amount)).toBe(text);
+    expect(formatDollars(amount, { kind: 'unknown' })).toBe(text);
+  });
+
+  it('writes an amount in the workspace currency, and without a sign over mixed currencies', () => {
+    expect([12_345, -5, 0.004].map(a => formatDollars(a, EUR))).toEqual(['€12.3k', '-€5.00', '€0.0040']);
+    expect([12_345, -5].map(a => formatDollars(a, USD_AND_EUR))).toEqual(['12.3k', '-5.00']);
+    expect(formatDelta(5, EUR)).toBe('+€5.00');
+    expect(truncateFooter(3, 42, EUR)).toBe('\n*...and 3 more totaling €42.00*');
   });
 
   it.each([
@@ -53,7 +75,7 @@ describe('cost formatters', () => {
   });
 
   it.each([[5, '+$5.00'], [-5, '-$5.00'], [0, '$0.0000']])('formatDelta(%s) = %s', (amount, text) => {
-    expect(formatDelta(amount)).toBe(text);
+    expect(formatDelta(amount, { kind: 'unknown' })).toBe(text);
   });
 
   it.each([[2_500_000, '2.5M'], [1_500, '1.5k'], [12.4, '12'], [999.6, '1000']])('formatNumber(%s) = %s', (n, text) => {

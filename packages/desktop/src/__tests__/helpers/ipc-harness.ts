@@ -182,11 +182,12 @@ export function createHarnessDb(options: { readonly rollupBuilds?: boolean } = {
   };
 }
 
-/** The statements a request ran, without the reads of which days each month's
- *  files hold (`PeriodDayIndex`): those run once per month whatever is asked,
- *  the first time anything asks for the providers. */
+/** The statements a request ran, without the reads of which days and which
+ *  billing currencies each month's files hold (`PeriodDayIndex`): those run
+ *  once per month whatever is asked, the first time anything asks for the
+ *  providers. */
 export function queryStatements(db: HarnessDb): string[] {
-  return db.statements.filter(sql => !sql.includes(' AS day FROM '));
+  return db.statements.filter(sql => !sql.includes(' AS day FROM ') && !sql.includes(' AS currency FROM '));
 }
 
 export interface FakeSyncClient extends SyncClient {

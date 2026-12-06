@@ -214,8 +214,18 @@ column. The *ingest contract*: a provider adapter's only job is keeping its
 `raw/{tier}-{YYYY-MM}/` dirs populated with valid FOCUS 1.2 Parquet carrying
 the required columns below. Everything above `raw/` is provider-agnostic.
 Multi-provider caveats (v1): the pre-aggregated rollup accelerates only
-single-provider workspaces (multi-provider queries read raw via the union);
-mixing billing currencies is not yet handled.
+single-provider workspaces (multi-provider queries read raw via the union).
+
+**Currency.** Costs are summed as the files give them: no query converts an
+amount. The app reads each provider's `BillingCurrency` (one distinct-value
+read per billing period, kept while its files stay the same) and shows every
+amount with that currency's sign, in the views and in the MCP answers alike. A
+workspace whose files hold more than one currency (AWS in USD beside GCP in
+EUR) is *mixed*: a total across those providers adds unlike amounts, so no
+sign is shown, a notice in the header says which provider bills in what, and
+the MCP coverage banner tells the client the same. Converting to one currency
+is not built yet. A file with no `BillingCurrency` says nothing, and a
+workspace where none names one keeps the dollar sign.
 
 ### Data schema: FOCUS 1.2 (AWS Data Export configuration)
 

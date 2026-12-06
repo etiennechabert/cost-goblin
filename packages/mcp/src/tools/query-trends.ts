@@ -119,6 +119,8 @@ export async function queryTrends(
     { key: 'change', header: 'Change', type: 'change' },
   ];
 
+  // Read first: it names the currency the footers below are written in.
+  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const tables: Table[] = [];
   const notes: string[] = [];
   const shown: (readonly TrendRow[])[] = [];
@@ -128,10 +130,10 @@ export async function queryTrends(
     shown.push(visible);
     const rows: Cell[][] = visible.map(r => [r.entity, r.currentCost, r.previousCost, r.delta, r.percentChange]);
     tables.push({
-      title: `Top Increases (${formatDollars(totalIncrease)} total)`,
+      title: `Top Increases (${formatDollars(totalIncrease, coverage.currency)} total)`,
       columns: trendColumns,
       rows,
-      footer: truncateFooter(hiddenCount, hiddenCost),
+      footer: truncateFooter(hiddenCount, hiddenCost, coverage.currency),
     });
   } else {
     notes.push('*No significant increases found.*');
@@ -142,10 +144,10 @@ export async function queryTrends(
     shown.push(visible);
     const rows: Cell[][] = visible.map(r => [r.entity, r.currentCost, r.previousCost, r.delta, r.percentChange]);
     tables.push({
-      title: `Top Savings (${formatDollars(totalSavings)} total)`,
+      title: `Top Savings (${formatDollars(totalSavings, coverage.currency)} total)`,
       columns: trendColumns,
       rows,
-      footer: truncateFooter(hiddenCount, hiddenCost),
+      footer: truncateFooter(hiddenCount, hiddenCost, coverage.currency),
     });
   } else {
     notes.push('*No significant savings found.*');
@@ -162,7 +164,6 @@ export async function queryTrends(
     }
   }
 
-  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const result: StructuredResult = {
     title: `Cost Trends by ${dimLabel} (${dateRange.start} to ${dateRange.end})`,
     coverage,

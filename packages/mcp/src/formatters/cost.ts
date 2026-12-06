@@ -1,12 +1,17 @@
-export function formatDollars(amount: number): string {
+import { currencyAmountPrefix, type WorkspaceCurrency } from '@costgoblin/core';
+
+/** `amount` in the workspace's currency: its sign, or none over mixed
+ *  currencies (`currencyAmountPrefix`). The name is from when every bill was
+ *  in dollars. */
+export function formatDollars(amount: number, currency: WorkspaceCurrency): string {
   const abs = Math.abs(amount);
-  const sign = amount < 0 ? '-' : '';
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
-  if (abs >= 10_000) return `${sign}$${(abs / 1_000).toFixed(1)}k`;
-  if (abs >= 100) return `${sign}$${abs.toFixed(0)}`;
-  if (abs >= 1) return `${sign}$${abs.toFixed(2)}`;
-  if (abs >= 0.01) return `${sign}$${abs.toFixed(2)}`;
-  return `${sign}$${abs.toFixed(4)}`;
+  const sign = `${amount < 0 ? '-' : ''}${currencyAmountPrefix(currency)}`;
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 10_000) return `${sign}${(abs / 1_000).toFixed(1)}k`;
+  if (abs >= 100) return `${sign}${abs.toFixed(0)}`;
+  if (abs >= 1) return `${sign}${abs.toFixed(2)}`;
+  if (abs >= 0.01) return `${sign}${abs.toFixed(2)}`;
+  return `${sign}${abs.toFixed(4)}`;
 }
 
 export function formatPercent(pct: number): string {
@@ -16,9 +21,9 @@ export function formatPercent(pct: number): string {
   return `${sign}${pct.toFixed(1)}%`;
 }
 
-export function formatDelta(amount: number): string {
+export function formatDelta(amount: number, currency: WorkspaceCurrency): string {
   const sign = amount > 0 ? '+' : '';
-  return `${sign}${formatDollars(amount)}`;
+  return `${sign}${formatDollars(amount, currency)}`;
 }
 
 export function formatNumber(n: number): string {
@@ -41,7 +46,7 @@ export function truncateRows<T>(
   return { visible, hiddenCount: hidden.length, hiddenCost };
 }
 
-export function truncateFooter(hiddenCount: number, hiddenCost: number): string {
+export function truncateFooter(hiddenCount: number, hiddenCost: number, currency: WorkspaceCurrency): string {
   if (hiddenCount === 0) return '';
-  return `\n*...and ${String(hiddenCount)} more totaling ${formatDollars(hiddenCost)}*`;
+  return `\n*...and ${String(hiddenCount)} more totaling ${formatDollars(hiddenCost, currency)}*`;
 }

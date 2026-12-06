@@ -66,7 +66,7 @@ describe('formatAsMarkdown with hostile titles, meta, notes and footers', () => 
       {
         columns: [{ key: 'k', header: 'Key' }],
         rows: [['z']],
-        footer: truncateFooter(3, 42),
+        footer: truncateFooter(3, 42, { kind: 'unknown' }),
       },
     ],
   };

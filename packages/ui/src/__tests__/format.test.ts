@@ -1,5 +1,44 @@
-import { describe, it, expect } from 'vitest';
-import { formatBytes, formatDollars, formatRelativeTime } from '../components/format.js';
+import { afterEach, describe, it, expect } from 'vitest';
+import { asProviderName } from '@costgoblin/core/browser';
+import { currencyDisplayKey, currencySign, formatBytes, formatDollars, formatRelativeTime, setDisplayCurrency, signedDollars } from '../components/format.js';
+
+afterEach(() => { setDisplayCurrency({ kind: 'unknown' }); });
+
+describe('the workspace currency', () => {
+  const mixed = {
+    kind: 'mixed' as const,
+    codes: ['EUR', 'USD'],
+    providers: [{ provider: asProviderName('aws-main'), codes: ['USD'] }, { provider: asProviderName('gcp-main'), codes: ['EUR'] }],
+  };
+
+  it('puts its sign before every amount, and a code that has no sign with a space', () => {
+    setDisplayCurrency({ kind: 'single', code: 'EUR' });
+    expect([formatDollars(12.5), formatDollars(-1_500), formatDollars(2_500_000), signedDollars(42)]).toEqual(['€12.50', '€-1.5k', '€2.5M', '+€42.00']);
+    expect(currencySign()).toBe('€');
+    setDisplayCurrency({ kind: 'single', code: 'CHF' });
+    expect(formatDollars(1_000)).toBe('CHF 1.0k');
+    expect(currencySign()).toBe('CHF');
+  });
+
+  it('shows no sign over amounts in mixed currencies, which no one currency names', () => {
+    setDisplayCurrency(mixed);
+    expect([formatDollars(12.5), formatDollars(-1_500), signedDollars(-3)]).toEqual(['12.50', '-1.5k', '-3.00']);
+    expect(currencySign()).toBe('');
+  });
+
+  it('keeps the dollar sign while the currency is not known', () => {
+    setDisplayCurrency({ kind: 'single', code: 'EUR' });
+    setDisplayCurrency({ kind: 'unknown' });
+    expect(formatDollars(12.5)).toBe('$12.50');
+    expect(currencySign()).toBe('$');
+  });
+
+  it('gives a display key that changes only when amounts would be written differently', () => {
+    const keys = [{ kind: 'unknown' as const }, { kind: 'single' as const, code: 'USD' }, { kind: 'single' as const, code: 'EUR' }, mixed].map(currencyDisplayKey);
+    expect(keys[0]).toBe(keys[1]);
+    expect(new Set(keys).size).toBe(3);
+  });
+});
 
 describe('formatDollars', () => {
   it('shows cents with thousands separators under $1,000, and one decimal of k or M above', () => {
