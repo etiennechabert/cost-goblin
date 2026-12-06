@@ -79,9 +79,16 @@ updates:
       # Dependabot's bump (#864) was green all the same, because every test
       # faked the client. gcs-sdk-contract.test.ts and
       # gcs-storage-auth-errors.test.ts now run the real one, so the next
-      # release that still has the first three goes red. Only this version is
-      # held: 9.0.1 or later is proposed as usual. The exporter's entry below
-      # holds it too.
+      # release that still has the first three goes red. The retries have no
+      # such test: scripts/ci/storage-major.test.mjs fails on any new major
+      # until they are checked by hand. Only this version is held: 9.0.1 or
+      # later is proposed as usual. The exporter's entry below holds it too.
+      # 9.0.0 also authenticates what it sends to STORAGE_EMULATOR_HOST, which
+      # 8.x sent without credentials. The app never sets that variable, but
+      # gcs-sdk-contract.test.ts does, and denies the client every credential.
+      # On a release that keeps this, that whole file is red before any of the
+      # three is reached: it then needs a credential that asks nothing of the
+      # network (its header says why) before its result means anything.
       - dependency-name: "@google-cloud/storage"
         versions: ["9.0.0"]
     groups:
@@ -260,7 +267,8 @@ updates:
       # that `ignoreNotFound` should swallow (#9889). Nothing in this
       # repository runs the exporter against a real bucket, so a later 9.x
       # needs that check by hand before it is merged: one run of the job
-      # against a scratch prefix of a test bucket.
+      # against a scratch prefix of a test bucket. Its PR is red until then
+      # (scripts/ci/storage-major.test.mjs).
       - dependency-name: "@google-cloud/storage"
         versions: ["9.0.0"]
     groups:

@@ -19,18 +19,33 @@ import { createHarness, type Harness } from './helpers/ipc-harness.js';
  *  with a project-id lookup the sync never needed. Dependabot's bump was green.
  *  This file is what turns red instead.
  *
- *  `STORAGE_EMULATOR_HOST` points the SDK at the stand-in, and the SDK then
- *  sends no credentials, so nothing leaves the machine. */
+ *  `STORAGE_EMULATOR_HOST` points the SDK at the stand-in. 8.x then sends no
+ *  credentials, so nothing leaves the machine. 9.0.0 authenticates those
+ *  requests like any other: it loads Application Default Credentials, and with
+ *  no project it looks one up (`gcloud`, then the metadata server). `beforeAll`
+ *  therefore also denies the SDK every ambient credential and project, as
+ *  `packages/core/src/e2e-harness/cloud-sandbox.ts` does for an e2e launch.
+ *  8.x never reads those pins. An SDK that authenticates here fails every case
+ *  on the missing credential file, on a signed-in machine as in CI, and never
+ *  runs as the developer. To pass on such an SDK, these cases first need a
+ *  credential that asks nothing of the network. */
 
 vi.mock('electron', async () => (await import('./helpers/electron-fake.js')).fakeElectronModule);
 vi.mock('@sentry/electron/main', async () => (await import('./helpers/electron-fake.js')).fakeSentryModule);
 
+const PROJECT = 'billing-project';
 const BUCKET = 'export-bucket';
+/** The project's buckets, in the order `buckets.list` returns them. */
+const BUCKETS: readonly string[] = [BUCKET, 'export-bucket-archive', 'unrelated-bucket'];
 /** Entries the stand-in returns per page, objects and prefixes counted
- *  together as the real API does. Small, so every listing here is paged. */
+ *  together as the real API does. Small, so a listing of three entries or more
+ *  is paged: the buckets, a tier's shards, and the folders under `focus/`. */
 const PAGE_SIZE = 2;
 
 const OBJECTS: ReadonlyMap<string, Buffer> = new Map([
+  // A loose object beside the tier folders. It sorts first, so it takes a
+  // place on the first page and pushes `hourly/` onto the second.
+  ['focus/_README.txt', Buffer.from('written by the exporter')],
   ['focus/daily/billing_period=2026-10/shard-000000000000.parquet', Buffer.from('PAR1 october shard 0')],
   ['focus/daily/billing_period=2026-10/shard-000000000001.parquet', Buffer.from('PAR1 october shard 1, a little longer')],
   ['focus/daily/billing_period=2026-11/_SUCCESS', Buffer.alloc(0)],
@@ -95,8 +110,25 @@ function sendObject(name: string, res: ServerResponse): void {
   res.end(bytes);
 }
 
+/** `buckets.list`: the project's buckets, one page at a time. Any other
+ *  project is refused, as the API refuses one the caller cannot see. */
+function listBuckets(url: URL, res: ServerResponse): void {
+  const project = url.searchParams.get('project');
+  if (project !== PROJECT) {
+    sendJson(res, 403, { error: { code: 403, message: `The stand-in has no project ${project ?? '(none sent)'}` } });
+    return;
+  }
+  const start = Number(url.searchParams.get('pageToken') ?? '0');
+  sendJson(res, 200, {
+    kind: 'storage#buckets',
+    items: BUCKETS.slice(start, start + PAGE_SIZE).map(name => ({ kind: 'storage#bucket', id: name, name })),
+    ...(start + PAGE_SIZE < BUCKETS.length ? { nextPageToken: String(start + PAGE_SIZE) } : {}),
+  });
+}
+
 const requests: string[] = [];
 
+const BUCKETS_PATH = '/b';
 const LIST_PATH = `/b/${BUCKET}/o`;
 
 function handle(req: IncomingMessage, res: ServerResponse): void {
@@ -105,6 +137,10 @@ function handle(req: IncomingMessage, res: ServerResponse): void {
   // `/storage/v1` base path; the route is what comes after it.
   const route = url.pathname.replace(/^\/(download\/)?storage\/v1(?=\/)/, '');
   requests.push(`${req.method ?? ''} ${route}`);
+  if (req.method === 'GET' && route === BUCKETS_PATH) {
+    listBuckets(url, res);
+    return;
+  }
   if (req.method === 'GET' && route === LIST_PATH) {
     listObjects(url, res);
     return;
@@ -117,15 +153,40 @@ function handle(req: IncomingMessage, res: ServerResponse): void {
 }
 
 let server: Server;
+let credentialSandbox: string;
 const harnesses: Harness[] = [];
 const scratch: string[] = [];
+
+/** The variables google-auth-library, gcp-metadata and the gcloud CLI read a
+ *  credential, a project or an endpoint from: the GCP prefixes of
+ *  `cloud-sandbox.ts`, matched in any case as that module matches them. */
+const GOOGLE_DISCOVERY_VAR = /^(GOOGLE_|GCLOUD_|CLOUDSDK_|GCE_METADATA_)/i;
 
 beforeAll(async () => {
   server = createServer(handle);
   await new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve); });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('the stand-in has no port');
-  vi.stubEnv('STORAGE_EMULATOR_HOST', `http://127.0.0.1:${String(address.port)}`);
+
+  credentialSandbox = await mkdtemp(join(tmpdir(), 'costgoblin-gcs-contract-credentials-'));
+  for (const name of Object.keys(process.env)) {
+    if (GOOGLE_DISCOVERY_VAR.test(name)) vi.stubEnv(name, undefined);
+  }
+  // Set to a file that does not exist, not left unset: unset, the lookup goes
+  // on to the well-known file, the gcloud CLI and the metadata server.
+  vi.stubEnv('GOOGLE_APPLICATION_CREDENTIALS', join(credentialSandbox, 'application_default_credentials.json'));
+  vi.stubEnv('CLOUDSDK_CONFIG', credentialSandbox);
+  vi.stubEnv('METADATA_SERVER_DETECTION', 'none');
+  // The project lookup asks the metadata server whatever the line above says
+  // (it only stops the availability ping). Asked here, it gets the stand-in's 404.
+  const standIn = `127.0.0.1:${String(address.port)}`;
+  vi.stubEnv('GCE_METADATA_HOST', standIn);
+  // Both HTTP layers the SDK has used (teeny-request, gaxios) send a request
+  // through HTTP_PROXY / HTTPS_PROXY unless its host is listed here. A proxy
+  // cannot reach this machine's loopback, and must not be sent the request.
+  vi.stubEnv('NO_PROXY', '127.0.0.1');
+  vi.stubEnv('no_proxy', '127.0.0.1');
+  vi.stubEnv('STORAGE_EMULATOR_HOST', `http://${standIn}`);
 });
 
 afterAll(async () => {
@@ -133,6 +194,7 @@ afterAll(async () => {
   // The SDK keeps its connections alive; without this, close() waits for them.
   server.closeAllConnections();
   await new Promise<void>((resolve, reject) => { server.close(err => { if (err === undefined) resolve(); else reject(err); }); });
+  await rm(credentialSandbox, { recursive: true, force: true });
 });
 
 afterEach(async () => {
@@ -142,11 +204,16 @@ afterEach(async () => {
   for (const dir of scratch.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function browse(prefix: string): Promise<unknown> {
+/** The setup wizard's handlers over a fresh workspace, disposed after the test. */
+async function wizard(): Promise<Harness['ipc']> {
   const h = await createHarness({ config: 'none' });
-  registerSetupHandlers(h.app);
   harnesses.push(h);
-  return h.ipc.invoke('setup:browse-gcs', { projectId: 'billing-project', bucket: BUCKET, prefix });
+  registerSetupHandlers(h.app);
+  return h.ipc;
+}
+
+async function browse(prefix: string): Promise<unknown> {
+  return (await wizard()).invoke('setup:browse-gcs', { projectId: PROJECT, bucket: BUCKET, prefix });
 }
 
 describe('the sync listing, through the real Cloud Storage SDK', () => {
@@ -182,14 +249,27 @@ describe('the sync listing, through the real Cloud Storage SDK', () => {
   });
 });
 
+describe('the setup wizard\'s bucket list, through the real Cloud Storage SDK', () => {
+  it('lists every bucket of the project, across pages', async () => {
+    const ipc = await wizard();
+
+    expect(await ipc.invoke('setup:list-gcs-buckets', PROJECT)).toEqual({ buckets: BUCKETS.map(name => ({ name })) });
+    // Three buckets at two a page.
+    expect(requests).toEqual([`GET ${BUCKETS_PATH}`, `GET ${BUCKETS_PATH}`]);
+  });
+});
+
 describe('the setup wizard\'s folder browse, through the real Cloud Storage SDK', () => {
-  it('finds the tier folders under a prefix, walking every page', async () => {
+  it('finds the tier folders under a prefix on every page, past a loose object', async () => {
     expect(await browse('focus')).toEqual({
       prefixes: ['daily', 'hourly'],
       folder: { kind: 'tier-parent', tiers: ['daily', 'hourly'] },
       hasParquet: false,
       truncated: false,
     });
+    // `_README.txt` and `daily/`, then `hourly/`: the second request is the
+    // one made with the page token read off the SDK's `nextQuery`.
+    expect(requests).toEqual([`GET ${LIST_PATH}`, `GET ${LIST_PATH}`]);
   });
 
   it('recognises an export folder and finds the shards of its newest period', async () => {

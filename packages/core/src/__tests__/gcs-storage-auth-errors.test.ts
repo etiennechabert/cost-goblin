@@ -17,7 +17,10 @@ import { createGcsStorage } from '../sync/gcs-storage.js';
  *
  *  Only ADC discovery is faked (`GoogleAuth.getClient` hands back
  *  `state.source`), and the source client's HTTP calls are answered here, so
- *  nothing reaches the network. */
+ *  nothing reaches the network. The client is given its project for the same
+ *  reason: 9.0.0 looks one up when it has none (`gcloud`, then the metadata
+ *  server), before the impersonation this file is about is even tried. That
+ *  lookup is `gcs-sdk-contract.test.ts`'s to catch. */
 
 const state = vi.hoisted((): { source: unknown } => ({ source: undefined }));
 
@@ -32,7 +35,8 @@ vi.mock('google-auth-library', async (importOriginal) => ({
   },
 }));
 
-const READER = 'reader@billing-proj.iam.gserviceaccount.com';
+const PROJECT = 'billing-proj';
+const READER = `reader@${PROJECT}.iam.gserviceaccount.com`;
 const DENIAL = "Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).";
 
 /** A transport that answers every request with `status` and a JSON `body`. */
@@ -70,7 +74,7 @@ describe('a failed impersonation through the real Cloud Storage SDK', () => {
   it('keeps the wrapper a refused mint is classified by', async () => {
     state.source = signedInSource(403, { error: { code: 403, status: 'PERMISSION_DENIED', message: DENIAL } });
 
-    const err = await listingFailure(await createGcsStorage({ impersonateServiceAccount: READER }));
+    const err = await listingFailure(await createGcsStorage({ projectId: PROJECT, impersonateServiceAccount: READER }));
 
     // The text `credential-error.test.ts` classifies as TOKEN_CREATOR_MISSING.
     expect(messageOf(err)).toBe(`Could not refresh access token: PERMISSION_DENIED: unable to impersonate: ${DENIAL}`);
@@ -86,7 +90,7 @@ describe('a failed impersonation through the real Cloud Storage SDK', () => {
       transporter: answering(400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }),
     });
 
-    const err = await listingFailure(await createGcsStorage({ impersonateServiceAccount: READER }));
+    const err = await listingFailure(await createGcsStorage({ projectId: PROJECT, impersonateServiceAccount: READER }));
 
     expect(messageOf(err)).toContain('unable to impersonate');
     expect(isGcpCredentialError(err)).toBe(true);
