@@ -127,9 +127,10 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: ignore
 
-  # The GCP exporter's image runs Node 26 (scripts/gcp-focus-exporter/Dockerfile),
-  # and its tests run on that line, against its own lockfile.
-  # workflow-policy.test.mjs keeps this pin and the image's base in step.
+  # The GCP exporter's image runs Node 26 (scripts/gcp-focus-exporter/Dockerfile).
+  # Its tests run from the root install with fake clients; the last step loads
+  # its SDKs from its own lockfile, as the image does. workflow-policy.test.mjs
+  # keeps this job's Node major and the image's base in step.
   test-exporter-node26:
     runs-on: ubuntu-latest
     steps:

@@ -264,7 +264,9 @@ updates:
       # months (25 did on 2026-06-01), so the image stays on an even line (see
       # the Dockerfile). Add the next odd line here when it appears. A major
       # bump also has to move ci.yml's test-exporter-node26, which shares the
-      # repo-wide setup-node pin (workflow-policy.test.mjs fails until it does).
+      # repo-wide setup-node pin, so it moves the whole repository's Node:
+      # NODE_VERSION in workflow-policy.test.mjs (which fails until it does),
+      # every workflow, package.json#engines and .nvmrc.
       - dependency-name: "node"
         versions: [">=27, <28"]
     labels:

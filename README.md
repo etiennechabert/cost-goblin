@@ -12,9 +12,9 @@
 
 <p align="center">
   <a href="https://github.com/etiennechabert/cost-goblin/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License"></a>
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D%2024-339933.svg?logo=node.js&logoColor=white" alt="Node.js">
-  <img src="https://img.shields.io/badge/Electron-44-47848F.svg?logo=electron&logoColor=white" alt="Electron">
-  <img src="https://img.shields.io/badge/DuckDB-1.5-FFF000.svg?logo=duckdb&logoColor=black" alt="DuckDB">
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D%2026.3-339933.svg?logo=node.js&logoColor=white" alt="Node.js">
+  <img src="https://img.shields.io/badge/Electron-45-47848F.svg?logo=electron&logoColor=white" alt="Electron">
+  <img src="https://img.shields.io/badge/DuckDB-2.0-FFF000.svg?logo=duckdb&logoColor=black" alt="DuckDB">
   <a href="https://github.com/etiennechabert/cost-goblin/actions/workflows/ci.yml"><img src="https://github.com/etiennechabert/cost-goblin/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
@@ -61,7 +61,7 @@ make dev
 
 ## Prerequisites
 
-- **Node.js** 24+
+- **Node.js** 26.3+ (`nvm install 26`; `.nvmrc` pins the major)
 - At least one billing source:
   - **AWS** — a FOCUS 1.2 Data Export delivered as Parquet to S3 (below)
   - **GCP** — the native FOCUS BigQuery export, copied into a GCS bucket by [the FOCUS exporter](scripts/gcp-focus-exporter/README.md)

@@ -514,4 +514,13 @@ describe('npm supply-chain settings', () => {
   it('does not disable the root engines check with devEngines', () => {
     expect(pkg).not.toHaveProperty('devEngines');
   });
+
+  // The CI pin, .nvmrc and engines are edited by hand on a Node major bump.
+  it(`keeps .nvmrc and package.json#engines.node on the major of ${NODE_VERSION}`, () => {
+    const ciMajor = /^\^(\d+)\./.exec(NODE_VERSION)?.[1];
+    const nvmrc = readFileSync(new URL('.nvmrc', repoRoot), 'utf8').trim();
+    expect(ciMajor).toBeDefined();
+    expect(/^v?(\d+)/.exec(nvmrc)?.[1]).toBe(ciMajor);
+    expect(/^>=\s*(\d+)/.exec(String(pkg.engines?.node))?.[1]).toBe(ciMajor);
+  });
 });
