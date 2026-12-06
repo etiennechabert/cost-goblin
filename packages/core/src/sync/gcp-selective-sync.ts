@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { logger } from '../logger/logger.js';
 import type { ProviderName } from '../types/branded.js';
 import { canonicalizeGcpPeriod } from './gcp-canonicalize.js';
 import { assertValidGcsBucketName } from './gcs-bucket-name.js';
 import { parseGcsPath } from './gcs-client.js';
+import { installPeriodDir } from './install-period.js';
 import type { ManifestFileEntry } from './manifest.js';
 import { providerMetaDir, providerRawDir } from './provider-paths.js';
 import type { ProgressCallback } from './s3-client.js';
@@ -621,42 +622,18 @@ interface InstallOptions {
   readonly tier: string;
 }
 
-/** Canonicalize into a temp dir, then replace the period directory with it.
- *
- *  The replacement can't be a single atomic `rename` — POSIX `rename()` fails
- *  with ENOTEMPTY over a non-empty directory — so it is remove-then-rename,
- *  with a sub-millisecond window where the period is absent. That is still
- *  the right shape: the alternative (writing into the live directory) leaves
- *  a period half-old half-new for the whole canonicalization, and a query
- *  landing there reads a file set that mixes two export generations.
- *
- *  The temp dir is a sibling under the same provider tree so the rename never
- *  crosses a filesystem boundary. */
+/** Canonicalize the staged shards and install them as the period's files
+ *  (`installPeriodDir`: into a temp dir, then swapped in). */
 async function installCanonicalPeriod(options: InstallOptions): Promise<number> {
   const rawDir = providerRawDir(options.dataDir, options.providerName);
   const periodDirName = `${getRawDirPrefix(options.tier)}-${options.period}`;
-  const destDir = join(rawDir, periodDirName);
-  const tmpDir = join(rawDir, `.tmp-${periodDirName}`);
-
-  await rm(tmpDir, { recursive: true, force: true });
-  await mkdir(tmpDir, { recursive: true });
-
-  try {
-    const result = await canonicalizeGcpPeriod({
-      stagingDir: options.stagingDir,
-      outputPath: join(tmpDir, 'part-0.parquet'),
-    });
-
-    await rm(destDir, { recursive: true, force: true });
-    await rename(tmpDir, destDir);
-    logger.info(`Canonicalized GCP period ${options.period}: ${String(result.rows)} rows`);
-    if (result.synthesizedColumns.length > 0) {
-      logger.info(`Synthesized column(s) absent from the GCP export: ${result.synthesizedColumns.join(', ')}`);
-    }
-    return result.rows;
-  } finally {
-    // On success the rename consumed tmpDir and this is a no-op; on failure
-    // it removes a partial rewrite that must never be mistaken for data.
-    await rm(tmpDir, { recursive: true, force: true }).catch(() => { /* best effort */ });
+  const result = await installPeriodDir(rawDir, periodDirName, tmpDir => canonicalizeGcpPeriod({
+    stagingDir: options.stagingDir,
+    outputPath: join(tmpDir, 'part-0.parquet'),
+  }));
+  logger.info(`Canonicalized GCP period ${options.period}: ${String(result.rows)} rows`);
+  if (result.synthesizedColumns.length > 0) {
+    logger.info(`Synthesized column(s) absent from the GCP export: ${result.synthesizedColumns.join(', ')}`);
   }
+  return result.rows;
 }

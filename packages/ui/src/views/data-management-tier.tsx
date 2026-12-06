@@ -45,13 +45,16 @@ interface TierPanelProps {
   syncState: SyncState;
   onConfigure?: (() => void) | undefined;
   onCancelSync?: (() => void) | undefined;
+  /** The tier reads a folder on this computer, not a bucket: nothing is
+   *  downloaded, and its files are the user's to add. */
+  localFolder?: boolean | undefined;
 }
 
 export function TierPanel({
   title, configured, bucket, retentionDays,
   localPeriods, diskBytes, oldestPeriod, newestPeriod, lastSync,
   periods, selected, onToggle, onSelectAll, onDeselectAll, onDownload, onDeletePeriod,
-  syncState, onConfigure, onCancelSync,
+  syncState, onConfigure, onCancelSync, localFolder = false,
 }: Readonly<TierPanelProps>) {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const missingPeriods = periods.filter(p => p.localStatus === 'missing' || p.localStatus === 'stale');
@@ -98,7 +101,7 @@ export function TierPanel({
       {/* Config */}
       <div className="space-y-2 text-xs">
         <div className="flex justify-between">
-          <span className="text-text-muted">S3 Bucket</span>
+          <span className="text-text-muted">{localFolder ? 'Folder' : 'S3 Bucket'}</span>
           <span className="text-text-secondary font-mono truncate max-w-48 ml-2" title={bucket ?? ''}>{bucket ?? '—'}</span>
         </div>
         <div className="flex justify-between">
@@ -201,7 +204,7 @@ export function TierPanel({
       {downloadedPeriods.length > 0 && (
         <div className="rounded-lg border border-border overflow-hidden">
           <div className="border-b border-border px-3 py-2">
-            <span className="text-xs font-medium text-text-secondary">Downloaded</span>
+            <span className="text-xs font-medium text-text-secondary">{localFolder ? 'Synced' : 'Downloaded'}</span>
           </div>
           <div className="max-h-48 overflow-y-auto divide-y divide-border-subtle">
             {downloadedPeriods.map(p => (
@@ -253,14 +256,21 @@ export function TierPanel({
                 disabled={isSyncing}
                 className="w-full rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
-                Download {String(selected.size)} ({formatBytes(selectedSize)})
+                {localFolder ? 'Read' : 'Download'} {String(selected.size)} ({formatBytes(selectedSize)})
               </button>
             </div>
           )}
         </div>
       )}
 
-      {missingPeriods.length === 0 && downloadedPeriods.length === 0 && (
+      {missingPeriods.length === 0 && downloadedPeriods.length === 0 && localFolder && (
+        <div className="text-xs text-text-muted text-center py-4">
+          <p>No FOCUS data in the folder yet.</p>
+          <p className="mt-1">Add your export&apos;s files to it, then sync again. If it stays empty, check the folder with Configure.</p>
+        </div>
+      )}
+
+      {missingPeriods.length === 0 && downloadedPeriods.length === 0 && !localFolder && (
         // Also the state right after a new export is set up, which can take
         // days to deliver: say so, rather than read as a broken setup.
         <div className="text-xs text-text-muted text-center py-4">
@@ -275,7 +285,7 @@ export function TierPanel({
       {pendingDelete !== null && (
         <ConfirmModal
           title="Delete local data"
-          message={`Remove local ${title.toLowerCase()} data for ${formatPeriod(pendingDelete)}? The data can be re-downloaded from S3.`}
+          message={`Remove local ${title.toLowerCase()} data for ${formatPeriod(pendingDelete)}? ${localFolder ? 'The files in your folder are not touched, and can be read again.' : 'The data can be re-downloaded from S3.'}`}
           confirmLabel="Delete"
           destructive
           onConfirm={() => { onDeletePeriod(pendingDelete); setPendingDelete(null); }}

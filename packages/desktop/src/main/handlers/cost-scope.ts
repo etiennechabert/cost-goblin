@@ -23,8 +23,8 @@ import type {
   CostScopePreviewRow,
   CostScopeSampleRow,
   DimensionsConfig,
+  ProviderType,
 } from '@costgoblin/core';
-import type { TemplateProviderType } from '../config-templates.js';
 import type { RawRow } from '../duckdb-client.js';
 import type { AppContext } from './context.js';
 import { loadOrSeedCostScope } from './cost-scope-load.js';
@@ -82,7 +82,7 @@ function logSettledError(label: string, result: PromiseSettledResult<unknown>): 
 function assertRuleDimensionsExist(
   config: CostScopeConfig,
   dimensions: DimensionsConfig,
-  providerTypes: readonly TemplateProviderType[],
+  providerTypes: readonly ProviderType[],
 ): void {
   const knownIds = dimensionIdSet(dimensions);
   for (const rule of config.rules) {
@@ -110,7 +110,7 @@ export function registerCostScopeHandlers(app: AppContext): void {
     // exempts nothing.
     const providerTypes = await getConfig()
       .then(c => c.providers.map(p => p.type))
-      .catch((): TemplateProviderType[] => []);
+      .catch((): ProviderType[] => []);
     assertRuleDimensionsExist(validated, dimensions, providerTypes);
     await writeFile(ctx.costScopePath, stringify(costScopeToYaml(validated)));
     invalidateCostScope();

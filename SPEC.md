@@ -199,7 +199,8 @@ schema:
 | AWS | FOCUS 1.2 Data Export (Parquet) | S3 | MVP |
 | AWS | Cost Optimization Hub recommendations (Parquet) | S3 | MVP |
 | GCP | BigQuery FOCUS 1.2 export → GCS (via `scripts/gcp-focus-exporter`) | GCS → Parquet | MVP (v0.7) |
-| Azure | Cost Management FOCUS export | Blob Storage (Parquet/CSV) | Maybe Later |
+| Azure | Cost Management FOCUS export, downloaded (Parquet/CSV) | A folder on this computer (`type: focus`) | MVP (v0.9); sync from Blob Storage: Maybe Later |
+| Any FOCUS 1.2 vendor | FOCUS 1.2 files (Parquet, CSV, gzipped CSV) | A folder on this computer (`type: focus`) | MVP (v0.9) |
 
 **Providers are first-class (#516).** A workspace configures N provider
 *instances* — including N of the same type, e.g. two AWS payer accounts. Each
@@ -216,6 +217,28 @@ the required columns below. Everything above `raw/` is provider-agnostic.
 Multi-provider caveats (v1): the pre-aggregated rollup accelerates only
 single-provider workspaces (multi-provider queries read raw via the union);
 mixing billing currencies is not yet handled.
+
+**A folder of FOCUS files (`type: focus`).** The generic receiver: the
+provider's `sync.daily.bucket` is an absolute path to a folder on this
+computer, and that folder is its whole remote. There is no credential, no
+bucket and the daily tier only. The inventory walks the folder (any layout,
+`.parquet` / `.csv` / `.csv.gz`), asks DuckDB which billing periods each file
+holds (the UTC month of `BillingPeriodStart`, else of `ChargePeriodStart`;
+cached per file by size and mtime in `meta/focus-index.json`) and lists them as
+the periods of a bucket would be. A sync downloads nothing: it rewrites each
+requested period from the folder into `raw/daily-YYYY-MM/` through the same
+canonicalizer as GCP (`packages/core/src/sync/focus-canonicalize.ts`), which
+types every FOCUS 1.2 column the way the query layer reads it (costs as
+DOUBLE, naive-UTC timestamps, `Tags` as a VARCHAR map from a map, a
+key/value list or JSON text). Missing sub-accounts fall back to the billing
+account, and `x_ServiceCode` to `ServiceName`. The names the rows give their
+sub-accounts are kept in `meta/account-names.json` and shown where no org
+sync or account CSV names the account (an Azure subscription id is a GUID). A changed, added or removed
+file marks its periods stale. Azure's export keeps one folder per run when it
+is not set to overwrite, each run holding the whole month to date: only the
+latest run of a date range is read. Amounts are never converted: a folder
+billed in another currency is shown as it is, and the wizard and the sync log
+say so.
 
 ### Data schema: FOCUS 1.2 (AWS Data Export configuration)
 
@@ -458,6 +481,13 @@ providers:
         retentionDays: 30
       costOptimization:                    # optional, MVP
         bucket: s3://my-cur-bucket/cost-opt/
+
+  - name: azure-main          # a folder of FOCUS 1.2 files: no credential, daily tier only
+    type: focus
+    sync:
+      daily:
+        bucket: /Users/me/exports/azure    # absolute path on this computer
+        retentionDays: 365
 
 defaults:
   periodDays: 30
@@ -878,7 +908,7 @@ Shared baselines, comments, status workflows, shareable view links, team dashboa
 
 #### Multi-Cloud (Maybe Later)
 
-GCP billing export and Azure cost-management export, with normalizers mapping into the internal schema.
+Syncing an Azure cost-management export straight from Blob Storage. (GCP syncs from GCS, and a downloaded Azure or other FOCUS 1.2 export is read from a folder: see Data Sources.)
 
 ---
 

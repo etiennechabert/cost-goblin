@@ -1,6 +1,8 @@
 import { asBucketPath, asDimensionId, describeTagSource, findTagIdCollisions, tagSourceKey, tagSqlColumn } from '../types/branded.js';
 import type { BucketPath } from '../types/branded.js';
 import { isSafeColumnIdentifier } from '../query/identifier-validator.js';
+import { hasControlChar } from './control-chars.js';
+import { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './focus-folder-path.js';
 import { parseProviderName } from './provider-name.js';
 import { SERVICE_ACCOUNT_EMAIL_RULE, isServiceAccountEmail } from './service-account.js';
 import { gcsTiersOverlap } from '../sync/gcs-export-layout.js';
@@ -12,6 +14,7 @@ import type {
   CostGoblinConfig,
   DefaultsConfig,
   DimensionsConfig,
+  FocusSyncConfig,
   GcpSyncConfig,
   NormalizationRule,
   OrgNode,
@@ -20,6 +23,8 @@ import type {
   SyncConfig,
   SyncTierConfig,
 } from '../types/config.js';
+
+export { hasControlChar };
 
 export class ConfigValidationError extends Error {
   constructor(message: string) {
@@ -54,19 +59,6 @@ export function assertNumber(value: unknown, context: string): asserts value is 
 
 function isValidNormalizationRule(value: string): value is NormalizationRule {
   return value === 'lowercase' || value === 'uppercase' || value === 'lowercase-kebab' || value === 'lowercase-underscore' || value === 'camelCase';
-}
-
-/** True when `value` holds a C0 control character (U+0000–U+001F) or DEL.
- *  Exported so other untrusted-string gates (e.g. peer-shared enrichment)
- *  reuse this one loop instead of growing their own control-char regex. */
-export function hasControlChar(value: string): boolean {
-  // Control chars are single BMP units, so comparing each code point's string
-  // form directly is exact — and avoids the `| undefined` arm codePointAt(i)
-  // would force for an index the loop already guarantees is in range.
-  for (const ch of value) {
-    if (ch < '\u0020' || ch === '\u007f') return true;
-  }
-  return false;
 }
 
 /** The sync bucket is interpolated into an `aws s3 sync` source argument
@@ -163,6 +155,31 @@ function validateGcpSync(raw: unknown): GcpSyncConfig {
   };
 }
 
+/** A `focus` provider's sync block: one tier, whose `bucket` is the folder
+ *  holding the FOCUS files. The other tiers are rejected rather than ignored,
+ *  as `validateGcpSync` rejects `costOptimization`: silently dropping a tier
+ *  the user configured would look like a sync bug. */
+function validateFocusSync(raw: unknown): FocusSyncConfig {
+  assertObject(raw, 'sync');
+  assertObject(raw['daily'], 'sync.daily');
+  const daily = raw['daily'];
+  assertString(daily['bucket'], 'sync.daily.bucket');
+  if (!isFocusFolderPath(daily['bucket'])) {
+    throw new ConfigValidationError(`sync.daily.bucket of a 'focus' provider must be ${FOCUS_FOLDER_PATH_RULE}`);
+  }
+  assertNumber(daily['retentionDays'], 'sync.daily.retentionDays');
+  for (const tier of ['hourly', 'costOptimization']) {
+    if (raw[tier] !== undefined) {
+      throw new ConfigValidationError(`sync.${tier} is not supported for a 'focus' provider — a folder of FOCUS files has a daily tier only`);
+    }
+  }
+  assertNumber(raw['intervalMinutes'], 'sync.intervalMinutes');
+  return {
+    daily: { bucket: asBucketPath(daily['bucket']), retentionDays: daily['retentionDays'] },
+    intervalMinutes: raw['intervalMinutes'],
+  };
+}
+
 /** Optional path to a service-account JSON key. Absent means Application
  *  Default Credentials — the documented default — so an explicitly empty
  *  string is rejected rather than silently treated as "use ADC": it almost
@@ -254,8 +271,11 @@ function validateProvider(raw: unknown, index: number): ProviderConfig {
       sync,
     };
   }
+  if (raw['type'] === 'focus') {
+    return { name, type: 'focus', sync: validateFocusSync(raw['sync']) };
+  }
   if (raw['type'] !== 'aws') {
-    throw new ConfigValidationError(`${ctx}.type must be 'aws' or 'gcp'`);
+    throw new ConfigValidationError(`${ctx}.type must be 'aws', 'gcp' or 'focus'`);
   }
   const credentialsProfile = resolveCredentialsProfile(raw, ctx);
   const sync = validateSync(raw['sync']);

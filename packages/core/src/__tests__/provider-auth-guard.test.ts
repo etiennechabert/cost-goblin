@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseProviderName } from '../config/provider-name.js';
-import { isProviderAuth, providerAuth } from '../sync/object-store.js';
+import { createObjectStoreHandle, isProviderAuth, parseObjectPath, providerAuth } from '../sync/object-store.js';
 import { asBucketPath } from '../types/branded.js';
 import type { ProviderConfig } from '../types/config.js';
 
@@ -26,6 +26,27 @@ function gcpProvider(extra: { keyFile?: string; impersonateServiceAccount?: stri
     sync: { daily: { bucket: asBucketPath('gs://billing/focus/daily/'), retentionDays: 365 }, intervalMinutes: 60 },
   };
 }
+
+const focusProvider: ProviderConfig = {
+  name: parseProviderName('azure-main'),
+  type: 'focus',
+  sync: { daily: { bucket: asBucketPath('/exports/azure [2026]'), retentionDays: 365 }, intervalMinutes: 60 },
+};
+
+describe('a focus provider\'s auth', () => {
+  it('carries no credential and takes the folder as the whole location', () => {
+    const auth = providerAuth(focusProvider);
+    expect(auth).toEqual({ kind: 'focus-folder' });
+    expect(isProviderAuth(structuredClone(auth))).toBe(true);
+    // No scheme to strip and no prefix to split off: the path is kept whole.
+    expect(parseObjectPath(auth, '/exports/azure [2026]')).toEqual({ bucket: '/exports/azure [2026]', prefix: '' });
+  });
+
+  it('has no object store of its own: its folder is listed with a query runner', async () => {
+    await expect(createObjectStoreHandle({ kind: 'focus-folder' }))
+      .rejects.toThrow('A FOCUS folder has no object store: list it with createFocusFolderStore');
+  });
+});
 
 describe('isProviderAuth', () => {
   it('accepts what providerAuth produces, after a structured clone', () => {

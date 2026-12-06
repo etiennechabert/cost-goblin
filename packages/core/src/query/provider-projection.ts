@@ -15,6 +15,7 @@ import type { ProviderType } from '../types/config.js';
 export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> = {
   aws: 0,
   gcp: 1,
+  focus: 0,
 };
 
 /** Columns the projection reads that a provider's files may lack. A column
@@ -25,6 +26,7 @@ export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> 
 const OPTIONAL_SOURCE_COLUMNS: Readonly<Record<ProviderType, readonly string[]>> = {
   aws: [],
   gcp: ['x_Location'],
+  focus: [],
 };
 
 /** A column a read may lack, and the SQL type it reads as when it does. */
@@ -81,6 +83,13 @@ export function providerColumnExprs(type: ProviderType, prefix: string): Provide
         // the location in x_Location: 'us', 'europe', 'global'. Marketplace
         // rows have neither and stay ''.
         region: `COALESCE(NULLIF(${prefix}RegionId, ''), ${prefix}x_Location, '')`,
+        pricingCategory: specCasedPricingCategory(prefix),
+      };
+    case 'focus':
+      return {
+        region: `COALESCE(${prefix}RegionId, '')`,
+        // Any vendor's files: none is known to write FOCUS's casing, and
+        // reading it case-insensitively costs a vendor that does nothing.
         pricingCategory: specCasedPricingCategory(prefix),
       };
   }

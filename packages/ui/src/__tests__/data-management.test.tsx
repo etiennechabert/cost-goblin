@@ -4,7 +4,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { GCLOUD_ADC_LOGIN_COMMAND, asProviderName } from '@costgoblin/core/browser';
 import type { ProviderConfig } from '@costgoblin/core/browser';
-import { MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MOCK_MULTI_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
+import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MOCK_MULTI_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
 import { DataManagement } from '../views/data-management.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { backdropOf, expectTopLayer } from './modal-dom.js';
@@ -408,6 +408,33 @@ describe('DataManagement — GCP tier Configure', () => {
     await userEvent.setup().click(configure);
     // The wizard opens browsing the provider's own bucket.
     await waitFor(() => { expect(screen.getByText('costgoblin-focus-export')).toBeDefined(); });
+  });
+});
+
+describe('DataManagement — a folder of FOCUS files', () => {
+  it('shows the one daily tier, with no credential to name', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_FOCUS_PROVIDER] });
+    renderDataManagement(api);
+    const section = await screen.findByRole('region', { name: 'Provider azure-main' });
+    expect(within(section).getByText('folder on this computer')).toBeDefined();
+    expect(await within(section).findByText('Daily')).toBeDefined();
+    // Worded for a folder: nothing is in S3, and nothing is downloaded.
+    expect(within(section).getByText('Folder')).toBeDefined();
+    expect(within(section).queryByText('S3 Bucket')).toBeNull();
+    expect(within(section).queryByText('Hourly')).toBeNull();
+    expect(within(section).queryByText('Cost Optimization')).toBeNull();
+  });
+
+  it('reopens the folder step from Configure', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_FOCUS_PROVIDER] });
+    renderDataManagement(api);
+    const section = await screen.findByRole('region', { name: 'Provider azure-main' });
+    await userEvent.setup().click(await within(section).findByRole('button', { name: 'Configure daily' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure daily data source for azure-main' });
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Folder').value).toBe('/Users/me/exports/azure');
+    await within(dialog).findByText('FOCUS data found');
   });
 });
 

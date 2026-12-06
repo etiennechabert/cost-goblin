@@ -36,6 +36,7 @@ import {
   GCLOUD_ADC_LOGIN_COMMAND,
   GCLOUD_CLI_LOGIN_COMMAND,
   isCredentialError,
+  readFocusAccountNames,
   describeGcpImpersonationFailure,
   isGcloudDownloadFailure,
   isGcloudCliAccountError,
@@ -48,7 +49,6 @@ import {
 import { buildAccountReverseMap } from './query-utils.js';
 import { applyAccountNameTransforms } from './account-name-transforms.js';
 import { CostScopeLoadError, costScopeForQueries } from './cost-scope-load.js';
-import { type TemplateProviderType } from '../config-templates.js';
 import { mergeDefaultBuiltIns } from './dimensions-merge.js';
 import type {
   Clock,
@@ -290,7 +290,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     // Best-effort — a fresh install with no config yet imposes no restriction.
     const providerTypes = await getConfig()
       .then(c => c.providers.map(p => p.type))
-      .catch((): TemplateProviderType[] => []);
+      .catch((): ProviderType[] => []);
     const merged = mergeDefaultBuiltIns(dimensions, providerTypes);
     state.dimensions = merged;
     return merged;
@@ -365,6 +365,18 @@ export function createAppContext(ctx: IpcContext): AppContext {
     logger.warn(`${step}: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  /** The names each `focus` provider's last syncs read from its files. A
+   *  config that doesn't load has none: the queries report that themselves. */
+  async function focusAccountNames(): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    const config = await getConfig().catch(() => null);
+    for (const provider of config?.providers ?? []) {
+      if (provider.type !== 'focus') continue;
+      for (const [id, name] of await readFocusAccountNames(ctx.dataDir, provider.name)) names.set(id, name);
+    }
+    return names;
+  }
+
   async function getAccountMap(): Promise<Map<string, string>> {
     if (state.accountMap !== null) return state.accountMap;
     const fs = await import('node:fs/promises');
@@ -381,7 +393,13 @@ export function createAppContext(ctx: IpcContext): AppContext {
 
     const primary = preferOrg ? await fromOrg() : await fromCsv();
     const fallback = preferOrg ? await fromCsv() : await fromOrg();
-    const raw = primary.size > 0 ? primary : fallback;
+    const raw = new Map(primary.size > 0 ? primary : fallback);
+    // A folder of FOCUS files names its own accounts (an Azure subscription
+    // is a GUID otherwise). Below the org data and the CSV: a name the user
+    // synced or wrote wins over the export's.
+    for (const [id, name] of await focusAccountNames()) {
+      if (!raw.has(id)) raw.set(id, name);
+    }
 
     const map = applyAccountNameTransforms(raw, accountDim?.normalize, accountDim?.nameStripPatterns);
 
@@ -390,6 +408,11 @@ export function createAppContext(ctx: IpcContext): AppContext {
     }
     state.accountMap = map;
     return map;
+  }
+
+  function forgetAccountNames(): void {
+    state.accountMap = null;
+    state.accountReverseMap = null;
   }
 
   async function getAccountReverseMap(): Promise<Map<string, readonly string[]>> {
@@ -846,8 +869,10 @@ export function createAppContext(ctx: IpcContext): AppContext {
       void resourceRollupStore.invalidate();
       void rollupStore.invalidate().then(() => { resultCache.clear(); triggerWarmup(); });
     },
-    warmupBase: () => { resultCache.clear(); triggerWarmup(); },
-    maintainRollup: (changedPeriods: readonly string[]) => { void maintainRollupForPeriods(changedPeriods); },
+    // Both follow a sync that changed data, which is also when a `focus`
+    // provider's account names change: read them again.
+    warmupBase: () => { forgetAccountNames(); resultCache.clear(); triggerWarmup(); },
+    maintainRollup: (changedPeriods: readonly string[]) => { forgetAccountNames(); void maintainRollupForPeriods(changedPeriods); },
     pauseRollupBuilds: () => { rollupBuildsPaused = true; },
     resumeRollupBuilds: () => {
       rollupBuildsPaused = false;
@@ -949,7 +974,11 @@ export { isCredentialError };
  *  Anything that isn't a credential or session failure is returned unchanged:
  *  an IAM permission error must not be dressed up as "log in again". */
 export function toUserFriendlyError(err: unknown, auth: ProviderAuth): Error {
-  return auth.kind === 'gcp' ? gcpUserFriendlyError(err, auth) : awsUserFriendlyError(err, auth.profile);
+  if (auth.kind === 'gcp') return gcpUserFriendlyError(err, auth);
+  // A folder on this computer: nothing to sign in to, so the failure (a
+  // missing folder, a file that can't be read) is already the message.
+  if (auth.kind === 'focus-folder') return err instanceof Error ? err : new Error(String(err));
+  return awsUserFriendlyError(err, auth.profile);
 }
 
 /** The GCP arm of `toUserFriendlyError`. */

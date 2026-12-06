@@ -31,6 +31,7 @@ import type {
   GcpProject,
   GcsBrowseResult,
   GcsDownloadCheckParams,
+  FocusFolderCheck,
   GcsDownloadCheckResult,
   AccountMappingStatus,
   SavingsPreferences,
@@ -260,6 +261,12 @@ const api: CostApi = {
   },
   scaffoldConfig(providerType?: 'aws' | 'gcp'): Promise<void> {
     return invoke<undefined>('setup:scaffold-config', providerType).then(() => undefined);
+  },
+  pickFocusFolder(): Promise<string | null> {
+    return invoke<string | null>('setup:pick-focus-folder');
+  },
+  checkFocusFolder(folder: string): Promise<FocusFolderCheck> {
+    return invoke<FocusFolderCheck>('setup:check-focus-folder', folder);
   },
   // Typed from CostApi rather than hand-copied: a copy here once lacked `type`
   // (blocking gcp writes) and later the hourly / cost-opt retention fields,

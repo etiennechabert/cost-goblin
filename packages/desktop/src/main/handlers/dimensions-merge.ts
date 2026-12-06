@@ -3,8 +3,8 @@
  *  so the merge logic is unit-testable without booting the main process. */
 
 import { asDimensionId, LEGACY_DIMENSION_ID_RENAMES } from '@costgoblin/core';
-import type { BuiltInDimension, DimensionsConfig } from '@costgoblin/core';
-import { PROVIDER_ABSENT_DIMENSIONS, type TemplateProviderType } from '../config-templates.js';
+import type { BuiltInDimension, DimensionsConfig, ProviderType } from '@costgoblin/core';
+import { PROVIDER_ABSENT_DIMENSIONS } from '../config-templates.js';
 
 export const DEFAULT_BUILT_INS: readonly BuiltInDimension[] = [
   // Injected at read time by buildSource (constant column per provider
@@ -86,14 +86,14 @@ const RETIRED_BUILTIN_DIM_NAMES: ReadonlySet<string> = new Set(
  *  one blank (or opaque) value per row. With no providers configured (fresh
  *  install, or a costgoblin.yaml that doesn't load) nothing is dropped. A
  *  mixed workspace keeps the dim because at least one provider can fill it. */
-export function isAbsentForAllProviders(name: string, providerTypes: readonly TemplateProviderType[]): boolean {
+export function isAbsentForAllProviders(name: string, providerTypes: readonly ProviderType[]): boolean {
   return providerTypes.length > 0
     && providerTypes.every(t => PROVIDER_ABSENT_DIMENSIONS[t].has(name));
 }
 
 export function mergeDefaultBuiltIns(
   loaded: DimensionsConfig,
-  providerTypes: readonly TemplateProviderType[],
+  providerTypes: readonly ProviderType[],
 ): DimensionsConfig {
   const defaultsByName = new Map(DEFAULT_BUILT_INS.map(d => [d.name, d]));
   // Backfill description on existing entries for any default whose config

@@ -47,6 +47,7 @@ import { SYNC_ALREADY_RUNNING } from '../sync-client.js';
 import { parseSyncId, resolveProvider, resolveSyncId } from '../sync-id.js';
 import { recordSyncLog } from '../sync-log.js';
 import { traceRootSpan, SPAN_OP } from '../telemetry/tracing.js';
+import { providerInventoryStore } from '../focus-folder-store.js';
 
 type ExpectedDataType = 'daily' | 'hourly' | 'cost-optimization';
 
@@ -181,7 +182,7 @@ export function registerSyncHandlers(app: AppContext): void {
     const t = tier ?? 'daily';
     const bucket = resolveBucketPath(provider, t);
     try {
-      const inv = await getDataInventory(bucket, providerAuth(provider), ctx.dataDir, provider.name, t);
+      const inv = await getDataInventory(bucket, providerAuth(provider), ctx.dataDir, provider.name, t, providerInventoryStore(ctx.db, ctx.dataDir, provider));
       return { ...inv, provider: provider.name };
     } catch (err: unknown) {
       // Our own sync state is unreadable: surface it. The local-only fallback

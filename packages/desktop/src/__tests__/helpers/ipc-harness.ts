@@ -233,6 +233,19 @@ export function gcpProviderYaml(name: string, dailyBucket = 'gs://test-focus-exp
   ];
 }
 
+/** YAML lines for one provider entry reading a folder of FOCUS files. */
+export function focusProviderYaml(name: string, folder: string): string[] {
+  return [
+    `  - name: ${name}`,
+    '    type: focus',
+    '    sync:',
+    '      daily:',
+    `        bucket: ${JSON.stringify(folder)}`,
+    '        retentionDays: 365',
+    '      intervalMinutes: 60',
+  ];
+}
+
 /** A complete, loadable costgoblin.yaml over the given provider entries. */
 export function configYaml(...providers: readonly (readonly string[])[]): string {
   return [
