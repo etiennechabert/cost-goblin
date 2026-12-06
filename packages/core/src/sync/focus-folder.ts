@@ -36,6 +36,10 @@ const INDEX_FILE = 'focus-index.json';
  *  instead of walking the disk. */
 const MAX_FILES = 5000;
 const MAX_DEPTH = 12;
+/** The walk's own bound, above `MAX_FILES`: an Azure export that keeps every
+ *  run holds many times the files that are read, and the runs can only be
+ *  told apart once they are all listed. */
+const MAX_WALKED_FILES = 50_000;
 
 /** Azure Cost Management files a month's export under a folder named for its
  *  date range. */
@@ -76,6 +80,10 @@ export class FocusFolderError extends Error {
   }
 }
 
+function tooManyFiles(limit: number): FocusFolderError {
+  return new FocusFolderError(`The folder holds more than ${String(limit)} Parquet and CSV files. Point the source at the folder that holds the FOCUS files.`);
+}
+
 async function walk(dir: string, rel: string, depth: number, out: FocusFolderFile[]): Promise<void> {
   const entries = await readdir(dir, { withFileTypes: true });
   // Sorted, so the same folder always lists in the same order.
@@ -99,22 +107,21 @@ async function walk(dir: string, rel: string, depth: number, out: FocusFolderFil
     if (format === null) continue;
     const info = await stat(absPath);
     out.push({ relPath, absPath, size: info.size, mtimeMs: Math.round(info.mtimeMs), format });
-    if (out.length > MAX_FILES) {
-      throw new FocusFolderError(`The folder holds more than ${String(MAX_FILES)} Parquet and CSV files. Point the source at the folder that holds the FOCUS files.`);
-    }
+    if (out.length > MAX_WALKED_FILES) throw tooManyFiles(MAX_WALKED_FILES);
   }
 }
 
-function parentOf(relPath: string): string {
-  const cut = relPath.lastIndexOf('/');
-  return cut === -1 ? '' : relPath.slice(0, cut);
-}
-
-/** The folder named for a date range that `relPath` sits under, or null. */
-function dateRangeFolderOf(relPath: string): string | null {
+/** The export run `relPath` belongs to, when it sits under a folder named for
+ *  a date range: that folder, and the run's own directory, which is the
+ *  range's child on the way to the file (the range itself for a file directly
+ *  in it). Null outside any date-range folder. */
+function exportRunOf(relPath: string): { readonly range: string; readonly runDir: string } | null {
   const segments = relPath.split('/').slice(0, -1);
   for (let i = segments.length - 1; i >= 0; i--) {
-    if (DATE_RANGE_FOLDER.test(segments[i] ?? '')) return segments.slice(0, i + 1).join('/');
+    if (!DATE_RANGE_FOLDER.test(segments[i] ?? '')) continue;
+    // One level below the range, however deep the file is: a run that keeps
+    // its files in folders of its own is still one run.
+    return { range: segments.slice(0, i + 1).join('/'), runDir: segments.slice(0, Math.min(i + 2, segments.length)).join('/') };
   }
   return null;
 }
@@ -142,11 +149,33 @@ async function manifestSubmittedTime(path: string): Promise<number | null> {
 /** When an export run was submitted, from the manifest Azure writes beside
  *  its files (`runInfo.submittedTime`), or null. */
 async function manifestRunTime(runDir: string): Promise<number | null> {
-  for (const name of MANIFEST_NAMES) {
-    const time = await manifestSubmittedTime(join(runDir, name));
-    if (time !== null) return time;
+  const times = await Promise.all(MANIFEST_NAMES.map(name => manifestSubmittedTime(join(runDir, name))));
+  return times.find(time => time !== null) ?? null;
+}
+
+interface DatedRun {
+  readonly runDir: string;
+  readonly manifestTime: number | null;
+  readonly newestFile: number;
+}
+
+/** The runs of one date range that a later run replaces. */
+async function supersededRunsOf(folder: string, runs: ReadonlyMap<string, readonly FocusFolderFile[]>): Promise<readonly string[]> {
+  if (runs.size < 2) return [];
+  const dated: DatedRun[] = await Promise.all([...runs.entries()].map(async ([runDir, runFiles]) => ({
+    runDir,
+    manifestTime: await manifestRunTime(join(folder, ...runDir.split('/'))),
+    newestFile: Math.max(...runFiles.map(f => f.mtimeMs)),
+  })));
+  // Manifest times are comparable only when every run has one.
+  const byManifest = dated.every(run => run.manifestTime !== null);
+  const time = (run: DatedRun): number => byManifest ? (run.manifestTime ?? 0) : run.newestFile;
+  let latest: DatedRun | undefined;
+  for (const run of dated) {
+    const delta = latest === undefined ? 1 : time(run) - time(latest);
+    if (delta > 0 || (delta === 0 && latest !== undefined && run.runDir.localeCompare(latest.runDir) > 0)) latest = run;
   }
-  return null;
+  return dated.filter(run => run !== latest).map(run => run.runDir);
 }
 
 /**
@@ -155,43 +184,30 @@ async function manifestRunTime(runDir: string): Promise<number | null> {
  * An Azure export with "Overwrite data" off keeps every run: each day adds a
  * folder under `<YYYYMMDD-YYYYMMDD>/` holding the whole month to date. Reading
  * them all would count a month once per run, with no error anywhere. So when
- * the files under one date-range folder sit in more than one directory, only
- * the latest directory is read: by its manifest's submitted time, else by its
- * newest file. A folder with no date-range level is read whole.
+ * a date-range folder has more than one directory of files below it, only the
+ * latest is read: by its manifest's submitted time, else by its newest file.
+ * A folder with no date-range level is read whole.
+ *
+ * Directories that are no runs (a month someone split by region under a
+ * folder named like Azure's) are set aside the same way. Counting a month
+ * twice is silent and that is not: the listing says how many were left out.
  */
 async function dropSupersededRuns(folder: string, files: readonly FocusFolderFile[]): Promise<FocusFolderScan> {
   const runsByRange = new Map<string, Map<string, FocusFolderFile[]>>();
+  const runOfFile = new Map<string, string>();
   for (const file of files) {
-    const range = dateRangeFolderOf(file.relPath);
-    if (range === null) continue;
-    const runs = runsByRange.get(range) ?? new Map<string, FocusFolderFile[]>();
-    runsByRange.set(range, runs);
-    const runDir = parentOf(file.relPath);
-    runs.set(runDir, [...(runs.get(runDir) ?? []), file]);
+    const run = exportRunOf(file.relPath);
+    if (run === null) continue;
+    runOfFile.set(file.relPath, run.runDir);
+    const runs = runsByRange.get(run.range) ?? new Map<string, FocusFolderFile[]>();
+    runsByRange.set(run.range, runs);
+    runs.set(run.runDir, [...(runs.get(run.runDir) ?? []), file]);
   }
 
-  const superseded = new Set<string>();
-  for (const runs of runsByRange.values()) {
-    if (runs.size < 2) continue;
-    const dated = await Promise.all([...runs.entries()].map(async ([runDir, runFiles]) => ({
-      runDir,
-      manifestTime: await manifestRunTime(join(folder, ...runDir.split('/'))),
-      newestFile: Math.max(...runFiles.map(f => f.mtimeMs)),
-    })));
-    // Manifest times are comparable only when every run has one.
-    const byManifest = dated.every(run => run.manifestTime !== null);
-    const time = (run: (typeof dated)[number]): number => byManifest ? (run.manifestTime ?? 0) : run.newestFile;
-    const latest = dated.reduce((best, run) => {
-      const delta = time(run) - time(best);
-      return delta > 0 || (delta === 0 && run.runDir.localeCompare(best.runDir) > 0) ? run : best;
-    });
-    for (const run of dated) {
-      if (run.runDir !== latest.runDir) superseded.add(run.runDir);
-    }
-  }
+  const superseded = new Set((await Promise.all([...runsByRange.values()].map(runs => supersededRunsOf(folder, runs)))).flat());
 
   return {
-    files: files.filter(file => !superseded.has(parentOf(file.relPath))),
+    files: files.filter(file => !superseded.has(runOfFile.get(file.relPath) ?? '')),
     supersededRuns: [...superseded].sort((a, b) => a.localeCompare(b)),
   };
 }
@@ -218,7 +234,11 @@ export async function scanFocusFolder(folder: string): Promise<FocusFolderScan> 
     }
     throw err;
   }
-  return dropSupersededRuns(folder, found);
+  const scan = await dropSupersededRuns(folder, found);
+  // Counted once the runs a later one replaces are set aside: an export that
+  // keeps every run is not too large for what is read of it.
+  if (scan.files.length > MAX_FILES) throw tooManyFiles(MAX_FILES);
+  return scan;
 }
 
 // ---------------------------------------------------------------------------

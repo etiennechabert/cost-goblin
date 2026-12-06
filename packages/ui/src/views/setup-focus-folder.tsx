@@ -72,10 +72,10 @@ function CheckResult({ check }: Readonly<{ check: CheckState }>) {
   if (check.status === 'idle') return null;
   if (check.status === 'checking') {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-bg-tertiary/20 px-4 py-3" role="status">
+      <output className="flex items-center gap-2 rounded-lg border border-border bg-bg-tertiary/20 px-4 py-3">
         <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-border border-t-accent motion-reduce:animate-none" />
         <span className="text-sm text-text-secondary">Reading the folder…</span>
-      </div>
+      </output>
     );
   }
   const { result } = check;
@@ -90,14 +90,14 @@ function CheckResult({ check }: Readonly<{ check: CheckState }>) {
   const rows = result.periods.reduce((sum, p) => sum + p.rows, 0);
   const note = currencyNote(result.currencies);
   return (
-    <div className="rounded-lg border border-border bg-bg-tertiary/20 px-4 py-3" role="status">
+    <output className="block rounded-lg border border-border bg-bg-tertiary/20 px-4 py-3">
       <p className="text-sm font-medium text-text-primary">FOCUS data found</p>
       <p className="mt-0.5 text-sm text-text-secondary">
         {plural(result.periods.length, 'billing period')} ({periodSpan(result.periods)}), {plural(rows, 'row')} in {plural(result.fileCount, 'file')}
       </p>
       {note !== null && <p className="mt-1.5 text-xs text-warning">{note}</p>}
       <IssueList issues={result.issues} />
-    </div>
+    </output>
   );
 }
 

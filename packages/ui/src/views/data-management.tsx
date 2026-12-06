@@ -466,6 +466,22 @@ interface ProviderSectionProps {
   readonly onOrgDataChanged: () => void;
 }
 
+/** What the provider reads with, beside its name: an AWS profile, how a GCP
+ *  provider finds its credentials, or that a folder needs none. */
+function CredentialsChip({ provider }: Readonly<{ provider: ProviderConfig }>) {
+  if (provider.type === 'aws') {
+    return <span className="text-xs text-text-muted font-mono" title="AWS credentials profile">{provider.credentialsProfile}</span>;
+  }
+  if (provider.type === 'focus') {
+    return <span className="text-xs text-text-muted font-mono" title="Read from a folder on this computer: no cloud credentials">folder on this computer</span>;
+  }
+  return (
+    <span className="text-xs text-text-muted font-mono" title="GCP credentials">
+      {provider.keyFile === undefined ? 'application default credentials' : 'service account key'}
+    </span>
+  );
+}
+
 function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRefresh, onGcpCredentialsChanged, onCounts, onConfigChanged, onOrgDataChanged }: ProviderSectionProps) {
   const api = useCostApi();
   const name = String(provider.name);
@@ -727,17 +743,7 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
         <div className="flex items-baseline gap-3">
           <h3 className="text-base font-semibold text-text-primary">{name}</h3>
           <span className="rounded bg-bg-tertiary/60 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-text-muted">{provider.type}</span>
-          {awsProfile === null
-            ? (
-              provider.type === 'focus'
-                ? <span className="text-xs text-text-muted font-mono" title="Read from a folder on this computer: no cloud credentials">folder on this computer</span>
-                : (
-                  <span className="text-xs text-text-muted font-mono" title="GCP credentials">
-                    {provider.type === 'gcp' && provider.keyFile !== undefined ? 'service account key' : 'application default credentials'}
-                  </span>
-                )
-            )
-            : <span className="text-xs text-text-muted font-mono" title="AWS credentials profile">{awsProfile}</span>}
+          <CredentialsChip provider={provider} />
         </div>
         <div className="flex items-center gap-3">
           {awsProfile !== null && (

@@ -423,6 +423,25 @@ describe('listFocusFolder', () => {
     expect(hashOf(after, 'a.parquet')).not.toBe(hashOf(before, 'a.parquet'));
   });
 
+  it('keeps a run whole when it holds folders of its own, and counts the files after the runs are set aside', async () => {
+    const folder = await freshDir('azure-nested');
+    const range = join(folder, 'export', '20260501-20260531');
+    await place(azureParquet, range, 'run-early', 'part_0_0001.parquet');
+    // The later run, split over two folders of its own: one run, not two.
+    const first = await place(azureParquet, range, 'run-late', 'chunk-a', 'part_0_0001.parquet');
+    const second = await place(azureParquet, range, 'run-late', 'chunk-b', 'part_1_0001.parquet');
+    const future = new Date(Date.now() + 60_000);
+    await utimes(first, future, future);
+    await utimes(second, future, future);
+
+    const scan = await scanFocusFolder(folder);
+    expect(scan.files.map(f => f.relPath)).toEqual([
+      'export/20260501-20260531/run-late/chunk-a/part_0_0001.parquet',
+      'export/20260501-20260531/run-late/chunk-b/part_1_0001.parquet',
+    ]);
+    expect(scan.supersededRuns).toEqual(['export/20260501-20260531/run-early']);
+  });
+
   it('fails the listing, not the file, when the engine itself fails', async () => {
     const folder = await freshDir('engine');
     await place(azureParquet, folder, 'may.parquet');
@@ -545,6 +564,35 @@ describe('syncFocusFolderPeriods', () => {
     // A file that doesn't parse reads as no names: the next sync writes it again.
     await writeFile(focusAccountNamesPath(dataDir, provider), '{"version":1,"names":', 'utf-8');
     expect((await readFocusAccountNames(dataDir, provider)).size).toBe(0);
+  });
+
+  it('fails the sync when the engine fails on a file, rather than install the period without it', async () => {
+    const folder = await freshDir('sync-oom');
+    const dataDir = await freshDir('sync-oom-data');
+    await place(azureParquet, folder, 'may.parquet');
+    // The engine gives out on the second file asked: what it says is about
+    // itself, not about the file.
+    const csv = await place(AZURE_CSV, folder, 'more.csv');
+    const failing = {
+      run: (sql: string) => sql.includes('more.csv')
+        ? Promise.reject(new Error('Out of Memory Error: failed to allocate data of size 2.0 GiB (1.9 GiB/2.0 GiB used)'))
+        : conn.run(sql),
+    };
+
+    await expect(syncFocusFolderPeriods({
+      folder, providerName: provider, dataDir, connection: failing,
+      files: [{ key: focusFolderKey(SAMPLE_MONTH, 'may.parquet'), contentHash: 'x', size: 1 }],
+    })).rejects.toThrow('Out of Memory Error');
+    await expect(readdir(join(dataDir, 'azure-main', 'raw'))).rejects.toThrow(/ENOENT/);
+    expect(await readEtags(dataDir, provider, 'daily')).toEqual({});
+
+    // A file that is itself unreadable is left out, and the rest syncs.
+    await writeFile(csv, 'not,a,focus\n1,2,3\n', 'utf-8');
+    const result = await syncFocusFolderPeriods({
+      folder, providerName: provider, dataDir, connection: conn,
+      files: [{ key: focusFolderKey(SAMPLE_MONTH, 'may.parquet'), contentHash: 'x', size: 1 }],
+    });
+    expect(result).toEqual({ filesDownloaded: 1, rowsProcessed: SAMPLE_ROW_COUNT });
   });
 
   it('fails rather than report a sync of nothing', async () => {

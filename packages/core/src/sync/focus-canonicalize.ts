@@ -404,95 +404,132 @@ function jsonTextExpr(column: string, sourceType: string): string {
     : `CAST(to_json(${quoteIdent(column)}) AS VARCHAR)`;
 }
 
-function buildProjection(source: ReadonlyMap<string, string>, dialect: CanonicalizeDialect): Projection {
-  const has = (col: string): boolean => source.has(col);
-  const selects: string[] = [];
-  const synthesized: string[] = [];
-  const emitted = new Set<string>();
-  const generic = dialect.columns === 'focus';
+/** The projection as it is built: what has been selected so far, and what
+ *  the source had no column for. */
+interface ProjectionDraft {
+  readonly source: ReadonlyMap<string, string>;
+  readonly dialect: CanonicalizeDialect;
+  readonly generic: boolean;
+  readonly selects: string[];
+  readonly synthesized: string[];
+  readonly emitted: Set<string>;
+}
 
-  const emit = (name: string, expr: string): void => {
-    selects.push(`${expr} AS ${quoteIdent(name)}`);
-    emitted.add(name);
-  };
+function emit(draft: ProjectionDraft, name: string, expr: string): void {
+  draft.selects.push(`${expr} AS ${quoteIdent(name)}`);
+  draft.emitted.add(name);
+}
 
-  // --- contract columns, normalized -------------------------------------
-  emit('ChargePeriodStart', timestampExpr('ChargePeriodStart', source.get('ChargePeriodStart') ?? ''));
+/** The contract columns every source is normalized to. */
+function emitContractColumns(draft: ProjectionDraft): void {
+  const { source, dialect } = draft;
+  emit(draft, 'ChargePeriodStart', timestampExpr('ChargePeriodStart', source.get('ChargePeriodStart') ?? ''));
 
   for (const col of VARCHAR_COLUMNS) {
-    if (!has(col)) synthesized.push(col);
-    emit(col, varcharExpr(col, source, dialect));
+    if (!source.has(col)) draft.synthesized.push(col);
+    emit(draft, col, varcharExpr(col, source, dialect));
   }
 
   for (const col of DOUBLE_COLUMNS) {
-    if (has(col)) {
-      emit(col, `CAST(${quoteIdent(col)} AS DOUBLE)`);
+    if (source.has(col)) {
+      emit(draft, col, `CAST(${quoteIdent(col)} AS DOUBLE)`);
     } else {
-      synthesized.push(col);
-      emit(col, `CAST(NULL AS DOUBLE)`);
+      draft.synthesized.push(col);
+      emit(draft, col, `CAST(NULL AS DOUBLE)`);
     }
   }
+}
 
-  // --- contract columns only AWS exports carry ---------------------------
-  // `x_ServiceCode` is the AWS service code the marketplace re-attribution
-  // and the service dimension key off; a vendor's own service id plays the
-  // same role, with the display name as a last resort.
-  if (generic && has('x_ServiceCode')) {
-    emit('x_ServiceCode', `CAST(COALESCE("x_ServiceCode", "ServiceName") AS VARCHAR)`);
-  } else {
-    synthesized.push('x_ServiceCode');
-    emit('x_ServiceCode', has('x_ServiceId')
-      ? `CAST(COALESCE("x_ServiceId", "ServiceName") AS VARCHAR)`
-      : `CAST("ServiceName" AS VARCHAR)`);
+/** `x_ServiceCode` is the AWS service code the marketplace re-attribution and
+ *  the service dimension key off; a vendor's own service id plays the same
+ *  role, with the display name as a last resort. */
+function emitServiceCode(draft: ProjectionDraft): void {
+  if (draft.generic && draft.source.has('x_ServiceCode')) {
+    emit(draft, 'x_ServiceCode', `CAST(COALESCE("x_ServiceCode", "ServiceName") AS VARCHAR)`);
+    return;
   }
+  draft.synthesized.push('x_ServiceCode');
+  emit(draft, 'x_ServiceCode', draft.source.has('x_ServiceId')
+    ? `CAST(COALESCE("x_ServiceId", "ServiceName") AS VARCHAR)`
+    : `CAST("ServiceName" AS VARCHAR)`);
+}
 
-  // Purely an AWS concept (the CUR operation). Materialized as NULL rather
-  // than omitted: a column absent from every file in a provider's glob is a
-  // binder error, not a NULL fill.
-  if (generic && has('x_Operation')) {
-    emit('x_Operation', `CAST("x_Operation" AS VARCHAR)`);
-  } else {
-    synthesized.push('x_Operation');
-    emit('x_Operation', `CAST(NULL AS VARCHAR)`);
+/** Purely an AWS concept (the CUR operation). Materialized as NULL rather
+ *  than omitted: a column absent from every file in a provider's glob is a
+ *  binder error, not a NULL fill. */
+function emitOperation(draft: ProjectionDraft): void {
+  if (draft.generic && draft.source.has('x_Operation')) {
+    emit(draft, 'x_Operation', `CAST("x_Operation" AS VARCHAR)`);
+    return;
   }
+  draft.synthesized.push('x_Operation');
+  emit(draft, 'x_Operation', `CAST(NULL AS VARCHAR)`);
+}
 
-  if (has('SkuMeter')) {
-    emit('SkuMeter', has('SkuId')
+function emitSkuMeter(draft: ProjectionDraft): void {
+  const hasSkuId = draft.source.has('SkuId');
+  if (draft.source.has('SkuMeter')) {
+    emit(draft, 'SkuMeter', hasSkuId
       ? `CAST(COALESCE("SkuMeter", "SkuId") AS VARCHAR)`
       : `CAST("SkuMeter" AS VARCHAR)`);
-  } else {
-    synthesized.push('SkuMeter');
-    emit('SkuMeter', has('SkuId') ? `CAST("SkuId" AS VARCHAR)` : `CAST(NULL AS VARCHAR)`);
+    return;
   }
+  draft.synthesized.push('SkuMeter');
+  emit(draft, 'SkuMeter', hasSkuId ? `CAST("SkuId" AS VARCHAR)` : `CAST(NULL AS VARCHAR)`);
+}
 
-  if (!dialect.tagSourceColumns.some(has)) synthesized.push('Tags');
-  emit('Tags', tagsExpr(dialect.reservedTagPrefix));
+/** The rest of the specification, one type per column (`columns: 'focus'`). */
+function emitSpecColumns(draft: ProjectionDraft): void {
+  const { source } = draft;
+  for (const col of FOCUS_STRING_COLUMNS) if (source.has(col)) emit(draft, col, `CAST(${quoteIdent(col)} AS VARCHAR)`);
+  for (const col of FOCUS_DECIMAL_COLUMNS) if (source.has(col)) emit(draft, col, `CAST(${quoteIdent(col)} AS DOUBLE)`);
+  for (const col of FOCUS_DATETIME_COLUMNS) if (source.has(col)) emit(draft, col, timestampExpr(col, source.get(col) ?? ''));
+  for (const col of FOCUS_JSON_COLUMNS) if (source.has(col)) emit(draft, col, jsonTextExpr(col, source.get(col) ?? ''));
+}
 
-  // --- the rest of the specification, one type per column ----------------
-  if (generic) {
-    for (const col of FOCUS_STRING_COLUMNS) if (has(col)) emit(col, `CAST(${quoteIdent(col)} AS VARCHAR)`);
-    for (const col of FOCUS_DECIMAL_COLUMNS) if (has(col)) emit(col, `CAST(${quoteIdent(col)} AS DOUBLE)`);
-    for (const col of FOCUS_DATETIME_COLUMNS) if (has(col)) emit(col, timestampExpr(col, source.get(col) ?? ''));
-    for (const col of FOCUS_JSON_COLUMNS) if (has(col)) emit(col, jsonTextExpr(col, source.get(col) ?? ''));
-  }
-
-  // --- everything else the source carries, passed through ----------------
-  // Keeps a `SELECT *` export honest: schema additions and vendor `x_`
-  // columns reach the local archive even though nothing queries them yet.
-  // The source-only columns consumed above are not: carrying both
-  // `x_ServiceId` and the `x_ServiceCode` derived from it would just be two
-  // names for one value. A generic source keeps its `SkuId`, a FOCUS column.
-  const consumed = new Set<string>(generic ? dialect.tagSourceColumns : [...dialect.tagSourceColumns, 'x_ServiceId', 'SkuId']);
-  for (const [name] of source) {
-    if (emitted.has(name) || consumed.has(name)) continue;
+/** Everything else the source carries, passed through.
+ *
+ *  Keeps a `SELECT *` export honest: schema additions and vendor `x_` columns
+ *  reach the local archive even though nothing queries them yet. The
+ *  source-only columns consumed above are not: carrying both `x_ServiceId`
+ *  and the `x_ServiceCode` derived from it would just be two names for one
+ *  value. A generic source keeps its `SkuId`, a FOCUS column. */
+function emitPassthroughColumns(draft: ProjectionDraft): void {
+  const { dialect } = draft;
+  const consumed = new Set<string>(draft.generic ? dialect.tagSourceColumns : [...dialect.tagSourceColumns, 'x_ServiceId', 'SkuId']);
+  for (const [name] of draft.source) {
+    if (draft.emitted.has(name) || consumed.has(name)) continue;
     if (!isSafeColumnIdentifier(name)) {
       logger.warn(`Dropping ${dialect.sourceLabel} column with an unsafe name: ${name}`);
       continue;
     }
-    selects.push(quoteIdent(name));
+    draft.selects.push(quoteIdent(name));
   }
+}
 
-  return { selectList: selects, synthesized };
+function buildProjection(source: ReadonlyMap<string, string>, dialect: CanonicalizeDialect): Projection {
+  const draft: ProjectionDraft = {
+    source,
+    dialect,
+    generic: dialect.columns === 'focus',
+    selects: [],
+    synthesized: [],
+    emitted: new Set<string>(),
+  };
+
+  emitContractColumns(draft);
+  // Contract columns only AWS exports carry.
+  emitServiceCode(draft);
+  emitOperation(draft);
+  emitSkuMeter(draft);
+
+  if (!dialect.tagSourceColumns.some(col => source.has(col))) draft.synthesized.push('Tags');
+  emit(draft, 'Tags', tagsExpr(dialect.reservedTagPrefix));
+
+  if (draft.generic) emitSpecColumns(draft);
+  emitPassthroughColumns(draft);
+
+  return { selectList: draft.selects, synthesized: draft.synthesized };
 }
 
 /**

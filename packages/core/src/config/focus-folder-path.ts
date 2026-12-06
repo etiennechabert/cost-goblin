@@ -7,11 +7,11 @@ import { hasControlChar } from './control-chars.js';
  *  folder in each. A leaf module with no Node import, so the wizard can check
  *  a typed path with the rule the loader applies. */
 
-export const FOCUS_FOLDER_PATH_RULE = 'an absolute path to a folder on this computer, such as /Users/me/exports/azure or C:\\exports\\azure';
+export const FOCUS_FOLDER_PATH_RULE = String.raw`an absolute path to a folder on this computer, such as /Users/me/exports/azure or C:\exports\azure`;
 
 /** A POSIX absolute path, a Windows drive path, or a UNC share. */
 function isAbsolutePath(value: string): boolean {
-  return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
+  return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith(String.raw`\\`);
 }
 
 /** Whether `value` can name a `focus` provider's folder. `..` segments are

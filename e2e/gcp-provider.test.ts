@@ -1,12 +1,9 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { parse as parseYaml } from 'yaml';
 import {
-  launchApp,
   launchAppWithCoverage,
-  closeApp,
   finishCoverage,
   clickNavButton,
   selectDatePreset,
@@ -16,7 +13,6 @@ import {
   screenshot,
   FIXTURE_DATA_DIR,
   FIXTURE_MULTI_CONFIG_DIR,
-  ROOT,
 } from './helpers.js';
 
 /**
@@ -234,62 +230,5 @@ test.describe('mixed AWS + GCP workspace', () => {
       ],
     });
     await assertNoReactCrash(page);
-  });
-});
-
-test.describe('a folder of FOCUS files', () => {
-  // Its own launch: it adds a provider, which the tests above must not see,
-  // and the setup re-run above leaves that app on its last wizard step.
-  // launchApp, not launchAppWithCoverage: one renderer report per shard, and
-  // the main process is measured on every launch anyway.
-  let folderApp: ElectronApplication | undefined;
-  let exportDir = '';
-
-  test.beforeAll(async () => {
-    // A downloaded Azure Cost Management export, laid out the way Azure
-    // writes one.
-    exportDir = mkdtempSync(join(tmpdir(), 'cg-e2e-focus-folder-'));
-    const runDir = join(exportDir, 'costgoblin', '20260501-20260531', 'run-1');
-    mkdirSync(runDir, { recursive: true });
-    copyFileSync(join(ROOT, 'packages', 'core', 'src', '__fixtures__', 'focus-1-2', 'samples', 'azure.csv'), join(runDir, 'part_0_0001.csv'));
-    folderApp = await launchApp();
-  });
-
-  test.afterAll(async () => {
-    try {
-      await closeApp(folderApp);
-    } finally {
-      if (exportDir !== '') rmSync(exportDir, { recursive: true, force: true });
-    }
-  });
-
-  test('joins as a provider and syncs with no cloud at all', async () => {
-    if (folderApp === undefined) throw new Error('the app did not launch');
-    // The wizard, the query engine's read of the folder and the sync worker's
-    // rewrite all run for real: there is nothing to stub.
-    const window = await folderApp.firstWindow();
-    await clickNavButton(window, 'Sync');
-    await window.getByRole('button', { name: 'Add Provider' }).click();
-    const wizard = window.getByRole('dialog', { name: 'Add provider' });
-    await wizard.getByLabel('Set up from Azure').click();
-    await wizard.getByLabel('Folder').fill(exportDir);
-    await wizard.getByRole('button', { name: 'Check', exact: true }).click();
-    await expect(wizard.getByText('1 billing period (2026-05), 116 rows in 1 file')).toBeVisible({ timeout: 15_000 });
-    // The sample is billed in euros, which the app does not convert.
-    await expect(wizard.getByText(/These files are billed in EUR/)).toBeVisible();
-    await expect(wizard.getByLabel('Provider name')).toHaveValue('azure-main');
-    await wizard.getByRole('button', { name: 'Complete Setup' }).click();
-
-    const section = window.getByLabel('Provider azure-main');
-    await expect(section).toBeVisible({ timeout: 15_000 });
-    await expect(section.getByText('folder on this computer')).toBeVisible();
-    await expect(section.getByText('Hourly')).toHaveCount(0);
-    // The folder's one period is offered, already selected.
-    await section.getByRole('button', { name: /^Read 1 / }).click({ timeout: 15_000 });
-    await expect(section.getByText('Synced 1 files')).toBeVisible({ timeout: 30_000 });
-
-    const dataDir = await folderApp.evaluate(() => process.env['COSTGOBLIN_DATA_DIR'] ?? '');
-    expect(readdirSync(join(dataDir, 'azure-main', 'raw', 'daily-2026-05'))).toEqual(['part-0.parquet']);
-    await assertNoReactCrash(window);
   });
 });

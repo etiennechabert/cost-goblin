@@ -368,13 +368,11 @@ export function createAppContext(ctx: IpcContext): AppContext {
   /** The names each `focus` provider's last syncs read from its files. A
    *  config that doesn't load has none: the queries report that themselves. */
   async function focusAccountNames(): Promise<Map<string, string>> {
-    const names = new Map<string, string>();
     const config = await getConfig().catch(() => null);
-    for (const provider of config?.providers ?? []) {
-      if (provider.type !== 'focus') continue;
-      for (const [id, name] of await readFocusAccountNames(ctx.dataDir, provider.name)) names.set(id, name);
-    }
-    return names;
+    const folders = (config?.providers ?? []).filter(provider => provider.type === 'focus');
+    const perProvider = await Promise.all(folders.map(provider => readFocusAccountNames(ctx.dataDir, provider.name)));
+    // In config order: a later provider's name for an id wins.
+    return new Map(perProvider.flatMap(names => [...names]));
   }
 
   async function getAccountMap(): Promise<Map<string, string>> {
