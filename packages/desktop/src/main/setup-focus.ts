@@ -4,6 +4,8 @@ import type { FocusFolderCheck, FocusRowReader } from '@costgoblin/core';
 export interface FocusFolderCheckDeps {
   readonly readRows: FocusRowReader;
   readonly isEngineFailure: (err: unknown) => boolean;
+  /** Files asked at once; core's default when absent. */
+  readonly probeConcurrency?: number | undefined;
 }
 
 /** `setup:check-focus-folder`: what a `focus` provider on `rawFolder` would
@@ -15,7 +17,12 @@ export async function checkFocusFolder(rawFolder: unknown, deps: FocusFolderChec
     return { ok: false, error: `Enter ${FOCUS_FOLDER_PATH_RULE}.`, issues: [] };
   }
   try {
-    const listing = await listFocusFolder({ folder: rawFolder, readRows: deps.readRows, isEngineFailure: deps.isEngineFailure });
+    const listing = await listFocusFolder({
+      folder: rawFolder,
+      readRows: deps.readRows,
+      isEngineFailure: deps.isEngineFailure,
+      probeConcurrency: deps.probeConcurrency,
+    });
     if (listing.periods.length === 0) {
       const error = listing.fileCount === 0
         ? 'This folder holds no .parquet, .csv or .csv.gz file.'

@@ -195,12 +195,26 @@ export function registerSyncHandlers(app: AppContext): void {
       // S3 before (its etag file exists) is a real auth failure, not the
       // imported-snapshot case — surface it so the user re-authenticates instead
       // of silently showing stale local data as if everything were up to date.
-      if (isAnyCredentialError(err) && await hasSyncedTier(ctx.dataDir, provider.name, t)) {
+      // A folder has no credential: its failures name the folder and its files,
+      // whose user-chosen names the classifiers (which match on message text)
+      // must not read.
+      const isFolder = provider.type === 'focus';
+      if (!isFolder && isAnyCredentialError(err) && await hasSyncedTier(ctx.dataDir, provider.name, t)) {
         throw toUserFriendlyError(err, providerAuth(provider));
       }
       // Otherwise fall back to a disk-only inventory so a consumer that imported
       // a shared snapshot (no S3 access) still sees the data it has.
       const local = await getLocalDataInventory(ctx.dataDir, provider.name, t);
+      if (isFolder) {
+        // A folder that is gone, unreadable or empty is the one way this
+        // provider fails. The synced periods are listed with the reason:
+        // without it they read as a folder that is up to date, whose new
+        // months never arrive. With none synced the tier still renders, so
+        // Configure stays in reach to point the provider at another folder.
+        const reason = err instanceof Error ? err.message : String(err);
+        logger.warn('FOCUS folder could not be read; showing the synced periods only', { provider: provider.name, error: reason });
+        return { ...local, provider: provider.name, remoteError: reason };
+      }
       if (local.totalLocalPeriods > 0) {
         logger.info('S3 inventory unavailable — using local-only inventory', { tier: t, provider: provider.name });
         return { ...local, provider: provider.name };

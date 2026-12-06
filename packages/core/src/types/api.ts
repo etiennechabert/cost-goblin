@@ -292,6 +292,10 @@ export interface DataInventoryResult {
     readonly oldestPeriod: string | null;
     readonly newestPeriod: string | null;
   };
+  /** Why the remote side is not in this inventory, when it holds the local
+   *  periods alone and the user should be told: a `focus` provider whose
+   *  folder could not be read. A sentence for the user. */
+  readonly remoteError?: string | undefined;
 }
 
 export interface PruneResult {

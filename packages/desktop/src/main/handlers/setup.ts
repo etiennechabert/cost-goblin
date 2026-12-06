@@ -24,7 +24,7 @@ import type { GcpIdentityResolver } from '../gcp-identity.js';
 import { parseDimensionsSavePayload } from './dimensions-payload.js';
 import { collectGcsPrefixes, gcloudProjectsOutcome, gcsNextPageToken, listGcsBucketsAs, parseWizardReader, verifyGcsDownloadAs, wizardGcsErrorMessage, wizardWriteReader } from '../setup-gcp.js';
 import { browseS3, listS3Buckets, testS3Connection } from '../setup-s3.js';
-import { focusRowReader, isFocusEngineFailure } from '../focus-folder-store.js';
+import { focusFolderReadOptions } from '../focus-folder-store.js';
 import { checkFocusFolder } from '../setup-focus.js';
 import { confirmAndFileBackfillCase } from '../aws-support.js';
 import type { ConfirmFiling } from '../aws-support.js';
@@ -306,7 +306,7 @@ export function registerSetupHandlers(app: AppContext): void {
   });
 
   ipcMain.handle('setup:check-focus-folder', (_event, rawFolder: unknown): Promise<FocusFolderCheck> =>
-    checkFocusFolder(rawFolder, { readRows: focusRowReader(ctx.db), isEngineFailure: isFocusEngineFailure }));
+    checkFocusFolder(rawFolder, focusFolderReadOptions(ctx.db)));
 
   ipcMain.handle('setup:write-config', async (_event, wizardConfig: {
     providerName: string;

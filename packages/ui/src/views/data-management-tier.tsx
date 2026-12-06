@@ -265,8 +265,8 @@ export function TierPanel({
 
       {missingPeriods.length === 0 && downloadedPeriods.length === 0 && localFolder && (
         <div className="text-xs text-text-muted text-center py-4">
-          <p>No FOCUS data in the folder yet.</p>
-          <p className="mt-1">Add your export&apos;s files to it, then sync again. If it stays empty, check the folder with Configure.</p>
+          <p>Nothing to sync yet.</p>
+          <p className="mt-1">Add your export&apos;s files to the folder, then check again. To read another folder, use Configure.</p>
         </div>
       )}
 

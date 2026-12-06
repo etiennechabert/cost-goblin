@@ -806,6 +806,17 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
         </div>
       )}
 
+      {/* The remote side could not be read and the periods below are the
+          local ones alone (a `focus` provider's folder is gone): say so, or
+          they read as a folder that is fully synced. */}
+      {inventory?.remoteError !== undefined && (
+        <div className="rounded-lg border border-warning/50 bg-warning-muted px-4 py-3" role="alert">
+          <p className="text-sm font-medium text-text-primary break-words">{inventory.remoteError}</p>
+          <p className="mt-1 text-xs text-text-secondary">Showing the periods already synced. If the folder has moved, change it with Configure.</p>
+          <div className="mt-2"><RetryButton onRetry={retryInventory} /></div>
+        </div>
+      )}
+
       {/* Two-column tier layout — show immediately if a sync is running.
           Each tier's Configure opens the wizard on that tier alone, for both
           clouds: an AWS provider in its profile's S3 buckets, a GCP one in the

@@ -186,19 +186,30 @@ function quoteLiteral(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
+/** `path` as a `read_parquet` / `read_csv` list entry that names that one file.
+ *
+ *  DuckDB reads `*`, `?` and `[` in a path as glob syntax, in a list entry
+ *  too, and falls back to the path as written only when the pattern matches
+ *  nothing. These paths are the user's own folders and files: `export[1].csv`
+ *  beside `export1.csv` read the second file, and `run[12]/` beside `run1/`
+ *  the other folder's. Each of the three is wrapped in a class of its own,
+ *  which matches that character and nothing else. */
+function fileListEntry(path: string): string {
+  return quoteLiteral(path.replaceAll(/[*?[]/g, ch => `[${ch}]`));
+}
+
 /** The `read_parquet` / `read_csv` call over `files`.
  *
- *  An EXPLICIT file list, never a `dir/*.parquet` glob. DuckDB reads `[`,
- *  `]`, `?` and `*` in a path as glob syntax, and these paths are built from
- *  the user's own directories: a folder called `CostGoblin [beta]` made
- *  `[beta]` a character class, so the read matched nothing. A literal path
- *  inside a list is not glob-expanded.
+ *  An EXPLICIT file list, never a `dir/*.parquet` glob: a folder called
+ *  `CostGoblin [beta]` made `[beta]` a character class, so the glob matched
+ *  nothing. Each entry is written so that it names its file and no other
+ *  (`fileListEntry`).
  *
  *  A CSV is read with every column as text: sniffed types depend on the rows
  *  sampled, so the same column would be BIGINT in one month and VARCHAR in
  *  the next. The projection casts the columns it knows; the rest stay text. */
 export function focusReadExpr(files: readonly string[], format: FocusFileFormat): string {
-  const list = `[${files.map(quoteLiteral).join(', ')}]`;
+  const list = `[${files.map(fileListEntry).join(', ')}]`;
   return format === 'parquet'
     ? `read_parquet(${list}, union_by_name=true)`
     : `read_csv(${list}, header=true, all_varchar=true, union_by_name=true)`;
@@ -240,6 +251,11 @@ async function readSingleNumber(conn: CanonicalizeConnection, sql: string): Prom
   return 0;
 }
 
+/** Text that ends in a time of day and a numeric UTC offset (`+02:00`,
+ *  `-0500`, `+00`), as a SQL literal. A date alone ends in `-DD`, which is no
+ *  offset: the time before it is what tells the two apart. */
+const OFFSET_TEXT_PATTERN = String.raw`'[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?[+-][0-9]{2}(:?[0-9]{2})?$'`;
+
 /** Normalize a date/time column to a naive UTC `TIMESTAMP`.
  *
  *  This is load-bearing, not cosmetic. BigQuery and AWS write TIMESTAMP with
@@ -252,14 +268,21 @@ async function readSingleNumber(conn: CanonicalizeConnection, sql: string): Prom
  *
  *  The conversion must be chosen from the observed type: applying
  *  `AT TIME ZONE 'UTC'` to an *already naive* TIMESTAMP shifts it the other
- *  way by the session offset, introducing the very bug it prevents. Text (a
- *  CSV's `2026-01-31T23:30:00Z`) takes the plain cast too: DuckDB applies a
- *  written offset and reads text without one as UTC, whatever the session. */
+ *  way by the session offset, introducing the very bug it prevents.
+ *
+ *  Text (every CSV column) takes the plain cast when it ends in `Z` or in
+ *  nothing, which reads it as UTC whatever the session. That cast IGNORES a
+ *  numeric offset though (`2026-01-31T23:30:00-05:00` reads as 23:30, not as
+ *  the 04:30 of the next day it is), so text ending in one goes through
+ *  `TIMESTAMPTZ`, which applies it. */
 function timestampExpr(column: string, sourceType: string): string {
   const ident = quoteIdent(column);
-  return sourceType.toUpperCase().includes('WITH TIME ZONE')
-    ? `CAST(${ident} AT TIME ZONE 'UTC' AS TIMESTAMP)`
-    : `CAST(${ident} AS TIMESTAMP)`;
+  const type = sourceType.toUpperCase();
+  if (type.includes('WITH TIME ZONE')) return `CAST(${ident} AT TIME ZONE 'UTC' AS TIMESTAMP)`;
+  if (type === 'VARCHAR') {
+    return `CASE WHEN regexp_matches(${ident}, ${OFFSET_TEXT_PATTERN}) THEN CAST(CAST(${ident} AS TIMESTAMPTZ) AT TIME ZONE 'UTC' AS TIMESTAMP) ELSE CAST(${ident} AS TIMESTAMP) END`;
+  }
+  return `CAST(${ident} AS TIMESTAMP)`;
 }
 
 /** The billing period (`YYYY-MM`) a row is filed under, as SQL over a source
@@ -539,9 +562,9 @@ COPY (
   FROM __src
 ) TO ${quoteLiteral(options.outputPath)} (FORMAT PARQUET, COMPRESSION SNAPPY)`);
 
-  // Single-element list for the same reason the source uses one: a literal
-  // path inside a list is not glob-expanded.
-  const outputExpr = `read_parquet([${quoteLiteral(options.outputPath)}])`;
+  // Named the way the source files are, for the same reason: the path is
+  // under the user's data directory, and must read as that one file.
+  const outputExpr = `read_parquet([${fileListEntry(options.outputPath)}])`;
   const rows = await readSingleNumber(conn, `SELECT COUNT(*) FROM ${outputExpr}`);
 
   // A missing column here would mean the projection above and the contract
@@ -606,6 +629,12 @@ export async function createOwnedConnection(options: { readonly memoryGB?: numbe
     // than DuckDB's sole-tenant default.
     await conn.run(`SET memory_limit = '${String(options.memoryGB ?? 2)}GB'`);
     await conn.run(`SET threads = ${String(options.threads ?? 2)}`);
+    // The session's zone is the machine's, and one read of several files
+    // (`union_by_name`) casts a naive TIMESTAMP column to TIMESTAMPTZ in it
+    // when another file has the column with a zone: that file's rows moved by
+    // the machine's offset, across days and out of their billing period. In
+    // UTC the cast changes nothing.
+    await conn.run(`SET TimeZone = 'UTC'`);
   } catch (err: unknown) {
     try { instance.closeSync(); } catch { /* nothing to close */ }
     throw err;

@@ -436,6 +436,31 @@ describe('DataManagement — a folder of FOCUS files', () => {
     expect(within(dialog).getByLabelText<HTMLInputElement>('Folder').value).toBe('/Users/me/exports/azure');
     await within(dialog).findByText('FOCUS data found');
   });
+
+  it('says why when the folder could not be read and only the synced periods are listed', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_FOCUS_PROVIDER] });
+    const inventorySpy = vi.spyOn(api, 'getDataInventory').mockResolvedValue({
+      provider: 'azure-main',
+      periods: [{ period: '2026-05', files: [], totalSize: 10, localStatus: 'repartitioned' }],
+      totalRemoteSize: 0,
+      totalLocalPeriods: 1,
+      totalRemotePeriods: 0,
+      lastSync: null,
+      local: { periods: ['2026-05'], diskBytes: 10, oldestPeriod: '2026-05', newestPeriod: '2026-05' },
+      remoteError: 'The folder /Users/me/exports/azure does not exist. If it is on an external or network drive, connect it and try again.',
+    });
+    const { user } = renderDataManagement(api);
+    const section = await screen.findByRole('region', { name: 'Provider azure-main' });
+    const alert = await within(section).findByRole('alert');
+    expect(within(alert).getByText('The folder /Users/me/exports/azure does not exist. If it is on an external or network drive, connect it and try again.')).toBeDefined();
+    // The tier stays, and with it the way to point the provider elsewhere.
+    expect(within(section).getByRole('button', { name: 'Configure daily' })).toBeDefined();
+
+    const asked = inventorySpy.mock.calls.length;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => { expect(inventorySpy.mock.calls.length).toBeGreaterThan(asked); });
+  });
 });
 
 describe('DataManagement — Region Names', () => {

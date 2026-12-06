@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ import { logger } from '../logger/logger.js';
 import { buildSource } from '../query/builder.js';
 import { getDataInventory } from '../sync/data-inventory.js';
 import { focusAccountNamesPath, mergeFocusAccountNames, readFocusAccountNames } from '../sync/focus-account-names.js';
-import { canonicalizeFocusFiles, FocusCanonicalizeError, GENERIC_FOCUS_DIALECT, readRows } from '../sync/focus-canonicalize.js';
+import { canonicalizeFocusFiles, createOwnedConnection, FocusCanonicalizeError, GENERIC_FOCUS_DIALECT, readRows } from '../sync/focus-canonicalize.js';
 import { REQUIRED_FOCUS_COLUMNS } from '../sync/focus-contract.js';
 import { createFocusFolderStore, FocusFolderError, focusFolderKey, focusIndexPath, listFocusFolder, scanFocusFolder } from '../sync/focus-folder.js';
 import type { FocusRowReader } from '../sync/focus-folder.js';
@@ -226,6 +226,74 @@ describe('canonicalizeFocusFiles on any vendor\'s FOCUS files', () => {
       missingColumns: ['BilledCost', 'EffectiveCost', 'ChargeCategory'],
     });
   });
+
+  it('reads the file it is given, not the ones its name matches as a glob', async () => {
+    const dir = await freshDir('glob');
+    // Read as glob syntax, `run[12]` is `run1` or `run2`.
+    const asked = await writeParquet(join(dir, 'run[12]', 'part.parquet'), chargeRow({ charge: '2026-05-01', cost: 1 }));
+    await writeParquet(join(dir, 'run1', 'part.parquet'), [
+      chargeRow({ charge: '2026-05-01', cost: 100 }),
+      chargeRow({ charge: '2026-05-02', cost: 100 }),
+      chargeRow({ charge: '2026-05-03', cost: 100 }),
+    ].join(' UNION ALL '));
+
+    const { output, result } = await canonicalize([asked], 'parquet');
+    expect(result.rows).toBe(1);
+    const [row] = await rowsOf(`SELECT SUM(BilledCost) AS billed FROM read_parquet('${output}')`);
+    expect(Number(row?.['billed'])).toBe(1);
+
+    // The folder listing asks each file the same way: 1 row and 3, not 3 twice.
+    const listing = await listFocusFolder({ folder: dir, readRows: reader });
+    expect(listing.periods.map(p => [p.period, p.rows, p.files.length])).toEqual([['2026-05', 4, 2]]);
+  });
+
+  it('reads a text timestamp at the instant its offset gives', async () => {
+    const dir = await freshDir('offsets');
+    const file = join(dir, 'charges.csv');
+    await writeFile(file, [
+      'ChargePeriodStart,BilledCost,EffectiveCost,ServiceName,ChargeCategory,label',
+      // 04:30 on June 1st, UTC.
+      '2026-05-31T23:30:00-05:00,1,1,Widgets,Usage,west',
+      // 23:30 on May 31st, UTC.
+      '2026-06-01T01:30:00+02:00,1,1,Widgets,Usage,east',
+      '2026-05-31T23:30:00Z,1,1,Widgets,Usage,utc',
+      '2026-05-31 23:30:00,1,1,Widgets,Usage,bare',
+    ].join('\n'));
+
+    const may = await canonicalize([file], 'csv', '2026-05');
+    expect(await rowsOf(`SELECT label, strftime(ChargePeriodStart, '%Y-%m-%d %H:%M') AS at FROM read_parquet('${may.output}') ORDER BY 1`)).toEqual([
+      { label: 'bare', at: '2026-05-31 23:30' },
+      { label: 'east', at: '2026-05-31 23:30' },
+      { label: 'utc', at: '2026-05-31 23:30' },
+    ]);
+    // The listing files each row under the same period the rewrite does.
+    const listing = await listFocusFolder({ folder: dir, readRows: reader });
+    expect(listing.periods.map(p => [p.period, p.rows])).toEqual([['2026-06', 1], ['2026-05', 3]]);
+  });
+
+  it('reads files whose timestamps differ in type together, on a connection of its own', async () => {
+    const dir = await freshDir('mixed-zones');
+    // One vendor writes the column with a zone, another without. Read
+    // together, the second is cast to the first's type in the session's zone:
+    // the sync's own connection is in UTC, where that changes nothing.
+    const zoned = await writeParquet(join(dir, 'zoned.parquet'),
+      `SELECT TIMESTAMPTZ '2026-05-01 00:00:00+00' AS BillingPeriodStart, TIMESTAMPTZ '2026-05-31 23:30:00+00' AS ChargePeriodStart, `
+      + `1::DOUBLE AS BilledCost, 1::DOUBLE AS EffectiveCost, 'Widgets' AS ServiceName, 'Usage' AS ChargeCategory`);
+    const naive = await writeParquet(join(dir, 'naive.parquet'), chargeRow({ billing: '2026-05-01', charge: '2026-05-31 23:30:00', cost: 2 }));
+
+    const owned = await createOwnedConnection();
+    try {
+      expect((await readRows(owned.connection, `SELECT current_setting('TimeZone')`, 1))[0]?.[0]).toBe('UTC');
+      const output = join(await freshDir('out'), 'part-0.parquet');
+      const result = await canonicalizeFocusFiles({
+        files: [zoned, naive], format: 'parquet', outputPath: output, dialect: GENERIC_FOCUS_DIALECT, period: '2026-05', connection: owned.connection,
+      });
+      expect(result.rows).toBe(2);
+      expect(await rowsOf(`SELECT DISTINCT strftime(ChargePeriodStart, '%Y-%m-%d %H:%M') AS at FROM read_parquet('${output}')`)).toEqual([{ at: '2026-05-31 23:30' }]);
+    } finally {
+      owned.close();
+    }
+  });
 });
 
 describe('listFocusFolder', () => {
@@ -317,6 +385,30 @@ describe('listFocusFolder', () => {
     expect(fourth.statements.length).toBeGreaterThan(0);
   });
 
+  it('asks no more files at once than its caller allows', async () => {
+    const folder = await freshDir('probe-limit');
+    for (const name of ['a', 'b', 'c']) await place(azureParquet, folder, `${name}.parquet`);
+    let inFlight = 0;
+    let most = 0;
+    const counting: FocusRowReader = async (sql, columns) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      try {
+        return await readRows(conn, sql, columns.length);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    // A sync's one connection runs one statement at a time.
+    await listFocusFolder({ folder, readRows: counting, probeConcurrency: 1 });
+    expect(most).toBe(1);
+
+    most = 0;
+    await listFocusFolder({ folder, readRows: counting });
+    expect(most).toBe(3);
+  });
+
   it('marks a period stale when one of its files is removed', async () => {
     const folder = await freshDir('removal');
     await place(azureParquet, folder, 'a.parquet');
@@ -340,6 +432,20 @@ describe('listFocusFolder', () => {
       readRows: () => Promise.reject(stopped),
       isEngineFailure: err => err === stopped,
     })).rejects.toBe(stopped);
+  });
+
+  // Permission bits stop neither Windows nor root.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('names the entry it may not read, not the folder that holds it', async () => {
+    const folder = await freshDir('locked');
+    await place(azureParquet, folder, 'may.parquet');
+    const locked = join(folder, 'private');
+    await mkdir(locked);
+    await chmod(locked, 0o000);
+    try {
+      await expect(scanFocusFolder(folder)).rejects.toThrow(`CostGoblin is not allowed to read ${locked}.`);
+    } finally {
+      await chmod(locked, 0o755);
+    }
   });
 
   it('says so when the folder is not there', async () => {
@@ -468,5 +574,19 @@ describe('syncFocusFolderPeriods', () => {
     // The verdict is kept, so the file is not read again while it stays the same.
     const index: unknown = JSON.parse(await readFile(focusIndexPath(dataDir, provider), 'utf-8'));
     expect(index).toMatchObject({ version: 1, folder, files: { 'notes.csv': { periods: {} } } });
+
+    // The reason given is the latest run's file, not the note that an earlier
+    // run was set aside: that one explains no empty listing.
+    const runs = await freshDir('empty-runs');
+    const range = join(runs, 'export', '20260501-20260531');
+    await place(azureParquet, range, 'run-early', 'part.parquet');
+    await mkdir(join(range, 'run-late'), { recursive: true });
+    const late = join(range, 'run-late', 'notes.csv');
+    await writeFile(late, 'date,what\n2026-05-01,hello\n');
+    const later = new Date(Date.now() + 60_000);
+    await utimes(late, later, later);
+    await expect(inventory(runs, await freshDir('empty-runs-data'))).rejects.toThrow(
+      `No FOCUS data found in ${runs}. export/20260501-20260531/run-late/notes.csv is left out: it has no ChargePeriodStart column, so it is not a FOCUS cost and usage file.`,
+    );
   });
 });

@@ -204,11 +204,17 @@ export async function scanFocusFolder(folder: string): Promise<FocusFolderScan> 
   } catch (err: unknown) {
     if (err instanceof FocusFolderError) throw err;
     const code = isStringRecord(err) ? err['code'] : undefined;
+    // What the failure is about: the folder, or an entry below it (a
+    // subfolder the user may not read, a file removed mid-walk). Naming the
+    // folder for those would send the user after a folder that is there.
+    const failedPath = isStringRecord(err) && typeof err['path'] === 'string' ? err['path'] : folder;
     if (code === 'ENOENT' || code === 'ENOTDIR') {
-      throw new FocusFolderError(`The folder ${folder} does not exist. If it is on an external or network drive, connect it and try again.`);
+      throw new FocusFolderError(failedPath === folder
+        ? `The folder ${folder} does not exist. If it is on an external or network drive, connect it and try again.`
+        : `${failedPath} went away while the folder was being read. Try again once nothing is writing to ${folder}.`);
     }
     if (code === 'EACCES' || code === 'EPERM') {
-      throw new FocusFolderError(`CostGoblin is not allowed to read ${folder}. Check the folder's permissions (on macOS, also System Settings > Privacy & Security > Files and Folders).`);
+      throw new FocusFolderError(`CostGoblin is not allowed to read ${failedPath}. Check the folder's permissions (on macOS, also System Settings > Privacy & Security > Files and Folders).`);
     }
     throw err;
   }
@@ -393,6 +399,11 @@ export interface FocusFolderListOptions {
   /** True for a failure that says nothing about the file being read (the
    *  query engine stopped, the query was cancelled): it fails the listing. */
   readonly isEngineFailure?: ((err: unknown) => boolean) | undefined;
+  /** Files asked at once (default 4). Each is a DuckDB call in flight, which
+   *  holds a thread of its process's libuv pool: a caller whose `readRows`
+   *  runs them on one connection gains nothing past 1, since the connection
+   *  runs them one after the other while each holds its thread. */
+  readonly probeConcurrency?: number | undefined;
 }
 
 /** Where a provider's per-file answers are kept. */
@@ -415,14 +426,19 @@ function plural(count: number, noun: string): string {
   return `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
 }
 
-/** Files read at once while indexing: each is one scan of one file. */
-const PROBE_CONCURRENCY = 4;
+/** Files read at once while indexing, unless the caller says otherwise: each
+ *  is one scan of one file, and one DuckDB call in flight. */
+const DEFAULT_PROBE_CONCURRENCY = 4;
+
+/** What follows a file's path in the issue that says why it was left out. */
+const FILE_LEFT_OUT = ' is left out: ';
 
 async function probeAll(
   files: readonly FocusFolderFile[],
   known: FocusIndex,
   readRows: FocusRowReader,
   isEngineFailure: (err: unknown) => boolean,
+  concurrency: number,
 ): Promise<{ index: Record<string, IndexedFile>; probed: number }> {
   const index: Record<string, IndexedFile> = {};
   const pending: FocusFolderFile[] = [];
@@ -442,7 +458,7 @@ async function probeAll(
       index[file.relPath] = await probeFile(file, readRows, isEngineFailure);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(PROBE_CONCURRENCY, pending.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, Math.floor(concurrency)), pending.length) }, worker));
   return { index, probed: pending.length };
 }
 
@@ -456,7 +472,13 @@ export async function listFocusFolder(options: FocusFolderListOptions): Promise<
   const { folder, readRows, indexPath } = options;
   const scan = await scanFocusFolder(folder);
   const known = indexPath === undefined ? {} : await loadIndex(indexPath, folder);
-  const { index, probed } = await probeAll(scan.files, known, readRows, options.isEngineFailure ?? ((): boolean => false));
+  const { index, probed } = await probeAll(
+    scan.files,
+    known,
+    readRows,
+    options.isEngineFailure ?? ((): boolean => false),
+    options.probeConcurrency ?? DEFAULT_PROBE_CONCURRENCY,
+  );
   if (indexPath !== undefined && (probed > 0 || Object.keys(known).length !== scan.files.length)) {
     // Best effort: without it the next listing reads the files again.
     await saveIndex(indexPath, folder, index).catch((err: unknown) => {
@@ -475,7 +497,7 @@ export async function listFocusFolder(options: FocusFolderListOptions): Promise<
     const indexed = index[file.relPath];
     if (indexed === undefined) continue;
     if (indexed.error !== undefined) {
-      issues.push(`${file.relPath} is left out: ${indexed.error}.`);
+      issues.push(`${file.relPath}${FILE_LEFT_OUT}${indexed.error}.`);
       continue;
     }
     unfiledRows += indexed.unfiledRows;
@@ -528,6 +550,7 @@ export function createFocusFolderStore(options: {
   readonly providerName: ProviderName;
   readonly readRows: FocusRowReader;
   readonly isEngineFailure?: ((err: unknown) => boolean) | undefined;
+  readonly probeConcurrency?: number | undefined;
 }): ObjectStoreHandle {
   return {
     listFiles: async (folder: string): Promise<ManifestFileEntry[]> => {
@@ -536,9 +559,14 @@ export function createFocusFolderStore(options: {
         readRows: options.readRows,
         indexPath: focusIndexPath(options.dataDir, options.providerName),
         isEngineFailure: options.isEngineFailure,
+        probeConcurrency: options.probeConcurrency,
       });
       if (listing.periods.length === 0) {
-        const why = listing.issues[0] ?? (listing.fileCount === 0 ? 'It holds no .parquet, .csv or .csv.gz file.' : 'None of its files has a row to file under a billing period.');
+        // Why a file was left out, before a note about the folder as a whole
+        // (earlier export runs set aside), which explains no empty listing.
+        const why = listing.issues.find(issue => issue.includes(FILE_LEFT_OUT))
+          ?? listing.issues[0]
+          ?? (listing.fileCount === 0 ? 'It holds no .parquet, .csv or .csv.gz file.' : 'None of its files has a row to file under a billing period.');
         throw new FocusFolderError(`No FOCUS data found in ${folder}. ${why}`);
       }
       return [...listing.entries];

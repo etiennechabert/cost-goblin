@@ -120,6 +120,9 @@ export async function syncFocusFolderPeriods(
       folder,
       readRows: (sql, columns) => readRows(conn, sql, columns.length),
       indexPath: focusIndexPath(dataDir, providerName),
+      // One connection runs one statement at a time: asking several files at
+      // once would only hold a libuv thread of this process per waiting one.
+      probeConcurrency: 1,
     });
     for (const issue of listing.issues.slice(0, MAX_LOGGED_ISSUES)) logger.warn(`${String(providerName)}: ${issue}`);
     if (listing.issues.length > MAX_LOGGED_ISSUES) {

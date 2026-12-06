@@ -143,11 +143,33 @@ describe('a focus provider in the app', () => {
       .rejects.toThrow(`Provider "${PROVIDER}" is a folder of FOCUS files, which has a daily tier only`);
   });
 
-  it('reports a folder that is gone as it is, with no sign-in advice', async () => {
+  it('reports a folder that is gone before any sync as it is, on an inventory that still renders', async () => {
     const folder = await azureFolder();
     const h = await focusApp(folder);
     await rm(folder, { recursive: true });
-    await expect(h.ipc.invoke('data:inventory', 'daily', PROVIDER))
-      .rejects.toThrow(`The folder ${folder} does not exist. If it is on an external or network drive, connect it and try again.`);
+    // Not a rejection: the tier panel, and with it Configure, must stay in
+    // reach to point the provider somewhere else. No sign-in advice either.
+    const inventory = await h.ipc.invoke('data:inventory', 'daily', PROVIDER);
+    expect(at(inventory, 'periods')).toEqual([]);
+    expect(at(inventory, 'remoteError')).toBe(`The folder ${folder} does not exist. If it is on an external or network drive, connect it and try again.`);
+  });
+
+  it('lists what was synced when the folder goes missing afterwards, and says why that is all', async () => {
+    // "credentials" in the path: the sign-in classifiers match on message
+    // text, and a folder's failure names the folder.
+    const parent = await mkdtemp(join(tmpdir(), 'cg-focus-credentials-'));
+    folders.push(parent);
+    const folder = join(parent, 'export');
+    await mkdir(folder);
+    await copyFile(AZURE_CSV, join(folder, 'part_0_0001.csv'));
+    const h = await focusApp(folder);
+    const before = await h.ipc.invoke('data:inventory', 'daily', PROVIDER);
+    await h.ipc.invoke('data:sync-periods', list(at(before, 'periods', 0, 'files')), `${PROVIDER}:daily`);
+    await rm(folder, { recursive: true });
+
+    const after = await h.ipc.invoke('data:inventory', 'daily', PROVIDER);
+    expect(at(after, 'local', 'periods')).toEqual(['2026-05']);
+    expect(list(at(after, 'periods')).map(p => [at(p, 'period'), at(p, 'localStatus')])).toEqual([['2026-05', 'repartitioned']]);
+    expect(at(after, 'remoteError')).toBe(`The folder ${folder} does not exist. If it is on an external or network drive, connect it and try again.`);
   });
 });
