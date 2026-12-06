@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { asDollars } from '@costgoblin/core/browser';
+import { asDateString, asDollars } from '@costgoblin/core/browser';
 import type { CommitmentsResult } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
@@ -151,6 +151,9 @@ describe('Commitments', () => {
     expect(within(plan).getByText('3 year No Upfront Compute Savings Plan')).toBeDefined();
     expect(within(plan).getByText('83.3%')).toBeDefined();
     expect(within(section).queryByText(MOCK_SAVINGS_PLAN.id)).toBeNull();
+    // The cell's value (its tooltip, and what a CSV export writes) is the
+    // whole id; only its text is shortened.
+    expect(within(plan).getByTitle(MOCK_SAVINGS_PLAN.id).textContent).toBe('sp-compute-1');
     await user.click(within(plan).getByRole('button', { name: 'Row details' }));
     expect(within(section).getByText(MOCK_SAVINGS_PLAN.id)).toBeDefined();
     expect(within(section).getByText('ComputeSP:3yrNoUpfront')).toBeDefined();
@@ -190,6 +193,54 @@ describe('Commitments', () => {
     await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
     expect(within(section).queryByRole('row', { name: /ri-mysql-1/ })).toBeNull();
     expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+  });
+
+  it('marks unused cost in red only where it is half a cent or more', async () => {
+    renderCommitments();
+    await loaded();
+    expect(within(tile('Unused commitment')).getByText('$1.0k').className).toContain('text-negative');
+    const byType = screen.getByRole('table', { name: 'Commitments by type' });
+    expect(within(within(byType).getByRole('row', { name: /^Savings Plan/ })).getByText('$1.0k').className).toContain('text-negative');
+    cleanup();
+
+    renderCommitments(withOverview(base => ({
+      ...base,
+      totals: { ...base.totals, unusedCost: asDollars(0.0004) },
+      byType: base.byType.map(t => ({ ...t, unusedCost: asDollars(t.unusedCost > 0 ? 0.0004 : 0) })),
+      commitments: [MOCK_RESERVATION],
+      commitmentCount: 1,
+    })));
+    await loaded();
+    // A value shown as $0.00 next to "used in full" is no alarm.
+    expect(within(tile('Unused commitment')).getByText('Every commitment was used in full')).toBeDefined();
+    expect(within(tile('Unused commitment')).getByText('$0.00').className).not.toContain('text-negative');
+    const plan = within(screen.getByRole('table', { name: 'Commitments by type' })).getByRole('row', { name: /^Savings Plan/ });
+    expect(within(plan).getByText('$0.00').className).not.toContain('text-negative');
+  });
+
+  // The bars sit side by side with only the ends of the axis labelled: a day
+  // left out would close the gap it should leave.
+  it('gives every day of the range a bar, an empty one where nothing was read', async () => {
+    renderCommitments();
+    await loaded();
+    // The mock answers two days of March, for the range Feb 16 to Mar 18.
+    for (const title of ['Eligible usage, at on-demand cost', 'Commitment cost']) {
+      const chart = screen.getByRole('region', { name: title });
+      expect(within(chart).getByText('Feb 16')).toBeDefined();
+      expect(within(chart).getByText('Mar 18')).toBeDefined();
+    }
+  });
+
+  it('gives every week of the range a bar in Weekly, the newest one included', async () => {
+    const { user } = renderCommitments(withOverview(base => ({ ...base, series: base.series.slice(0, 1).map(p => ({ ...p, date: asDateString('2026-03-02') })) })));
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    // Feb 16 to Mar 22: weeks 8 to 12, the mock answering week 10 alone.
+    await waitFor(() => {
+      const chart = screen.getByRole('region', { name: 'Commitment cost' });
+      expect(within(chart).getByText('W8 2026')).toBeDefined();
+      expect(within(chart).getByText('W12 2026')).toBeDefined();
+    });
   });
 
   it('says so when the list is the head of a longer one', async () => {

@@ -135,7 +135,11 @@ interface LedgerOptions {
  *  - A line whose period is reported whole keeps its own cost, exactly. One
  *    still running is worth the fee accrued so far less the usage paid so far.
  *  - That amount is put on the days by where the idle part falls: the fee
- *    accrued on a day less the usage paid that day (`line_days`).
+ *    accrued on a day less the usage paid that day (`line_days`). A line with
+ *    no idle day (it cost nothing, or less) goes on its days by their length
+ *    instead, never by the fee accrued: for a commitment that cost nothing
+ *    that share is 0 / 0, which DuckDB reads as NaN, and one NaN makes the
+ *    SUM of its whole bucket NaN.
  *
  *  Commitment rows are read over the whole billing periods the range touches
  *  (a line's period starts before the range does); on-demand rows only over
@@ -146,6 +150,9 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
   const rows = `${COMMITMENT_USAGE_SQL} AND (commitment_status IN ('Used', 'Unused') OR ${inRange})`;
   const where = opts.describe ? `(${rows}) OR (charge_category = 'Purchase' AND commitment_id <> '')` : rows;
   const line = 'provider, commitment_id, commitment_type, line_start, line_end';
+  // The seconds of a day that fall in its line's charge period: never 0, a
+  // line's days being those its period reaches into.
+  const daySeconds = '(epoch(LEAST(d.line_end, d.day + INTERVAL 1 DAY)) - epoch(GREATEST(d.line_start, CAST(d.day AS TIMESTAMP))))';
   return `
     WITH lines AS MATERIALIZED (
       SELECT
@@ -209,7 +216,8 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
     line_days AS (
       SELECT
         d.*,
-        d.fee * (epoch(LEAST(d.line_end, d.day + INTERVAL 1 DAY)) - epoch(GREATEST(d.line_start, CAST(d.day AS TIMESTAMP))))
+        ${daySeconds} AS day_seconds,
+        d.fee * ${daySeconds}
           / (epoch(d.line_end) - epoch(d.line_start)) AS accrued,
         COALESCE(p.used_cost, 0) AS used_cost
       FROM line_dates d
@@ -222,7 +230,8 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
         GREATEST(accrued - used_cost, 0) AS idle,
         SUM(GREATEST(accrued - used_cost, 0)) OVER line AS idle_total,
         SUM(accrued) OVER line AS accrued_total,
-        SUM(used_cost) OVER line AS used_total
+        SUM(used_cost) OVER line AS used_total,
+        SUM(day_seconds) OVER line AS seconds_total
       FROM line_days
       WINDOW line AS (PARTITION BY ${line})
     ),
@@ -236,7 +245,7 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
           WHEN CAST(line_end - INTERVAL 1 MICROSECOND AS DATE) <= last_full_day THEN line_cost
           WHEN accrued_total - used_total > ${UNUSED_NOISE} * accrued_total THEN accrued_total - used_total
           ELSE 0
-        END * CASE WHEN idle_total > 0 THEN idle / idle_total ELSE accrued / accrued_total END AS unused_cost
+        END * CASE WHEN idle_total > 0 THEN idle / idle_total ELSE day_seconds / seconds_total END AS unused_cost
       FROM line_totals
       WHERE day BETWEEN ${opts.start} AND ${opts.end}
     )`;

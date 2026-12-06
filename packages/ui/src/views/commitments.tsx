@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CommitmentCoverageRow,
   CommitmentRow,
+  CommitmentSeriesPoint,
   CommitmentTotals,
   CommitmentTypeTotals,
   CommitmentsResult,
   Dimension,
   DimensionId,
 } from '@costgoblin/core/browser';
-import { asDimensionId, commitmentMetrics } from '@costgoblin/core/browser';
+import { EMPTY_COMMITMENT_TOTALS, asDateString, asDimensionId, commitmentMetrics } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useSeriesColors } from '../hooks/use-palette.js';
@@ -16,6 +17,7 @@ import { useQuery } from '../hooks/use-query.js';
 import { useViewDateRange } from '../hooks/use-view-date-range.js';
 import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
 import type { SeriesColors } from '../lib/palette.js';
+import { fillRangeBuckets } from '../lib/period-fill.js';
 import type { TableColumn } from '../lib/table-types.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 import { DataTable } from '../components/data-table.js';
@@ -59,11 +61,18 @@ function Tile({ label, value, detail, tone }: Readonly<TileProps>) {
   );
 }
 
+/** Whether an unused cost is worth calling unused: half a cent or more, the
+ *  least that shows as other than $0.00. Providers write lines far smaller
+ *  than that. */
+function hasUnused(row: { readonly unusedCost: number }): boolean {
+  return row.unusedCost >= 0.005;
+}
+
 /** Where the unused cost sits. An export that writes CommitmentDiscountStatus
  *  without CommitmentDiscountId has unused cost and no commitment to list. */
-function unusedDetail(unusedCost: number, unusedCount: number, capped: boolean): string {
+function unusedDetail(totals: CommitmentTotals, unusedCount: number, capped: boolean): string {
   if (unusedCount > 0) return `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
-  return unusedCost >= 0.005 ? 'On lines that name no commitment' : 'Every commitment was used in full';
+  return hasUnused(totals) ? 'On lines that name no commitment' : 'Every commitment was used in full';
 }
 
 function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean }>) {
@@ -95,8 +104,8 @@ function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: Co
       <Tile
         label="Unused commitment"
         value={formatDollars(totals.unusedCost)}
-        detail={unusedDetail(totals.unusedCost, unusedCount, unusedCountCapped)}
-        tone={totals.unusedCost > 0 ? 'negative' : undefined}
+        detail={unusedDetail(totals, unusedCount, unusedCountCapped)}
+        tone={hasUnused(totals) ? 'negative' : undefined}
       />
     </div>
   );
@@ -126,7 +135,7 @@ function TypeTable({ types }: Readonly<{ types: readonly CommitmentTypeTotals[] 
               <tr key={t.type} className="border-b border-border-subtle last:border-b-0">
                 <th scope="row" className="px-4 py-2 text-left font-medium text-text-primary">{t.type}</th>
                 <td className="px-4 py-2 text-right tabular-nums text-text-primary">{formatDollars(m.commitmentCost)}</td>
-                <td className={`px-4 py-2 text-right tabular-nums ${t.unusedCost > 0 ? 'text-negative' : 'text-text-secondary'}`}>{formatDollars(t.unusedCost)}</td>
+                <td className={`px-4 py-2 text-right tabular-nums ${hasUnused(t) ? 'text-negative' : 'text-text-secondary'}`}>{formatDollars(t.unusedCost)}</td>
                 <td className="px-4 py-2 text-right tabular-nums text-text-primary">{rate(m.utilization)}</td>
                 <td className="px-4 py-2 text-right tabular-nums text-text-secondary">{formatDollars(t.coveredOnDemandCost)}</td>
                 <td className={`px-4 py-2 text-right tabular-nums ${m.netSavings < 0 ? 'text-negative' : 'text-positive'}`}>{formatDollars(m.netSavings)}</td>
@@ -155,19 +164,32 @@ const USE_SERIES: readonly SegmentSeries[] = [
   { key: 'unused', label: 'Unused', color: 'var(--color-negative)' },
 ];
 
-function buildCharts(result: CommitmentsResult, typeColor: SeriesColors): Charts {
+function emptyPoint(date: string): CommitmentSeriesPoint {
+  return { date: asDateString(date), ...EMPTY_COMMITMENT_TOTALS, coveredByType: {} };
+}
+
+function buildCharts(
+  result: CommitmentsResult,
+  typeColor: SeriesColors,
+  range: { readonly start: string; readonly end: string },
+  granularity: Granularity,
+): Charts {
   // The types are series like any dashboard's, colored by name; the on-demand
   // part and the used/unused split are roles, with a color for what they mean.
   const coverageSeries: SegmentSeries[] = [
     ...result.byType.map((t): SegmentSeries => ({ key: t.type, label: `Covered: ${t.type}`, color: typeColor(t.type) })),
     { key: ON_DEMAND_KEY, label: 'On demand', color: ON_DEMAND_COLOR },
   ];
-  const coverageBars = result.series.map((p): SegmentBar => ({
+  // The result has no point for a day, week or month with nothing in it. The
+  // bars sit side by side under an axis labelled at its two ends only, so
+  // each bucket of the range gets one, as on the dashboards' bar chart.
+  const points = fillRangeBuckets(result.series, range, granularity, emptyPoint);
+  const coverageBars = points.map((p): SegmentBar => ({
     date: p.date,
     values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost },
     note: `Coverage ${rate(commitmentMetrics(p).coverage)}`,
   }));
-  const useBars = result.series.map((p): SegmentBar => ({
+  const useBars = points.map((p): SegmentBar => ({
     date: p.date,
     values: { used: p.usedCost, unused: p.unusedCost },
     note: `Utilization ${rate(commitmentMetrics(p).utilization)}`,
@@ -229,7 +251,9 @@ function toCommitmentView(row: CommitmentRow): CommitmentView {
 }
 
 const COMMITMENT_COLUMNS: readonly TableColumn<CommitmentView>[] = [
-  { id: 'id', header: 'Commitment', accessorFn: r => shortCommitmentId(r.id), mono: true, truncate: true },
+  // The whole id is the value, so a CSV export can be matched back to the
+  // provider's console; the cell shows the part that tells two apart.
+  { id: 'id', header: 'Commitment', accessorFn: r => r.id, cell: (_v, r) => shortCommitmentId(r.id), mono: true, truncate: true },
   { id: 'type', header: 'Type', accessorFn: r => r.type },
   { id: 'details', header: 'Details', accessorFn: r => (r.description.length > 0 ? r.description : r.skuMeter), truncate: true },
   { id: 'service', header: 'Service', accessorFn: r => r.service, truncate: true },
@@ -271,13 +295,6 @@ function ErrorBox({ message }: Readonly<{ message: string }>) {
       {message}
     </div>
   );
-}
-
-/** Whether a commitment's unused cost is worth calling unused: half a cent
- *  or more, the least that shows as other than $0.00. Providers write lines
- *  far smaller than that. */
-function hasUnused(row: { readonly unusedCost: number }): boolean {
-  return row.unusedCost >= 0.005;
 }
 
 function hasActivity(totals: CommitmentTotals): boolean {
@@ -343,7 +360,10 @@ export function Commitments() {
     [overview],
   );
   const typeColor = useSeriesColors(typeSeries);
-  const charts = useMemo(() => (overview === null ? null : buildCharts(overview, typeColor)), [overview, typeColor]);
+  const charts = useMemo(
+    () => (overview === null ? null : buildCharts(overview, typeColor, { start: dateRange.start, end: dateRange.end }, granularity)),
+    [overview, typeColor, dateRange.start, dateRange.end, granularity],
+  );
   const commitments = useMemo(() => (overview === null ? [] : overview.commitments.map(toCommitmentView)), [overview]);
   const shownCommitments = useMemo(() => (unusedOnly ? commitments.filter(hasUnused) : commitments), [commitments, unusedOnly]);
   const unusedCount = useMemo(() => commitments.filter(hasUnused).length, [commitments]);

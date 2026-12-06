@@ -154,6 +154,18 @@ const APRIL: readonly Line[] = [
   unusedLine('2026-04-14', [SP_APRIL, 'Savings Plan'], 20, '2026-04-15 00:00:00'),
 ];
 
+// A reservation that costs nothing and covers nothing, next to one that
+// costs 10 a day over the same three days and sat partly idle on the 2nd.
+const RI_PAID = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-paid';
+const RI_FREE = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-free';
+const FREE_MARCH: readonly Line[] = [
+  usedOn('2026-03-01', [RI_PAID, 'Reservation'], 10),
+  usedOn('2026-03-02', [RI_PAID, 'Reservation'], 4),
+  usedOn('2026-03-03', [RI_PAID, 'Reservation'], 10),
+  unusedLine('2026-03-01', [RI_PAID, 'Reservation'], 6, '2026-03-04 00:00:00'),
+  unusedLine('2026-03-01', [RI_FREE, 'Reservation'], 0, '2026-03-04 00:00:00'),
+];
+
 const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags`;
@@ -218,6 +230,7 @@ describe('commitment queries (DuckDB execution)', () => {
     ], 'CommitmentDiscountId, CommitmentDiscountType, PricingUnit, ChargePeriodEnd');
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-03'), MARCH);
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-04'), APRIL);
+    await writeLines(conn, join(dataDir, 'free', 'raw', 'daily-2026-03'), FREE_MARCH);
   });
 
   afterAll(async () => {
@@ -379,6 +392,18 @@ describe('commitment queries (DuckDB execution)', () => {
       expect(await listed(APR)).toEqual([[RI_APRIL, 116.5, 6], [SP_APRIL, 15, 5]]);
       // A range before the line's idle days lists the reservation as used in full.
       expect(await listed({ start: asDateString('2026-03-01'), end: asDateString('2026-03-10') })).toEqual([[RI_MARCH, 100, 0]]);
+    });
+
+    it('leaves the others their unused cost next to a commitment that cost nothing', async () => {
+      // ri-free's line is 0 and nothing drew on it: there is no fee to put on
+      // its days, and no share of one to work out.
+      const free = provider('free', ['2026-03']);
+      const range: DateRange = { start: asDateString('2026-03-01'), end: asDateString('2026-03-03') };
+      const { totals, series: points } = await series(range, undefined, free);
+      expect(points.map(p => [p.date, p.unusedCost])).toEqual([['2026-03-01', 0], ['2026-03-02', 6], ['2026-03-03', 0]]);
+      expect(totals.unusedCost).toBe(6);
+      const listRows = await run(buildCommitmentListQuery({ dateRange: range }, opts(free)));
+      expect(listRows.map(r => [r['commitment_id'], r['unused_cost']])).toEqual([[RI_PAID, 6], [RI_FREE, 0]]);
     });
   });
 
