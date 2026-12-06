@@ -68,6 +68,8 @@ export { ViewsLoadError } from './components/views-load-error.js';
 export { CostScopeLoadError } from './components/cost-scope-load-error.js';
 export { CostOverview } from './views/cost-overview.js';
 export { CostTrends } from './views/cost-trends.js';
+export { WhatChanged } from './views/what-changed.js';
+export type { DigestTarget } from './views/what-changed.js';
 export { MissingTags } from './views/missing-tags.js';
 export { Savings } from './views/savings.js';
 export { Baselines } from './views/baselines.js';

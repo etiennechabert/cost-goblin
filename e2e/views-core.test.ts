@@ -372,6 +372,72 @@ test.describe('Cost Trends', () => {
 });
 
 // ---------------------------------------------------------------------------
+// What changed
+// ---------------------------------------------------------------------------
+test.describe('What changed', () => {
+  const periodHeading = (name: string): Locator => page.getByRole('heading', { level: 1, name, exact: true });
+
+  test.beforeAll(async () => {
+    await navigateToText(page, 'What changed', 'Unusual days and the biggest moves');
+  });
+
+  test('opens on the newest week with settled data', async () => {
+    // The fixture clock is Monday March 2: with two days of freshness lag the
+    // newest settled day is Saturday February 28, in a week still running.
+    await expect(periodHeading('W9 2026')).toBeVisible();
+    await expect(page.getByText('Through Sat, Feb 28: this week is still running.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Unusual days \(\d+\)$/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Biggest movers \(\d+\)$/ })).toBeVisible();
+    await expect(page.getByText(/^Against Feb 16 to Feb 21, by \$/)).toBeVisible();
+    await expectVisibleData(page);
+    await screenshot(page, 'what-changed-week');
+  });
+
+  test('steps week to week and month to month', async () => {
+    await page.getByRole('button', { name: 'Previous week', exact: true }).click();
+    await expect(periodHeading('W8 2026')).toBeVisible();
+    await expect(page.getByText(/^Against Feb 9 to Feb 15, by \$/)).toBeVisible();
+    await expect(page.getByText(/still running/)).toHaveCount(0);
+
+    // A bar of the strip jumps to its period, and marks it.
+    const strip = page.getByLabel('Recent periods');
+    await strip.getByRole('button', { name: /^W6 2026: / }).click();
+    await expect(periodHeading('W6 2026')).toBeVisible();
+    await expect(strip.getByRole('button', { name: /^W6 2026: / })).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+    await expect(periodHeading('Feb 2026')).toBeVisible();
+    // February is over at the newest settled day: it is compared with all of January.
+    await expect(page.getByText(/^Against Jan 1 to Jan 31, by \$/)).toBeVisible();
+    await screenshot(page, 'what-changed-month');
+
+    // January is the first month of data: nothing earlier to compare it with.
+    await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+    await expect(periodHeading('Jan 2026')).toBeVisible();
+    await expect(page.getByText('No earlier data to compare with.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Latest', exact: true }).click();
+    await expect(periodHeading('Feb 2026')).toBeVisible();
+    await page.getByRole('button', { name: 'Weekly', exact: true }).click();
+    await expect(periodHeading('W9 2026')).toBeVisible();
+  });
+
+  test('the notification preference is saved in the main process', async () => {
+    const toggle = page.getByRole('checkbox', { name: 'Notify me when a sync finds unusual spend' });
+    await expect(toggle).toBeChecked();
+    // The box follows the main process's answer, so click it (uncheck() wants
+    // the state changed by the time the click returns).
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect.poll(() => page.evaluate(() => globalThis.costgoblin.getDigestStatus())).toEqual({ notificationsEnabled: false, unseen: 0 });
+    // Back on, as the suite found it.
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect.poll(() => page.evaluate(() => globalThis.costgoblin.getDigestStatus())).toEqual({ notificationsEnabled: true, unseen: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Missing Tags
 // ---------------------------------------------------------------------------
 test.describe('Missing Tags', () => {

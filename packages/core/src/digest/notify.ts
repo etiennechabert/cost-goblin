@@ -1,0 +1,46 @@
+import type { DigestUnusualSpend } from '../types/digest.js';
+
+/** How a finding is remembered once the user has been told about it. A run
+ *  that grows by a day keeps its start, so it is not announced twice. */
+export function unusualSpendKey(finding: DigestUnusualSpend): string {
+  return [finding.dimension.id, finding.entity, finding.start].join('\u0000');
+}
+
+/** The increases the user has not been told about yet. Drops are left to the
+ *  page: nobody needs waking for spending less. */
+export function unannouncedIncreases(
+  findings: readonly DigestUnusualSpend[],
+  announced: ReadonlySet<string>,
+): DigestUnusualSpend[] {
+  return findings.filter((f) => f.excess > 0 && !announced.has(unusualSpendKey(f)));
+}
+
+export interface DigestNotificationText {
+  readonly title: string;
+  readonly body: string;
+}
+
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const shortDay = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+function formatDay(day: string): string {
+  return shortDay.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** How a value with no name reads, as the filter bar shows it. */
+const NO_VALUE_LABEL = '(none)';
+
+/** The text of the desktop notification for a scan's new findings, largest
+ *  first. Null when there are none. It names the largest only: the same
+ *  event usually shows under several dimensions, so a count would overstate
+ *  it. */
+export function digestNotificationText(findings: readonly DigestUnusualSpend[]): DigestNotificationText | null {
+  const top = findings[0];
+  if (top === undefined) return null;
+  const days = new Set(findings.map((f) => f.start));
+  const title = days.size === 1 ? `Unusual spend on ${formatDay(top.start)}` : `Unusual spend on ${String(days.size)} days`;
+  const name = top.entity === '' ? NO_VALUE_LABEL : top.entity;
+  const when = top.start === top.end ? formatDay(top.start) : `${formatDay(top.start)} to ${formatDay(top.end)}`;
+  const lead = `${top.dimension.label} ${name}: ${dollars.format(top.actual)} on ${when}, usually about ${dollars.format(top.expected)}.`;
+  return { title, body: findings.length > 1 ? `${lead} More in What changed.` : lead };
+}

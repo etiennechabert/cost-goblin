@@ -329,6 +329,8 @@ export function registerSyncHandlers(app: AppContext): void {
           // Then re-discover + recompute baselines against the refreshed data —
           // baselines read ALL providers, so every daily sync recomputes.
           app.recomputeBaselines();
+          // And look for unusual spend in the days it brought.
+          app.scanDigest();
         } else {
           // Hourly / cost-opt don't feed the daily rollup; just refresh caches.
           app.warmupBase();

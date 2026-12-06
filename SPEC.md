@@ -13,7 +13,7 @@ Named after the mythical creatures who guard treasure vaults and account for eve
 ### Business Model (Future)
 
 - **Free**: Desktop app. Full cost exploration, local data, runs on your machine.
-- **Paid** (deferred): Cloud platform. Automated anomaly detection, collaborative triage, scheduled reports, AI insights, shared dashboards. Requires server infrastructure — that's what the user pays for.
+- **Paid** (deferred): Cloud platform. Always-on anomaly detection, collaborative triage, scheduled reports, AI insights, shared dashboards. Requires server infrastructure — that's what the user pays for. (The desktop app detects unusual spend locally, after each sync: the What Changed Digest.)
 
 This spec covers the **free desktop app** only. The architecture is designed so the core logic can be shared with a future web backend.
 
@@ -683,6 +683,28 @@ Compares costs between the current period and the previous equivalent period.
 - Shows only items exceeding both thresholds. An item with no cost in the previous period (new spend, or a new credit) has no ratio to compare: it exceeds any percentage threshold, and its change shows as +100% / -100%.
 - Clicking a bubble navigates to entity detail.
 
+#### Feature: What Changed Digest (MVP)
+
+Answers "what changed in my bill?" for any week or month, without the user picking a dimension or a threshold, and tells them after a sync when something new stands out. Everything is computed locally, from the data on the machine.
+
+**Layout:**
+- Period navigation: Weekly / Monthly toggle (ISO weeks and calendar months, UTC like the billing days), previous / next arrows, a Latest button, and a strip of the last twelve periods' totals to jump from.
+- Summary: the period's total and its change against the previous period. A period still running is counted through its newest day with data and compared with as many days of the previous one.
+- Unusual days: runs of consecutive days on which one value of one dimension cost far more or less than usual, grouped by the days they cover (one event usually shows under a service, its account and its region), each with what it cost, what it usually costs and a sparkline.
+- Biggest movers: the values whose cost over the period moved most against the previous one, with new and gone spend marked. The ten biggest show; a button shows the rest.
+- Filters: direction (All / Increases / Decreases) and dimension.
+
+**Behavior:**
+- Every enabled dimension is looked at, one per physical column, except the resource-level ones (`resource_id`, `description`). A dimension with a single value in the data is left out: it only repeats the total.
+- A day is unusual when it is off, the same way, from both the median of the same weekday over the eight weeks before and the median of the seven days before, by at least 3.5 spreads (a MAD-based spread, never read below 10% of the usual cost) and by at least 1% of a typical day's total (and $5). A weekly rhythm is therefore usual, and so is a level the value moved to a few days ago: a move to a new level is one run, which ends once most of the week before is at that level.
+- A charge that also stood above usual on the same day of one of the two months before (a day either side counts) is a recurring monthly charge and is not listed.
+- A day counts as having data only when the month it is in was synced: a month's export holds a few late charges dated in other months, which are no data for those months. A day without data is neither judged nor used as history, and a day is judged only against at least four earlier days of each kind. The page opens on the newest period that has data, which is older than the freshness lag when the last sync is.
+- A mover is listed when it moved by at least 1% of the period's total (and $10) and by at least 10% of its own previous cost; new and gone spend have no ratio and need only the dollar amount.
+- A digest is always computed from the data as it is now, capped at the cost scope's freshness lag: nothing about a past period is stored, so a changed alias, cost scope or late billing correction shows at once. One query reads every dimension (grouping sets), from the rollup when it serves the range.
+- After a daily sync, once the rollup re-roll it started has settled, a scan looks at the days since the last scan (a week at least, a month at most) for unusual increases the user has not been told about. New ones show as one desktop notification naming the largest, and mark the page's header button until the page is opened. Clicking the notification opens the week it names. The notification can be turned off on the page (per workspace); what was announced is remembered in `state/digest.json`.
+
+Out of scope here, and still part of the paid tier's anomaly detection: a triage workflow on findings (status, comments, ticket links), and anything that runs when the app is closed.
+
 #### Feature: Missing Tags View (MVP)
 
 Identifies cloud resources lacking cost-allocation tags.
@@ -866,7 +888,7 @@ Data principles when built:
 
 #### Automated Anomaly Detection (Maybe Later — Paid)
 
-Server-side scheduler running statistical analysis on (product × service) combinations. P10/P90 bands, rolling averages, potential savings. Triage workflow with comments, status, Jira links.
+Server-side scheduler running statistical analysis on (product × service) combinations, whether or not anyone has the app open. P10/P90 bands, rolling averages, potential savings. Triage workflow with comments, status, Jira links. The desktop app's local version, which runs after a sync and has no triage, is the What Changed Digest (MVP).
 
 #### Scheduled Reports (Maybe Later — Paid)
 

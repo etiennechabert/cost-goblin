@@ -587,11 +587,11 @@ export async function expectVisibleData(page: Page): Promise<void> {
 // "setting mode" (a full-canvas SettingsShell behind a single gear). Tests reach
 // for a page by its historical name; clickNavButton hides where it now lives:
 //
-// - View-mode pages (Trends/Findings/Tags/Explorer + custom dashboards) live in
+// - View-mode pages (What changed/Trends/Findings/Tags/Explorer + custom dashboards) live in
 //   the top-bar nav / Dashboards sidebar, only visible while NOT in setting mode.
 // - Configuration pages are tabs in the settings rail, reached by opening the
 //   gear ("Settings") and clicking the tab by its registry label.
-const DIRECT_NAV = new Set(['Trends', 'Findings', 'Tags', 'Explorer', 'Dashboards', 'Home']);
+const DIRECT_NAV = new Set(['What changed', 'Trends', 'Findings', 'Tags', 'Explorer', 'Dashboards', 'Home']);
 // Historical test name → settings rail tab label. (Views Editor is now the
 // "Dashboards" tab; Sync is the "Data & Sync" tab.)
 const SETTINGS_ITEMS: Record<string, string> = {
@@ -614,7 +614,7 @@ const LEFT_NAV_LABEL = 'Dashboards and analysis';
 const RIGHT_NAV_LABEL = 'Sync and settings';
 export const SETTINGS_NAV_LABEL = 'Settings sections';
 const NAV_SIDE: Record<string, 'left' | 'right'> = {
-  Trends: 'left', Findings: 'left', Tags: 'left', Explorer: 'left',
+  'What changed': 'left', Trends: 'left', Findings: 'left', Tags: 'left', Explorer: 'left',
   Dashboards: 'left', Home: 'left',
 };
 

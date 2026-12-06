@@ -124,18 +124,63 @@ export interface FakeProcessMetric {
   readonly memory: { readonly workingSetSize: number };
 }
 
-/** A renderer window as the broadcast helpers see it: only `webContents.send`. */
+/** A renderer window as the broadcast helpers see it: `webContents.send`,
+ *  and what bringing it forward calls. */
 export interface FakeWindow {
   readonly webContents: { readonly send: Mock<(channel: string, ...args: unknown[]) => void> };
+  readonly isMinimized: Mock<() => boolean>;
+  readonly restore: Mock<() => void>;
+  readonly show: Mock<() => void>;
+  readonly focus: Mock<() => void>;
 }
 
 const openWindows: FakeWindow[] = [];
 
 /** Open a fake window that main-process broadcasts will reach. */
 export function openFakeWindow(): FakeWindow {
-  const win: FakeWindow = { webContents: { send: vi.fn<(channel: string, ...args: unknown[]) => void>() } };
+  const win: FakeWindow = {
+    webContents: { send: vi.fn<(channel: string, ...args: unknown[]) => void>() },
+    isMinimized: vi.fn<() => boolean>(() => false),
+    restore: vi.fn<() => void>(),
+    show: vi.fn<() => void>(),
+    focus: vi.fn<() => void>(),
+  };
   openWindows.push(win);
   return win;
+}
+
+/** Whether the fake system can show notifications, and the ones shown so far. */
+export const notificationState = { supported: true };
+export const shownNotifications: Notification[] = [];
+
+/** A desktop notification as the main process builds one. `click()` stands
+ *  for the user clicking it. */
+export class Notification {
+  readonly title: string;
+  readonly body: string;
+  private readonly listeners: (() => void)[] = [];
+
+  constructor(options: { readonly title: string; readonly body: string }) {
+    this.title = options.title;
+    this.body = options.body;
+  }
+
+  static isSupported(): boolean {
+    return notificationState.supported;
+  }
+
+  on(event: string, listener: () => void): this {
+    if (event === 'click') this.listeners.push(listener);
+    return this;
+  }
+
+  show(): void {
+    shownNotifications.push(this);
+  }
+
+  click(): void {
+    for (const listener of this.listeners) listener();
+  }
 }
 
 export const BrowserWindow = {
@@ -145,6 +190,8 @@ export const BrowserWindow = {
 /** Reset every fake's calls and queued behaviour, and the `app` flags. */
 export function resetElectronFakes(): void {
   openWindows.length = 0;
+  shownNotifications.length = 0;
+  notificationState.supported = true;
   dialog.showSaveDialog.mockReset();
   dialog.showOpenDialog.mockReset();
   dialog.showMessageBox.mockReset();
@@ -159,7 +206,7 @@ export function resetElectronFakes(): void {
   electronAppState.appPath = process.cwd();
 }
 
-export const fakeElectronModule = { ipcMain, dialog, shell, app, BrowserWindow };
+export const fakeElectronModule = { ipcMain, dialog, shell, app, BrowserWindow, Notification };
 
 /** A span the fake Sentry SDK started. */
 export interface FakeSpan {
