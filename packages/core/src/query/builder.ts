@@ -4,6 +4,7 @@ import { DEFAULT_PLACEHOLDER_PATTERNS } from '../types/query.js';
 import type { DimensionId, ProviderName } from '../types/branded.js';
 import { tagDimColumn, tagSqlColumn } from '../types/branded.js';
 import { OU_PATH_SOURCE_KEY } from '../types/config.js';
+import type { ConversionCurrency } from '../types/currency.js';
 import type { CostMetric, CostScopeConfig, ExclusionRule, MarketplaceAttributionConfig, MarketplaceAttributionRule } from '../types/cost-scope.js';
 import { DEFAULT_COST_METRIC, isDraftCondition } from '../types/cost-scope.js';
 import { buildAliasSqlCase, normalizeTagValue, resolveAlias } from '../normalize/normalize.js';
@@ -14,7 +15,7 @@ import { rollupGrainColumns, rollupGrainDimensions } from '../rollup/grain.js';
 import { RESOURCE_ROLLUP_KEY_COLUMNS, resourceRollupDimensionColumns } from '../rollup/resource-rollup.js';
 import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
-import { providerColumnExprs, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
+import { providerColumnExprs, USD_RATE_COLUMN, usdAmountExpr, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -382,6 +383,10 @@ export interface ProviderSourceBranch {
   readonly name: ProviderName;
   readonly type: ProviderType;
   readonly periods?: readonly string[] | undefined;
+  /** Convert the branch's amounts (`cost`, `list_cost`) to this currency
+   *  with the rate in its own files (`USD_RATE_COLUMN`). Carried over from
+   *  the provider's `ProviderSourceSpec`. */
+  readonly convertTo?: ConversionCurrency | undefined;
 }
 
 /** One provider's query-time context: its type and what's on disk for the
@@ -398,9 +403,12 @@ export interface ProviderSourceSpec {
    *  only (see `periodsForRange`). */
   readonly periodDays?: PeriodDays | undefined;
   /** The billing currencies of the provider's daily files (ISO 4217 codes),
-   *  for `workspaceCurrencyOf`; not read for the hourly tier. Costs are
-   *  summed as the files give them: nothing here converts one. */
+   *  for `workspaceCurrencyOf`; not read for the hourly tier. */
   readonly billingCurrencies?: readonly string[] | undefined;
+  /** Set where the workspace mixes currencies and this provider's amounts
+   *  are converted for it to add up in one (`currencyConversionPlan`): every
+   *  raw read of the provider then converts them (`buildSource`). */
+  readonly convertTo?: ConversionCurrency | undefined;
 }
 
 export interface BuildSourceOptions {
@@ -483,6 +491,19 @@ function buildRawTagSelects(dimensions: DimensionsConfig): string[] {
   return selects;
 }
 
+/** The column a branch that converts its amounts divides them by, or null
+ *  for one that doesn't. A branch told to convert without a rate to do it
+ *  with is a bug in the caller (`currencyConversionPlan` names no such
+ *  provider): its amounts would pass as converted. */
+function conversionRateColumn(branch: ProviderSourceBranch): string | null {
+  if (branch.convertTo === undefined) return null;
+  const column = USD_RATE_COLUMN[branch.type];
+  if (column === null) {
+    throw new Error(`Provider ${String(branch.name)} (${branch.type}) has no exchange rate to convert its amounts to ${branch.convertTo}`);
+  }
+  return column;
+}
+
 function buildParquetSource(dataDir: string, branch: ProviderSourceBranch, tier: string): string {
   // The path components land inside a single-quoted SQL glob literal, so each
   // untrusted-shaped one is validated at this interpolation site: tier and
@@ -512,8 +533,9 @@ function buildParquetSource(dataDir: string, branch: ProviderSourceBranch, tier:
     read = `read_parquet(${wildcard}, union_by_name=true)`;
   }
   // A column absent from EVERY file is still a binder error: the columns a
-  // provider's projection may find missing get their NULL fill here.
-  return withOptionalSourceColumns(read, branch.type);
+  // provider's projection may find missing get their NULL fill here, and so
+  // does the rate a converting branch divides by.
+  return withOptionalSourceColumns(read, branch.type, conversionRateColumn(branch));
 }
 
 function buildFromClause(
@@ -580,10 +602,11 @@ export function buildSource(opts: BuildSourceOptions): string {
     costExprFor('list', tablePrefix),
     mktMatch,
   );
-  const flexColumns = slim === true ? '' : `
+  // Per branch: one that converts its amounts divides them by its rate.
+  const flexColumns = (rateColumn: string | null): string => (slim === true ? '' : `
       COALESCE(${tablePrefix}ChargeDescription, '') AS description,
       COALESCE(${tablePrefix}ConsumedQuantity, 0) AS usage_amount,
-      ${listCostExpr} AS list_cost,`;
+      ${rateColumn === null ? listCostExpr : usdAmountExpr(listCostExpr, rateColumn, tablePrefix)} AS list_cost,`);
 
   // The rate-comparison metrics (`list` and `contracted`) report a rate applied
   // to usage that actually happened. Purchase/Tax/Credit rows have no retail
@@ -611,6 +634,7 @@ export function buildSource(opts: BuildSourceOptions): string {
       ? buildFromClause(parquetSource, dimensions, orgJoinPath)
       : parquetSource;
     const typed = providerColumnExprs(branch.type, tablePrefix);
+    const rateColumn = conversionRateColumn(branch);
 
     return `SELECT
       '${sqlEscapeString(String(branch.name))}' AS provider,
@@ -620,9 +644,9 @@ export function buildSource(opts: BuildSourceOptions): string {
       ${typed.region} AS region,
       ${serviceExpr} AS service,
       COALESCE(${tablePrefix}x_ServiceCode, '') AS service_code,
-      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns}
+      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns(rateColumn)}
       COALESCE(${tablePrefix}ResourceId, '') AS resource_id,
-      ${costExpr} AS cost,
+      ${rateColumn === null ? costExpr : usdAmountExpr(costExpr, rateColumn, tablePrefix)} AS cost,
       COALESCE(${tablePrefix}ChargeCategory, '') AS charge_category,
       ${typed.pricingCategory} AS pricing_category,
       COALESCE(${tablePrefix}CommitmentDiscountStatus, '') AS commitment_status,
@@ -655,7 +679,7 @@ function resolveProviderBranches(
     const periods = periodsForRange(p, dateRange);
     const onDisk = p.availablePeriods === undefined || p.availablePeriods.length > 0;
     return {
-      branch: { name: p.name, type: p.type, periods },
+      branch: { name: p.name, type: p.type, periods, convertTo: p.convertTo },
       hasData: onDisk && !(periods.length === 0 && periodDaysKnown(p)),
     };
   });
@@ -675,7 +699,7 @@ export function providerBranchesForRange(
   dateRange: { readonly start: string; readonly end: string },
 ): ProviderSourceBranch[] {
   return providers
-    .map(p => ({ name: p.name, type: p.type, periods: p.availablePeriods === undefined ? [] : periodsForRange(p, dateRange) }))
+    .map(p => ({ name: p.name, type: p.type, convertTo: p.convertTo, periods: p.availablePeriods === undefined ? [] : periodsForRange(p, dateRange) }))
     .filter(b => b.periods.length > 0);
 }
 

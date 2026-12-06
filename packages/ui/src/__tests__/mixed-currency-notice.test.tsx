@@ -40,6 +40,21 @@ describe('MixedCurrencyNotice', () => {
     expect(text).not.toContain('Filter by provider');
   });
 
+  it('says whose amounts are converted to the workspace currency, and by what rate', () => {
+    render(<MixedCurrencyNotice currency={{ kind: 'converted', code: 'USD', from: [{ provider: GCP, codes: ['EUR'] }] }} />);
+    const text = screen.getByRole('status').textContent;
+    expect(text).toContain('Amounts are in USD: gcp-main bills in EUR.');
+    expect(text).toContain('exchange rate of each invoice month');
+    expect(text).not.toContain('without conversion');
+  });
+
+  it('comes back when a dismissed mix becomes a conversion', () => {
+    const view = render(<MixedCurrencyNotice currency={USD_AND_EUR} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    view.rerender(<MixedCurrencyNotice currency={{ kind: 'converted', code: 'USD', from: [{ provider: GCP, codes: ['EUR'] }] }} />);
+    expect(screen.getByRole('status').textContent).toContain('Amounts are in USD');
+  });
+
   it('stays dismissed until the currencies change', () => {
     const view = render(<MixedCurrencyNotice currency={USD_AND_EUR} />);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));

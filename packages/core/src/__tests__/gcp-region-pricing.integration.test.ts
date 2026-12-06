@@ -324,3 +324,103 @@ describe('AWS rows read as before', () => {
     for (const [i, r] of rows.entries()) expect(num(r['total'])).toBeCloseTo(num(expected[i]?.['total']), 6);
   });
 });
+
+/** A GCP month billed in euros: each row with the exchange rate BigQuery
+ *  writes beside it (dollar to euro, so cost / rate is dollars), put through
+ *  the real canonicalizer. `withRate: false` writes an export without the
+ *  column. */
+async function writeEuroPeriod(root: string, name: string, rows: readonly { service: string; billed: number; list: number; rate: number | null }[], withRate = true): Promise<void> {
+  const staging = join(root, `staging-${name}`);
+  await mkdir(staging, { recursive: true });
+  const values = rows.map(r => `(
+    TIMESTAMPTZ '2026-03-10 12:00:00+00', 'proj-1', 'Project 1',
+    CAST(${String(r.billed)} AS DECIMAL(38,9)), CAST(${String(r.billed)} AS DECIMAL(38,9)), CAST(${String(r.list)} AS DECIMAL(38,9)),
+    '${r.service}', 'europe-west1', 'Usage', 'standard', 'EUR', ${r.rate === null ? 'CAST(NULL AS DOUBLE)' : `CAST(${String(r.rate)} AS DOUBLE)`}
+  )`).join(',');
+  await conn.run(`COPY (
+    SELECT ChargePeriodStart, SubAccountId, SubAccountName, BilledCost, EffectiveCost, ListCost,
+      ServiceName, RegionId, ChargeCategory, PricingCategory, BillingCurrency${withRate ? ', x_CurrencyConversionRate' : ''}
+    FROM (VALUES ${values}) AS t(ChargePeriodStart, SubAccountId, SubAccountName, BilledCost, EffectiveCost, ListCost,
+      ServiceName, RegionId, ChargeCategory, PricingCategory, BillingCurrency, x_CurrencyConversionRate)
+  ) TO '${join(staging, 'shard-000000000000.parquet')}' (FORMAT PARQUET)`);
+  const out = join(root, name, 'raw', 'daily-2026-03');
+  await mkdir(out, { recursive: true });
+  await canonicalizeGcpPeriod({ stagingDir: staging, outputPath: join(out, 'part-0.parquet'), connection: conn });
+}
+
+describe('GCP amounts converted to dollars', () => {
+  const MARCH = { start: asDateString('2026-03-01'), end: asDateString('2026-03-31') };
+  const EURO_ROWS = [
+    { service: 'BigQuery', billed: 9, list: 18, rate: 0.9 },
+    { service: 'Compute Engine', billed: 4, list: 8, rate: 0.8 },
+    // No usable rate: the amount stays as billed rather than vanish.
+    { service: 'Cloud Storage', billed: 3, list: 3, rate: null },
+    { service: 'Cloud Run', billed: 2, list: 2, rate: 0 },
+  ];
+
+  async function amounts(source: string): Promise<Record<string, [number, number]>> {
+    const rows = await rowsOf(`SELECT service, SUM(cost) AS cost, SUM(list_cost) AS list FROM ${source} GROUP BY 1`);
+    return Object.fromEntries(rows.map(r => [String(r['service']), [num(r['cost']), num(r['list'])]]));
+  }
+
+  function expectAmounts(actual: Record<string, [number, number]>, expected: Record<string, [number, number]>): void {
+    expect(Object.keys(actual).sort((a, b) => a.localeCompare(b))).toEqual(Object.keys(expected).sort((a, b) => a.localeCompare(b)));
+    for (const [service, [cost, list]] of Object.entries(expected)) {
+      expect(actual[service]?.[0]).toBeCloseTo(cost, 9);
+      expect(actual[service]?.[1]).toBeCloseTo(list, 9);
+    }
+  }
+
+  it('divides cost and list cost by each row\'s own rate, only on a branch that converts', async () => {
+    const dataDir = join(tmpRoot, 'euros');
+    await writeEuroPeriod(dataDir, 'gcp', EURO_ROWS);
+    const branch = { name: asProviderName('gcp'), type: 'gcp' as const, periods: ['2026-03'] };
+
+    const billed = buildSource({ dataDir, tier: 'daily', dimensions, costMetric: 'billed', providers: [branch] });
+    expect(billed).not.toContain('x_CurrencyConversionRate');
+    expectAmounts(await amounts(billed), { BigQuery: [9, 18], 'Compute Engine': [4, 8], 'Cloud Storage': [3, 3], 'Cloud Run': [2, 2] });
+
+    const converted = buildSource({ dataDir, tier: 'daily', dimensions, costMetric: 'billed', providers: [{ ...branch, convertTo: 'USD' }] });
+    expectAmounts(await amounts(converted), { BigQuery: [10, 20], 'Compute Engine': [5, 10], 'Cloud Storage': [3, 3], 'Cloud Run': [2, 2] });
+  });
+
+  it('converts under the org-accounts join, and on the list metric', async () => {
+    const dataDir = join(tmpRoot, 'euros-org-join');
+    await writeEuroPeriod(dataDir, 'gcp', EURO_ROWS.slice(0, 2));
+    const orgAccountsPath = join(dataDir, 'org-account-tags.json');
+    await writeFile(orgAccountsPath, JSON.stringify([{ id: 'proj-1', tags: { team: 'data' }, ouPath: '/Root' }]));
+    const withFallback: DimensionsConfig = { builtIn: dimensions.builtIn, tags: [{ tagName: 'team', label: 'Team', accountTagFallback: 'team' }] };
+    const source = buildSource({
+      dataDir, tier: 'daily', dimensions: withFallback, orgAccountsPath, costMetric: 'list',
+      providers: [{ name: asProviderName('gcp'), type: 'gcp', periods: ['2026-03'], convertTo: 'USD' }],
+    });
+    expect(source).toContain('src.x_CurrencyConversionRate');
+    expectAmounts(await amounts(source), { BigQuery: [20, 20], 'Compute Engine': [10, 10] });
+  });
+
+  it('reads an export without the rate as billed, instead of failing the query', async () => {
+    const dataDir = join(tmpRoot, 'euros-no-rate');
+    await writeEuroPeriod(dataDir, 'gcp', EURO_ROWS.slice(0, 2), false);
+    const [column] = await rowsOf(`SELECT COUNT(*) AS n FROM parquet_schema('${join(dataDir, 'gcp', 'raw', 'daily-2026-03', 'part-0.parquet')}') WHERE name = 'x_CurrencyConversionRate'`);
+    expect(num(column?.['n'])).toBe(0);
+    const source = buildSource({ dataDir, tier: 'daily', dimensions, costMetric: 'billed', providers: [{ name: asProviderName('gcp'), type: 'gcp', periods: ['2026-03'], convertTo: 'USD' }] });
+    expectAmounts(await amounts(source), { BigQuery: [9, 18], 'Compute Engine': [4, 8] });
+  });
+
+  it('carries a provider\'s conversion into every query built from its spec', async () => {
+    const dataDir = join(tmpRoot, 'euros-spec');
+    await writeEuroPeriod(dataDir, 'gcp', EURO_ROWS.slice(0, 2));
+    const spec: ProviderSourceSpec = { name: asProviderName('gcp'), type: 'gcp', availablePeriods: ['2026-03'], convertTo: 'USD' };
+    expect(Object.fromEntries(await costByEntity(SERVICE, [spec], MARCH, dataDir))).toEqual({ BigQuery: 10, 'Compute Engine': 5 });
+    const daily = buildDailyCostsQuery({ groupBy: SERVICE, dateRange: MARCH, filters: {} }, opts([spec], dataDir));
+    const days = await rowsOf(daily.sql, daily.params);
+    expect(days.reduce((sum, r) => sum + num(r['cost']), 0)).toBeCloseTo(15, 9);
+  });
+
+  it('refuses to convert a provider whose export has no rate', () => {
+    expect(() => buildSource({
+      dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, costMetric: 'billed',
+      providers: [{ name: AWS_SPEC.name, type: 'aws', periods: FIXTURE_MONTHS, convertTo: 'USD' }],
+    })).toThrow(/no exchange rate/);
+  });
+});

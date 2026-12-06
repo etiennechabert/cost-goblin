@@ -216,16 +216,28 @@ the required columns below. Everything above `raw/` is provider-agnostic.
 Multi-provider caveats (v1): the pre-aggregated rollup accelerates only
 single-provider workspaces (multi-provider queries read raw via the union).
 
-**Currency.** Costs are summed as the files give them: no query converts an
-amount. The app reads each provider's `BillingCurrency` (one distinct-value
-read per billing period, kept while its files stay the same) and shows every
-amount with that currency's sign, in the views and in the MCP answers alike. A
-workspace whose files hold more than one currency (AWS in USD beside GCP in
-EUR) is *mixed*: a total across those providers adds unlike amounts, so no
-sign is shown, a notice in the header says which provider bills in what, and
-the MCP coverage banner tells the client the same. Converting to one currency
-is not built yet. A file with no `BillingCurrency` says nothing, and a
-workspace where none names one keeps the dollar sign.
+**Currency.** The app reads each provider's `BillingCurrency` (one
+distinct-value read per billing period, kept while its files stay the same)
+and shows every amount in the workspace's currency, in the views and in the
+MCP answers alike:
+
+- A workspace whose files are in one currency shows it, as billed. Nothing is
+  converted: a GCP workspace billed in EUR is in euros.
+- A workspace whose providers bill in different currencies (AWS in USD beside
+  GCP in EUR) is converted to US dollars where its files are read
+  (`buildSource`): the amounts of each provider that bills in anything else
+  are divided by the exchange rate in its own export. Google writes one per
+  invoice month (`currency_conversion_rate`, dollars to the billing currency)
+  and bills with it. A header notice and the MCP coverage banner say whose
+  amounts are converted, since they no longer match that provider's bill.
+- Where a provider that would need converting has no rate in its export (an
+  AWS account billed in another currency), nothing is converted and the
+  workspace is *mixed*: a total across providers adds unlike amounts, so no
+  sign is shown and the notice says which provider bills in what. A single
+  provider whose own files hold two currencies is mixed too.
+
+A file with no `BillingCurrency` says nothing, and a workspace where none
+names one keeps the dollar sign.
 
 Savings recommendations are the exception: Cost Optimization Hub names its own
 currency (`currency_code`), and the Savings view and the MCP savings tool write

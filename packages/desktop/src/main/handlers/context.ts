@@ -44,6 +44,8 @@ import {
   isGcpKeyFileError,
   isGcpNetworkError,
   isS3SyncDownloadFailure,
+  currencyConversionPlan,
+  withCurrencyConversion,
 } from '@costgoblin/core';
 import { buildAccountReverseMap } from './query-utils.js';
 import { applyAccountNameTransforms } from './account-name-transforms.js';
@@ -485,16 +487,25 @@ export function createAppContext(ctx: IpcContext): AppContext {
   async function getQueryProviders(tier: 'daily' | 'hourly'): Promise<readonly ProviderSourceSpec[]> {
     const config = await getConfig().catch(() => null);
     if (config === null) return [];
-    return Promise.all(config.providers.map(async provider => {
+    const specs = await Promise.all(config.providers.map(async provider => {
       const availablePeriods = await listLocalMonths(ctx.dataDir, provider.name, tier);
       // The currency is read from the daily files only: the hourly ones are
       // the same billing account's, and far larger to read for it.
-      const [periodDays, billingCurrencies] = await Promise.all([
+      const dailyPeriods = tier === 'daily' ? availablePeriods : await listLocalMonths(ctx.dataDir, provider.name, 'daily');
+      const [periodDays, dailyCurrencies] = await Promise.all([
         periodDayIndex.daysFor(provider, tier, availablePeriods),
-        tier === 'daily' ? periodDayIndex.currenciesFor(provider, tier, availablePeriods) : undefined,
+        periodDayIndex.currenciesFor(provider, 'daily', dailyPeriods),
       ]);
-      return { name: provider.name, type: provider.type, availablePeriods, periodDays, billingCurrencies };
+      return {
+        spec: { name: provider.name, type: provider.type, availablePeriods, periodDays, billingCurrencies: tier === 'daily' ? dailyCurrencies : undefined },
+        dailyCurrencies,
+      };
     }));
+    // Which providers are converted is decided from the daily files, for
+    // both tiers: an hourly read of a workspace that mixes currencies adds
+    // up in the same one as its daily reads.
+    const plan = currencyConversionPlan(specs.map(s => ({ name: s.spec.name, type: s.spec.type, billingCurrencies: s.dailyCurrencies })));
+    return withCurrencyConversion(specs.map(s => s.spec), plan);
   }
 
   // Static span options, hoisted out of the per-call closures so a query/build
