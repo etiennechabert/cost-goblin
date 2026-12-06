@@ -40,6 +40,7 @@ import type {
   DigestResult,
   DigestScanRow,
   DigestStatus,
+  DigestThresholds,
   DigestUnusualSpend,
   DimensionsConfig,
   ProviderSourceSpec,
@@ -78,6 +79,16 @@ const RESCAN_DAYS = 7;
 /** The furthest back a scan after a sync looks, however long ago the last one
  *  ran: older spend is for the page, not for a notification. */
 const MAX_SCAN_BACK_DAYS = 31;
+/** How many days before the ones it looks at a scan judges too. A finding is
+ *  remembered by the day its run starts, and a run is cut at the first day
+ *  judged: without these days, a run of several days was found again under a
+ *  later start, and announced again, each time the days looked at moved past
+ *  its first one. A move to a new level is a run of four days at most. */
+const RUN_LOOKBEHIND_DAYS = 14;
+/** A scan keeps every run it finds. Under the cap a page lists, larger drops
+ *  and runs already announced would crowd a new increase out, and it would
+ *  never be announced. */
+const SCAN_THRESHOLDS: DigestThresholds = { ...DEFAULT_DIGEST_THRESHOLDS, maxFindings: Number.POSITIVE_INFINITY };
 /** A cancelled scan (the renderer cancels pending queries on every
  *  navigation) is run again this many times. */
 const SCAN_ATTEMPTS = 4;
@@ -431,7 +442,10 @@ export class DigestStore {
       this.scanInFlight = null;
       if (this.scanAgain) {
         this.scanAgain = false;
-        void this.scan().catch(() => undefined);
+        // Nobody holds this scan's promise: its failure is logged here.
+        void this.scan().catch((err: unknown) => {
+          logger.warn(`digest: scan failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
       }
     });
     this.scanInFlight = run;
@@ -458,18 +472,31 @@ export class DigestStore {
     let start = fromLastScan < rescanFrom ? fromLastScan : rescanFrom;
     if (start < earliest) start = earliest;
 
-    const scanStart = addDays(start, -DIGEST_LOOKBACK_DAYS);
+    // Judged from earlier than `start`, so a run that began before it is
+    // found under the day it was announced by (RUN_LOOKBEHIND_DAYS).
+    const judgeFrom = addDays(start, -RUN_LOOKBEHIND_DAYS);
+    const scanStart = addDays(judgeFrom, -DIGEST_LOOKBACK_DAYS);
     const rows = await this.runScan(ctx, { start: scanStart, end });
     const index = indexDigestScan(rows);
-    const findings = findUnusualSpend({ index, dimensions: informativeDimensions(index, ctx.digestDims), judge: { start, end }, scanStart });
+    const findings = findUnusualSpend({
+      index,
+      dimensions: informativeDimensions(index, ctx.digestDims),
+      judge: { start: judgeFrom, end },
+      since: start,
+      scanStart,
+      thresholds: SCAN_THRESHOLDS,
+    });
 
+    // The furthest day a later scan can judge: its days end no earlier than
+    // this one's.
+    const forgetBefore = addDays(earliest, -RUN_LOOKBEHIND_DAYS);
     let fresh: DigestUnusualSpend[] = [];
     const state = await this.updateState((current) => {
       fresh = unannouncedIncreases(findings, new Set(Object.keys(current.announced)));
       const announced: Record<string, string> = {};
       // A finding that starts before the furthest day a scan can judge again
       // can never come back: forget it.
-      for (const [key, day] of Object.entries(current.announced)) if (day >= earliest) announced[key] = day;
+      for (const [key, day] of Object.entries(current.announced)) if (day >= forgetBefore) announced[key] = day;
       for (const finding of fresh) announced[unusualSpendKey(finding)] = finding.start;
       return { ...current, announced, unseen: current.unseen + fresh.length, scannedThrough: end };
     });

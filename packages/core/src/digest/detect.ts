@@ -242,6 +242,12 @@ export interface FindUnusualSpendInput {
   readonly dimensions: readonly DigestDimension[];
   /** The days to look for unusual spend in. */
   readonly judge: DigestDayRange;
+  /** Keep only the runs with a day on or after this one. A run is cut at the
+   *  first day of `judge`, so a caller whose days move forward from one call
+   *  to the next (the scan after a sync) starts `judge` earlier and names
+   *  its own first day here: a run that began before it then keeps its first
+   *  day, which is what it is remembered by (`unusualSpendKey`). */
+  readonly since?: DateString | undefined;
   /** The first day the scan read: earlier days are unknown, not free. */
   readonly scanStart: DateString;
   readonly thresholds?: DigestThresholds | undefined;
@@ -252,7 +258,7 @@ export interface FindUnusualSpendInput {
  *  judged nor used as history. */
 export function findUnusualSpend(input: FindUnusualSpendInput): DigestUnusualSpend[] {
   const thresholds = input.thresholds ?? DEFAULT_DIGEST_THRESHOLDS;
-  const { index, judge, scanStart } = input;
+  const { index, judge, since, scanStart } = input;
   const minImpact = unusualSpendThreshold(index, thresholds);
   const contexts: DayContext[] = [];
   for (const day of daysOf(judge)) {
@@ -266,6 +272,10 @@ export function findUnusualSpend(input: FindUnusualSpendInput): DigestUnusualSpe
   for (const dimension of input.dimensions) {
     for (const [entity, series] of index.byDimension.get(dimension.id) ?? []) {
       for (const run of runsOf(series, contexts, minImpact, thresholds)) {
+        const last = run.days.at(-1);
+        // Over before the caller's own days: judged only to find where a
+        // later run starts.
+        if (since !== undefined && (last === undefined || last.day < since)) continue;
         found.push({ dimension, entity, series, run, excess: runExcess(run) });
       }
     }
@@ -399,8 +409,11 @@ export function buildDigest(input: BuildDigestInput): DigestResult {
   const total = sumOver(index.totals, daysOf(current));
   const candidate = comparablePrevious(window, comparedThrough);
   const first = firstDataDay(index);
-  // A previous window the data only partly covers would read as a jump.
-  const previous = first !== null && first <= candidate.start ? candidate : null;
+  // A previous window the data only partly covers would read as a jump, and
+  // one with no day of data (a month that was never synced, between two that
+  // were) as everything being new.
+  const covered = first !== null && first <= candidate.start && daysOf(candidate).some((day) => index.totals.has(day));
+  const previous = covered ? candidate : null;
   const previousTotal = previous === null ? null : sumOver(index.totals, daysOf(previous));
 
   return {

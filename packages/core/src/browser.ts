@@ -108,6 +108,7 @@ export {
   widenToPeriods,
 } from './query/periods.js';
 export type { PeriodGranularity } from './query/periods.js';
-// The What changed view gates on the months its digest reads. Leaf module:
-// period math only.
-export { DIGEST_LOOKBACK_DAYS } from './digest/window.js';
+// The What changed view gates on the months its digest reads: the scan's and
+// the strip's, as the main process works them out. Leaf module: period math
+// only.
+export { digestWindow } from './digest/window.js';

@@ -12,11 +12,11 @@ import type {
   DigestUnusualSpend,
   RollupStatus,
 } from '@costgoblin/core/browser';
-import { DIGEST_LOOKBACK_DAYS, formatPeriodLabel, periodEnd, periodStart, shiftPeriodStart, trendPercentChange } from '@costgoblin/core/browser';
+import { digestWindow, formatPeriodLabel, periodEnd, periodStart, shiftPeriodStart, trendPercentChange } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useLagDays } from '../hooks/use-lag-days.js';
 import { useQuery } from '../hooks/use-query.js';
-import { daysAgo, shiftDay } from '../lib/dates.js';
+import { daysAgo } from '../lib/dates.js';
 import { EMPTY_VALUE_LABEL } from '../lib/dimensions.js';
 import { rollupGate } from '../lib/rollup-gate.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
@@ -35,8 +35,9 @@ interface WhatChangedProps {
    *  new `key` with it to move an open page there. */
   readonly target?: DigestTarget | undefined;
   readonly onEntityClick?: ((entity: string, dimension: string) => void) | undefined;
-  /** The digest reads nine weeks before its period: while the rollup for
-   *  those months is being built, the view waits rather than scan raw. */
+  /** The digest reads nine weeks before its period, and the strip's twelve
+   *  periods: while the rollup for those months is being built, the view
+   *  waits rather than scan raw. */
   readonly rollupStatus?: RollupStatus | undefined;
 }
 
@@ -430,10 +431,13 @@ export function WhatChanged({ target, onEntityClick, rollupStatus }: WhatChanged
   const gate = useMemo(
     () => {
       if (rollupStatus === undefined) return { blocked: false, selectedMonths: [], pendingMonths: [] };
-      const requestedEnd = periodEnd(requestedStart, granularity);
+      // Both of the main process's reads: the scan (nine weeks before the
+      // period) and the strip's totals, which start further back and end
+      // with the scan or after it.
+      const { scan, history } = digestWindow(granularity, requestedStart, newestDay);
       return rollupGate(rollupStatus, {
-        start: shiftDay(requestedStart, -DIGEST_LOOKBACK_DAYS),
-        end: requestedEnd < newestDay ? requestedEnd : newestDay,
+        start: scan !== null && scan.start < history.start ? scan.start : history.start,
+        end: history.end,
       });
     },
     [rollupStatus, requestedStart, granularity, newestDay],
@@ -480,9 +484,10 @@ export function WhatChanged({ target, onEntityClick, rollupStatus }: WhatChanged
   function changeGranularity(next: DigestGranularity): void {
     if (next === granularity) return;
     // Stay on the days in view: the month of the week shown, or the newest
-    // week of the month shown that has data.
+    // week of the month shown that has data. The digest's newest day, not
+    // this window's guess: the data can end before the freshness cutoff.
     if (day !== null) {
-      const lastDayInView = end < newestDay ? end : newestDay;
+      const lastDayInView = end < newest ? end : newest;
       setDay(next === 'monthly' ? start : lastDayInView);
     }
     setGranularity(next);

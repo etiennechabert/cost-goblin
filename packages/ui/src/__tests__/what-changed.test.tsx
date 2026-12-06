@@ -157,6 +157,21 @@ describe('WhatChanged', () => {
     expect(api.digestRequests.filter((r) => r.granularity === 'monthly')).toHaveLength(3);
   });
 
+  it('goes back to weeks on the newest week with data when the data ends before the cutoff', async () => {
+    // Last synced a week ago: the data ends on March 20, where this window
+    // works the freshness cutoff out as March 27.
+    class StaleApi extends MockCostApi {
+      override getDigest(params: DigestParams): Promise<DigestResult> {
+        return super.getDigest(params).then((digest) => ({ ...digest, newestDay: asDateString('2026-03-20') }));
+      }
+    }
+    const { api } = renderDigest({ api: new StaleApi(), target: { granularity: 'monthly', day: asDateString('2026-03-10') } });
+    expect(await screen.findByText('$10.1k')).toBeDefined();
+    fireEvent.click(button('Weekly'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'W12 2026' })).toBeDefined();
+    expect(api.digestRequests.at(-1)).toMatchObject({ granularity: 'weekly', day: '2026-03-20' });
+  });
+
   it('filters both lists by direction and by dimension', async () => {
     renderDigest();
     await screen.findByText('Amazon EC2');
@@ -273,6 +288,12 @@ describe('WhatChanged', () => {
     const elsewhere: RollupStatus = { state: 'computing', done: 0, total: 1, periods: ['2025-06'], active: ['2025-06'] };
     renderDigest({ rollupStatus: elsewhere });
     expect(await screen.findByText('$12.3k')).toBeDefined();
+    cleanup();
+    // The strip's months count too: a month's strip reaches a year back,
+    // where its scan stops nine weeks before the month.
+    const { api: monthly } = renderDigest({ rollupStatus: elsewhere, target: { granularity: 'monthly', day: null } });
+    expect(await screen.findByText('Preparing your cost data')).toBeDefined();
+    expect(monthly.digestRequests).toEqual([]);
   });
 
   it('marks the findings seen, and turns the notification off and on', async () => {

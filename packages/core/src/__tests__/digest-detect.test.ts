@@ -136,6 +136,22 @@ describe('findUnusualSpend', () => {
     expect(unusual(rows)).toMatchObject([{ start: '2026-11-30', end: '2026-12-03', actual: 1600, expected: 0, excess: 1600 }]);
   });
 
+  it('names a run by its first day when the days asked for start inside it', () => {
+    const rows = [
+      ...totalRows(() => 2000),
+      ...entityRows(SERVICE, 'Bedrock', (day) => (day >= '2026-11-28' ? 400 : 0)),
+    ];
+    // Judged from the week alone, the run is cut at its Monday.
+    expect(unusual(rows)).toMatchObject([{ start: '2026-11-30', end: '2026-12-01' }]);
+    const index = indexDigestScan(rows);
+    const judge = { start: asDateString('2026-11-16'), end: WEEK.end };
+    const since = (day: string) => findUnusualSpend({ index, dimensions: [SERVICE], judge, since: asDateString(day), scanStart: SCAN_START });
+    // Judged from earlier, and kept for reaching into the week, it is whole.
+    expect(since('2026-11-30')).toMatchObject([{ start: '2026-11-28', end: '2026-12-01', excess: 1600 }]);
+    // A run over before the days asked for is left out.
+    expect(since('2026-12-02')).toEqual([]);
+  });
+
   it('reports a drop with a negative excess', () => {
     const rows = [
       ...totalRows(() => 2000),
@@ -269,6 +285,11 @@ describe('buildDigest', () => {
     const recent = { start: asDateString('2026-11-25'), end: WEEK.end };
     const digest = buildDigest({ ...base, rows: [...totalRows(() => 1000, recent), ...entityRows(SERVICE, 'EC2', () => 500, recent)] });
     expect(digest).toMatchObject({ comparedThrough: '2026-12-06', previous: null, previousTotal: null, movers: [] });
+    // Nor when it reaches past it and holds no day of it: a stretch that was
+    // never synced is not a week at $0 that everything is new against.
+    const inPrevious = (day: string): boolean => day >= '2026-11-23' && day <= '2026-11-29';
+    const gap = [...totalRows(() => 1000), ...entityRows(SERVICE, 'EC2', () => 500)].filter((r) => !inPrevious(r.date));
+    expect(buildDigest({ ...base, rows: gap })).toMatchObject({ total: 7000, previous: null, previousTotal: null, movers: [] });
   });
 
   it('is empty for a period with no data', () => {
@@ -296,9 +317,11 @@ describe('digest notifications', () => {
 
   it('names the largest finding and how many days are affected', () => {
     expect(digestNotificationText(unannouncedIncreases(findings, new Set()))).toEqual({
-      title: 'Unusual spend on 2 days',
+      title: 'Unusual spend on 4 days',
       body: 'Account (none): $7,200 on Fri, Dec 4 to Sun, Dec 6, usually about $3,000. More in What changed.',
     });
+    // One run of three days is three days, whichever day it starts on.
+    expect(digestNotificationText(findings.filter((f) => f.entity === ''))?.title).toBe('Unusual spend on 3 days');
     const ec2 = findings.filter((f) => f.entity === 'EC2');
     expect(digestNotificationText(ec2)).toEqual({
       title: 'Unusual spend on Thu, Dec 3',

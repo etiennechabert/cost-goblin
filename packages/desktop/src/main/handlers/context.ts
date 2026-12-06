@@ -594,6 +594,13 @@ export function createAppContext(ctx: IpcContext): AppContext {
     });
   };
 
+  // The same query, never kept in the result cache: for the digest's scans.
+  // One returns a row per dimension value per day (tens of thousands of rows
+  // on a large workspace), and the cache is bounded by entries, not by size:
+  // stepping through a year of weeks would hold them all in this process.
+  const runUncachedPreparedQuery = (sql: string, params: readonly unknown[], materialized?: boolean): Promise<RawRow[]> =>
+    dedup(`${sql}\0${JSON.stringify(params)}`, () => traceSpan(PREPARED_QUERY_SPAN, () => wrappedRunPreparedQuery(sql, params, materialized)));
+
   // Full build-affecting shape signature for an arbitrary dimensions config.
   // The single source of truth for both the built rollup's signature (via
   // getRollupShape) and the what-if estimate's "does this grain match what's
@@ -836,7 +843,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     getAccountMap,
     getAccountReverseMap,
     getOrgAccountsPath,
-    runPreparedQuery,
+    runPreparedQuery: runUncachedPreparedQuery,
     rollupStore,
   });
   function scanDigest(): void {

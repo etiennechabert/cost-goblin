@@ -1,4 +1,5 @@
 import type { DigestUnusualSpend } from '../types/digest.js';
+import { daysOf } from './days.js';
 
 /** How a finding is remembered once the user has been told about it. A run
  *  that grows by a day keeps its start, so it is not announced twice. */
@@ -37,7 +38,12 @@ const NO_VALUE_LABEL = '(none)';
 export function digestNotificationText(findings: readonly DigestUnusualSpend[]): DigestNotificationText | null {
   const top = findings[0];
   if (top === undefined) return null;
-  const days = new Set(findings.map((f) => f.start));
+  // The days the runs cover, not the days they start on: one run of three
+  // days is three days of unusual spend.
+  const days = new Set<string>();
+  for (const finding of findings) {
+    for (const day of daysOf({ start: finding.start, end: finding.end })) days.add(day);
+  }
   const title = days.size === 1 ? `Unusual spend on ${formatDay(top.start)}` : `Unusual spend on ${String(days.size)} days`;
   const name = top.entity === '' ? NO_VALUE_LABEL : top.entity;
   const when = top.start === top.end ? formatDay(top.start) : `${formatDay(top.start)} to ${formatDay(top.end)}`;

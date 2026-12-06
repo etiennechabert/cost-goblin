@@ -1,9 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { asDateString, asProviderName, QUERY_CANCELLED_MESSAGE, sqlStringLiteral, writeTierLastSync } from '@costgoblin/core';
+import { asDateString, asProviderName, logger, QUERY_CANCELLED_MESSAGE, sqlStringLiteral, writeTierLastSync } from '@costgoblin/core';
 import type { DigestResult, DigestUnusualSpend, ProviderSourceSpec } from '@costgoblin/core';
-import { digestCoverage, digestDimensions } from '../main/digest-store.js';
+import { digestCoverage, digestDimensions, DigestStore, type DigestStoreDeps } from '../main/digest-store.js';
 import { parseDigestParams, registerDigestHandlers } from '../main/handlers/digest.js';
 import { newIpcScope, notificationState, openFakeWindow, resetElectronFakes, shownNotifications } from './helpers/electron-fake.js';
 import { createHarness, FIXTURE_AWS_PROVIDER, queryStatements, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
@@ -28,6 +28,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
@@ -72,6 +73,25 @@ async function getDigest(h: Harness, params: unknown): Promise<DigestResult> {
 
 function spikeOf(findings: readonly DigestUnusualSpend[]): DigestUnusualSpend | undefined {
   return findings.find((f) => f.dimension.id === 'service' && f.entity === SPIKE_SERVICE);
+}
+
+/** A second store over a harness's workspace and state file, built as the
+ *  app builds its own, with some of what it is given replaced. */
+function storeOver(h: Harness, overrides: Partial<DigestStoreDeps>): DigestStore {
+  return new DigestStore({
+    dataDir: h.ctx.dataDir,
+    statePath: join(h.ws.stateDir, 'digest.json'),
+    now: h.ctx.now,
+    getQueryProviders: h.app.getQueryProviders,
+    getQueryDimensions: h.app.getQueryDimensions,
+    getQueryCostScope: h.app.getQueryCostScope,
+    getAccountMap: h.app.getAccountMap,
+    getAccountReverseMap: h.app.getAccountReverseMap,
+    getOrgAccountsPath: h.app.getOrgAccountsPath,
+    runPreparedQuery: h.app.runPreparedQuery,
+    rollupStore: h.app.rollupStore,
+    ...overrides,
+  });
 }
 
 async function readState(h: Harness): Promise<Record<string, unknown>> {
@@ -274,7 +294,8 @@ describe('the scan after a sync', () => {
     expect(spikeOf(fresh)).toBeDefined();
     const state = await readState(h);
     const announced = Object.keys(state['announced'] ?? {});
-    // Jan 28 is the furthest day this scan could judge again.
+    // A later scan judges no day before January 14: the month it looks back
+    // from this one's newest day, and the two weeks it judges before that.
     expect(announced).not.toContain('service\u0000Old\u00002025-12-01');
     expect(announced).toContain('service\u0000Recent\u00002026-02-20');
     expect(state['unseen']).toBe(2 + fresh.length);
@@ -295,22 +316,25 @@ describe('the scan after a sync', () => {
       }
       return run(sql, params, onStarted);
     });
-    const store = new (await import('../main/digest-store.js')).DigestStore({
-      dataDir: h.ctx.dataDir,
-      statePath: join(h.ws.stateDir, 'digest.json'),
-      now: h.ctx.now,
-      getQueryProviders: h.app.getQueryProviders,
-      getQueryDimensions: h.app.getQueryDimensions,
-      getQueryCostScope: h.app.getQueryCostScope,
-      getAccountMap: h.app.getAccountMap,
-      getAccountReverseMap: h.app.getAccountReverseMap,
-      getOrgAccountsPath: h.app.getOrgAccountsPath,
-      runPreparedQuery: (sql, params) => h.db.runPreparedQuery(sql, params),
-      rollupStore: h.app.rollupStore,
-      retryDelayMs: 1,
-    });
+    const store = storeOver(h, { runPreparedQuery: (sql, params) => h.db.runPreparedQuery(sql, params), retryDelayMs: 1 });
     expect(spikeOf(await store.scan())).toBeDefined();
     expect(cancelled).toBe(2);
+  });
+
+  it('does not announce a run again once its first day is behind the days it looks at', async () => {
+    // Scanned on two days running: through February 20, then through the
+    // 21st, when the week looked at starts a day after the run does.
+    const h = await harness({ config: 'single', data: 'synthetic', now: () => Date.parse('2026-02-22T12:00:00Z') });
+    await addLineItem(h, { day: '2026-02-14', service: SPIKE_SERVICE, cost: SPIKE_COST, file: 'spike-1' });
+    await addLineItem(h, { day: '2026-02-15', service: SPIKE_SERVICE, cost: SPIKE_COST, file: 'spike-2' });
+    expect(spikeOf(await h.app.digestStore.scan())).toMatchObject({ start: '2026-02-14', end: '2026-02-15' });
+
+    const nextDay = storeOver(h, { now: () => Date.parse('2026-02-23T12:00:00Z') });
+    expect(spikeOf(await nextDay.scan())).toBeUndefined();
+    const state = await readState(h);
+    expect(state['scannedThrough']).toBe('2026-02-21');
+    const spikeKeys = Object.keys(state['announced'] ?? {}).filter((key) => key.startsWith(`service\u0000${SPIKE_SERVICE}\u0000`));
+    expect(spikeKeys).toEqual([`service\u0000${SPIKE_SERVICE}\u00002026-02-14`]);
   });
 
   it('joins a scan already running, then runs once more for what arrived meanwhile', async () => {
@@ -324,15 +348,34 @@ describe('the scan after a sync', () => {
     await vi.waitFor(async () => { expect(await h.app.digestStore.scan()).toEqual([]); });
     expect(shownNotifications).toHaveLength(1);
   });
+
+  it('logs the failure of the scan it runs once more, whose promise nobody holds', async () => {
+    const h = await harness();
+    await addSpike(h);
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    let scans = 0;
+    const store = storeOver(h, {
+      runPreparedQuery: (sql, params, materialized) => {
+        if (sql.includes('GROUPING SETS')) scans += 1;
+        return scans > 1 ? Promise.reject(new Error('engine stopped')) : h.app.runPreparedQuery(sql, params, materialized);
+      },
+    });
+    const first = store.scan();
+    expect(store.scan()).toBe(first);
+    expect((await first).length).toBeGreaterThan(0);
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('digest: scan failed: engine stopped'); });
+  });
 });
 
 describe('sync hooks', () => {
   it('scans once the sync\'s rollup re-roll has settled, and logs a failed scan', async () => {
     const h = await harness();
     newIpcScope();
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const scan = vi.spyOn(h.app.digestStore, 'scan').mockRejectedValueOnce(new Error('engine stopped'));
     h.app.scanDigest();
     await vi.waitFor(() => { expect(scan).toHaveBeenCalledOnce(); });
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('digest: scan failed: engine stopped'); });
   });
 });
 
