@@ -305,7 +305,11 @@ export function Commitments() {
     ? pickedGroupBy
     : defaultGroupBy(dimensions);
 
-  // A new range makes the queries of the old one useless: stop them.
+  // A new range makes the queries of the old one useless: stop them. Keyed on
+  // the range's days, as the queries are: a cancel they don't refetch after
+  // (the same preset picked again, a new bucket over the same days, which the
+  // coverage and the list don't read) would only spend useQuery's two retries,
+  // and a third leaves "Query cancelled" on the page.
   const firstRangeRef = useRef(true);
   useEffect(() => {
     if (firstRangeRef.current) {
@@ -313,7 +317,7 @@ export function Commitments() {
       return;
     }
     api.cancelPendingQueries().catch(() => undefined);
-  }, [dateRange, granularity, api]);
+  }, [dateRange.start, dateRange.end, api]);
 
   const overviewQuery = useQuery(
     () => api.queryCommitments({ dateRange: { start: dateRange.start, end: dateRange.end }, granularity, origin: 'commitments:overview' }),
@@ -364,7 +368,7 @@ export function Commitments() {
           value={dateRange}
           granularity={granularity}
           onChange={(range, g) => { setDateRange(range); setGranularity(g); }}
-          hideHourly
+          withoutHourly
           lagDays={lagDays}
         />
       </div>
@@ -447,12 +451,17 @@ export function Commitments() {
             </div>
             <div className="border-t border-border px-4 py-3">
               <DataTable<CommitmentView>
+                // The filter swaps the rows under the table: a row left open
+                // would open whichever commitment takes its place.
+                key={unusedOnly ? 'unused' : 'all'}
                 data={shownCommitments}
                 columns={COMMITMENT_COLUMNS}
                 sorting={commitmentSorting}
                 onSortingChange={setCommitmentSorting}
                 renderExpandedRow={renderCommitment}
-                emptyMessage="No commitment was left unused."
+                // Unfiltered, the list is empty only when the used and unused
+                // lines carry no CommitmentDiscountId to list them under.
+                emptyMessage={unusedOnly ? 'No commitment was left unused.' : 'No line in this period names its commitment.'}
                 totalRows={unusedOnly ? undefined : overview.commitmentCount}
                 height={420}
                 fitRows

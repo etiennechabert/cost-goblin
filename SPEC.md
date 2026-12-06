@@ -809,7 +809,7 @@ What the reservations and savings plans already bought are doing: how much of th
 - Five headline figures for the date range: effective savings rate, net savings, coverage, utilization, unused commitment.
 - A table by commitment type (`CommitmentDiscountType`, as the provider writes it).
 - Two charts over time, bucketed by the date picker's day / week / month: eligible usage at on-demand cost (covered, by type, against on demand), and commitment cost (used against unused).
-- Coverage split by any enabled dimension, tags included: eligible usage, covered, on demand, coverage, savings.
+- Coverage split by any enabled dimension, tags included, but the resource (each is its own group) and the provider (eligible usage is worked out per provider): eligible usage, covered, on demand, coverage, savings.
 - One row per commitment (most unused first, capped at 1,000): type, purchase line, service, region, holding account, cost, unused, utilization, net savings. The row expands to the commitment's id and meter. Both tables export CSV.
 
 **Behavior:**

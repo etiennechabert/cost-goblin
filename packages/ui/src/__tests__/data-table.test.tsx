@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import type { SortingState } from '@tanstack/react-table';
 import { describe, expect, it, vi } from 'vitest';
 import { DataTable } from '../components/data-table.js';
 import type { TableColumn } from '../lib/table-types.js';
@@ -139,5 +141,36 @@ describe('DataTable — an expandable row', () => {
     await user.keyboard(' ');
     expect(screen.queryByText('detail of eu-central-1')).toBeNull();
     expect(onCellClick).toHaveBeenCalledTimes(2);
+  });
+
+  // The open row is the row, not its place on screen: sorted the other way,
+  // the details stay under the row they were opened on.
+  it('keeps the details with their row when the table is sorted', async () => {
+    const user = userEvent.setup();
+    function Sortable() {
+      const [sorting, setSorting] = useState<SortingState>([{ id: 'region', desc: false }]);
+      return (
+        <DataTable
+          data={DATA}
+          columns={COLUMNS}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          renderExpandedRow={r => <span>detail of {r.region}</span>}
+        />
+      );
+    }
+    render(<Sortable />);
+    const regions = (): string[] => screen.getAllByRole('cell').map(c => c.textContent).filter(text => /^[a-z]+-[a-z]+-\d$/.test(text));
+    expect(regions()).toEqual(['eu-central-1', 'us-east-1']);
+    const row = screen.getByText('eu-central-1').closest('tr');
+    if (row === null) throw new Error('the cell has no row');
+
+    await user.click(toggleOf(row));
+    expect(detailRow()?.previousElementSibling).toBe(row);
+
+    await user.click(screen.getByRole('button', { name: /^Region/ }));
+    expect(regions()).toEqual(['us-east-1', 'eu-central-1']);
+    expect(screen.queryByText('detail of us-east-1')).toBeNull();
+    expect(detailRow()?.previousElementSibling?.textContent).toContain('eu-central-1');
   });
 });

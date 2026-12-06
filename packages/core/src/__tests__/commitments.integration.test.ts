@@ -18,7 +18,7 @@ import type { ParameterizedQuery } from '../query/parameterized.js';
 import { asDateString, asDimensionId, asProviderName, tagDimColumn } from '../types/branded.js';
 import type { DimensionsConfig, TagDimension } from '../types/config.js';
 import type { DateRange, Granularity } from '../types/query.js';
-import { runPrepared } from './helpers/duckdb-rows.js';
+import { runPrepared, sqlText } from './helpers/duckdb-rows.js';
 import type { Row } from './helpers/duckdb-rows.js';
 
 /**
@@ -98,10 +98,6 @@ const FEBRUARY: readonly Line[] = [
 const COLUMNS = `ChargePeriodStart, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags`;
-
-function sqlText(v: string | null | undefined): string {
-  return v === null || v === undefined ? 'NULL::VARCHAR' : `'${v.replaceAll("'", "''")}'`;
-}
 
 function renderLine(l: Line): string {
   const tags = l.team === undefined ? 'MAP {}::MAP(VARCHAR, VARCHAR)' : `MAP {'team': '${l.team}'}`;

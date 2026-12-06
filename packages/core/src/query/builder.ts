@@ -422,9 +422,9 @@ export interface BuildSourceOptions {
    *  cost). Omitted/disabled → raw FOCUS attribution. */
   readonly marketplaceAttribution?: MarketplaceAttributionConfig | undefined;
   /** When true, adds what the commitment queries read and no other query
-   *  does (see COMMITMENT_SOURCE_COLUMNS): the effective and contracted cost
-   *  side by side, whatever `costMetric` backs `cost`, and the commitment
-   *  each row belongs to. */
+   *  does (see `commitmentSelects`): the effective and contracted cost side
+   *  by side, whatever `costMetric` backs `cost`, the commitment each row
+   *  belongs to and its pricing unit. */
   readonly commitmentColumns?: boolean | undefined;
 }
 

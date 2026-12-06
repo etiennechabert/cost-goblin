@@ -561,6 +561,17 @@ test.describe('Commitments', () => {
     await plan.getByRole('button', { name: 'Row details' }).click();
     await expect(list.getByText('arn:aws:savingsplans::100000000000:savingsplan/sp-fixture-1')).toBeVisible();
   });
+
+  // Last here: Weekly widens the range to whole weeks, and Daily keeps them.
+  test('buckets the charts by the week picked, then by the day again', async () => {
+    const cost = page.getByRole('region', { name: 'Commitment cost' });
+    await page.getByRole('button', { name: 'Weekly', exact: true }).click();
+    await expect(cost).toContainText(/W\d+ 2026/);
+    await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
+    await page.getByRole('button', { name: 'Daily', exact: true }).click();
+    await expect(cost).toContainText(/(Jan|Feb|Mar) \d+/);
+    await expect(cost).not.toContainText(/W\d+ 2026/);
+  });
 });
 
 // ---------------------------------------------------------------------------

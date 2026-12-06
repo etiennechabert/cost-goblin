@@ -59,6 +59,45 @@ describe('Commitments', () => {
     });
   });
 
+  it('buckets the charts by the week or month picked, over the whole weeks or months', async () => {
+    const api = new MockCostApi();
+    const overview = vi.spyOn(api, 'queryCommitments');
+    const { user } = renderCommitments(api);
+    await loaded();
+    // The daily tier is all the page reads: no hourly buckets to offer.
+    expect(screen.queryByRole('button', { name: 'Hourly' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    await waitFor(() => {
+      expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-02-16', end: '2026-03-22' }, granularity: 'weekly', origin: 'commitments:overview' });
+    });
+    await user.click(screen.getByRole('button', { name: 'Monthly' }));
+    await waitFor(() => {
+      expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-02-01', end: '2026-03-31' }, granularity: 'monthly', origin: 'commitments:overview' });
+    });
+  });
+
+  // A cancel is for queries a new range replaces. One the page does not
+  // refetch after would only spend useQuery's retries.
+  it('stops the old range\'s queries, and none when the same range is picked again', async () => {
+    const api = new MockCostApi();
+    const cancel = vi.spyOn(api, 'cancelPendingQueries');
+    const { user } = renderCommitments(api);
+    await loaded();
+
+    // Closed, the picker shows its range's name once; open, the preset too.
+    await user.click(screen.getByRole('button', { name: 'Last 30 days' }));
+    const preset = screen.getAllByRole('button', { name: 'Last 30 days' }).at(-1);
+    if (preset === undefined) throw new Error('no Last 30 days preset');
+    await user.click(preset);
+    await loaded();
+    expect(cancel).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Last 30 days' }));
+    await user.click(screen.getByRole('button', { name: 'Last 90 days' }));
+    await waitFor(() => { expect(cancel).toHaveBeenCalledOnce(); });
+  });
+
   it('derives the five headline figures from the totals', async () => {
     renderCommitments();
     await loaded();
@@ -127,6 +166,19 @@ describe('Commitments', () => {
     expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
   });
 
+  it('closes an opened commitment when the filter changes the rows under it', async () => {
+    // The reservation first: filtered out, the plan takes its place.
+    const { user } = renderCommitments(withOverview(base => ({ ...base, commitments: [MOCK_RESERVATION, MOCK_SAVINGS_PLAN] })));
+    await loaded();
+    const section = screen.getByRole('region', { name: '2 commitments' });
+    await user.click(within(within(section).getByRole('row', { name: /ri-mysql-1/ })).getByRole('button', { name: 'Row details' }));
+    expect(within(section).getByText(MOCK_RESERVATION.id)).toBeDefined();
+
+    await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
+    expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+    expect(within(section).queryByText(MOCK_SAVINGS_PLAN.id)).toBeNull();
+  });
+
   it('says so when the list is the head of a longer one', async () => {
     renderCommitments(withOverview(base => ({
       ...base,
@@ -144,6 +196,10 @@ describe('Commitments', () => {
     renderCommitments(withOverview(base => ({ ...base, commitments: [], commitmentCount: 0 })));
     await loaded();
     expect(within(tile('Unused commitment')).getByText('On lines that name no commitment')).toBeDefined();
+    // Nor does the empty list say none was left unused.
+    const section = screen.getByRole('region', { name: '0 commitments' });
+    expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
+    expect(within(section).queryByText('No commitment was left unused.')).toBeNull();
   });
 
   it('says so when the coverage split is the head of a longer one', async () => {
