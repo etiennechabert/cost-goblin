@@ -378,7 +378,8 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
   const qb = new QueryBuilder();
   const where = `${dateRangeWhere(qb, params.dateRange)} AND commitment_status <> 'Unused'`;
   const limit = qb.addParam(COMMITMENT_COVERAGE_ROW_LIMIT);
-  const sql = `${eligibleUsageCtes(source, where, `${groupValueSql(group)} AS entity`)}
+  const lead = `${groupValueSql(group)} AS entity`;
+  const sql = `${eligibleUsageCtes(source, where, lead)}
     SELECT
       entity,
       CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS used_cost,

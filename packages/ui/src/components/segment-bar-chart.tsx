@@ -143,8 +143,8 @@ export function SegmentBarChart({ title, series, bars, granularity, height = 220
           )}
 
           {hoveredBar !== undefined && (
-            <div
-              role="status"
+            // <output> is an implicit status live region: the bar pointed at.
+            <output
               className={`pointer-events-none absolute top-0 z-20 min-w-[220px] rounded-lg border border-border bg-bg-secondary/95 px-3 py-2 text-[11px] shadow-lg ${hoveredIdx < bars.length / 2 ? 'right-0' : 'left-12'}`}
             >
               <p className="mb-1.5 border-b border-border-subtle pb-1.5 text-xs font-semibold text-text-primary">
@@ -160,7 +160,7 @@ export function SegmentBarChart({ title, series, bars, granularity, height = 220
               {hoveredBar.note !== undefined && (
                 <p className="mt-1.5 border-t border-border-subtle pt-1.5 font-medium text-text-primary">{hoveredBar.note}</p>
               )}
-            </div>
+            </output>
           )}
         </div>
       )}

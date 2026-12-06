@@ -474,7 +474,7 @@ export function Commitments() {
               </div>
               <label className="flex items-center gap-2 text-xs text-text-secondary">
                 <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); }} className="accent-accent" />
-                Only those with unused cost
+                <span>Only those with unused cost</span>
               </label>
             </div>
             <div className="border-t border-border px-4 py-3">
