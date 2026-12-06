@@ -46,7 +46,8 @@ function endLabel(end: PeriodEnd, budget: number | undefined): string {
   const label = `${end.kind === 'projected' ? 'Projected' : 'Total'} ${formatDollars(end.total)}`;
   if (budget === undefined || budget <= 0) return label;
   const gap = end.total - budget;
-  return `${label} · ${gap >= 0 ? `${formatDollars(gap)} over` : `${formatDollars(-gap)} under`}`;
+  const against = gap >= 0 ? 'over' : 'under';
+  return `${label} · ${formatDollars(Math.abs(gap))} ${against}`;
 }
 
 export function BurndownWidget({ spec, dateRange, previousDateRange, calendarPeriod, globalFilters }: WidgetCommonProps) {

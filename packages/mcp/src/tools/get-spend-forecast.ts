@@ -76,7 +76,10 @@ export async function getSpendForecast(
   logger.info('get-spend-forecast', { period, status: forecast.status });
 
   const title = `Spend Forecast (${period.start} to ${period.end})`;
-  const coverage = await computeDataCoverage(ctx, { start: period.start, end: period.end < cutoff ? period.end : cutoff });
+  // The days the forecast could read: the period's, up to the cutoff. (Days
+  // are YYYY-MM-DD strings, which compare as dates.)
+  const readable = { start: period.start, end: [period.end, cutoff].sort((a, b) => a.localeCompare(b))[0] ?? cutoff };
+  const coverage = await computeDataCoverage(ctx, readable);
   if (forecast.status === 'no-data') {
     const result: StructuredResult = {
       title,
