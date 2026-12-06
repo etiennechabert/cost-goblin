@@ -423,9 +423,15 @@ export function WhatChanged({ target, onEntityClick, rollupStatus }: WhatChanged
   const [granularity, setGranularity] = useState<DigestGranularity>(target?.granularity ?? 'weekly');
   const [day, setDay] = useState<DateString | null>(target?.day ?? null);
 
+  // The last digest loaded keeps the arrows and the strip in place while the
+  // next period's loads, and says where the data ends.
+  const [loaded, setLoaded] = useState<DigestResult | null>(null);
+
   // The period is known before the digest is: the newest settled day is the
-  // freshness cutoff, which the main process computes the same way.
-  const newestDay = daysAgo(lagDays);
+  // freshness cutoff, as the main process computes it. Once a digest has
+  // loaded, its own newest day: the data ends before the cutoff when the
+  // last sync is old, and "Latest" and the gate below are about that period.
+  const newestDay = loaded?.newestDay ?? daysAgo(lagDays);
   const requestedStart = periodStart(day ?? newestDay, granularity);
 
   const gate = useMemo(
@@ -463,9 +469,6 @@ export function WhatChanged({ target, onEntityClick, rollupStatus }: WhatChanged
   );
   const digest = query.status === 'success' ? query.data : null;
 
-  // The last digest loaded keeps the arrows and the strip in place while the
-  // next period's loads.
-  const [loaded, setLoaded] = useState<DigestResult | null>(null);
   if (digest !== null && digest !== loaded) setLoaded(digest);
   const shown = loaded?.granularity === granularity ? loaded : null;
 

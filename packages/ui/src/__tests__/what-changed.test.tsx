@@ -296,6 +296,31 @@ describe('WhatChanged', () => {
     expect(monthly.digestRequests).toEqual([]);
   });
 
+  it('gates on the months around the digest\'s newest day once it knows it', async () => {
+    // The last sync is old: the data ends on January 28, two months before
+    // this window's own guess of the newest day.
+    const newest = asDateString('2026-01-28');
+    class StaleApi extends MockCostApi {
+      override getDigest(params: DigestParams): Promise<DigestResult> {
+        this.digestRequests.push(params);
+        return Promise.resolve({ ...mockDigest({ ...params, day: params.day ?? newest }), newestDay: newest });
+      }
+    }
+    const api = new StaleApi();
+    const page = (rollupStatus: RollupStatus) => (
+      <CostApiProvider value={api}>
+        <WhatChanged rollupStatus={rollupStatus} />
+      </CostApiProvider>
+    );
+    const { rerender } = render(page({ state: 'ready', periods: 3 }));
+    // While loading, the heading is this window's guess (W13).
+    expect(await screen.findByRole('heading', { level: 1, name: 'W5 2026' })).toBeDefined();
+    // November is read by the digest of late January, not by one of late March.
+    rerender(page({ state: 'computing', done: 0, total: 1, periods: ['2025-11'], active: ['2025-11'] }));
+    expect(await screen.findByText('Preparing your cost data')).toBeDefined();
+    expect(api.digestRequests).toHaveLength(1);
+  });
+
   it('marks the findings seen, and turns the notification off and on', async () => {
     const { api } = renderDigest();
     const toggle = await screen.findByRole('checkbox', { name: 'Notify me when a sync finds unusual spend' });
