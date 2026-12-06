@@ -1,13 +1,15 @@
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { asDateString, asDimensionId, asDollars } from '@costgoblin/core/browser';
-import type { DailyCostsResult, DateRange, Granularity, ViewSpec } from '@costgoblin/core/browser';
+import type { DailyCostsParams, DailyCostsResult, DateRange, ForecastResult, Granularity, ViewSpec } from '@costgoblin/core/browser';
 import { PaletteProvider } from '../hooks/use-palette.js';
+import { BurndownWidget } from '../widgets/burndown-widget.js';
 import { HeatmapWidget } from '../widgets/heatmap-widget.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CustomView } from '../views/custom-view.js';
 import { setReducedMotion } from './setup.js';
+import { pinDate } from './helpers/pin-date.js';
 
 const VIEW: ViewSpec = {
   id: 'new-widgets',
@@ -140,5 +142,126 @@ describe('heatmap widget periods', () => {
 
     expect(await screen.findByText('10-07')).toBeDefined();
     expect(screen.queryByText('10-06')).toBeNull();
+  });
+});
+
+/** $100 a day on every day asked for up to `lastDay`, the newest day with data. */
+class FlatDailyApi extends MockCostApi {
+  readonly dailyCalls: DailyCostsParams[] = [];
+
+  constructor(private readonly lastDay: string) { super(); }
+
+  override queryDailyCosts(params?: DailyCostsParams): Promise<DailyCostsResult> {
+    const days: DailyCostsResult['days'][number][] = [];
+    if (params !== undefined) {
+      this.dailyCalls.push(params);
+      const end = params.dateRange.end < this.lastDay ? params.dateRange.end : this.lastDay;
+      for (let d = new Date(`${params.dateRange.start}T00:00:00Z`); d <= new Date(`${end}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
+        days.push({ date: asDateString(d.toISOString().slice(0, 10)), total: asDollars(100), breakdown: { platform: asDollars(100) } });
+      }
+    }
+    return Promise.resolve({ days, groups: ['platform'], totalCost: asDollars(100 * days.length) });
+  }
+
+  rangeOf(origin: string): { start: string; end: string } | undefined {
+    const call = this.dailyCalls.find(c => c.origin === origin);
+    return call === undefined ? undefined : { start: call.dateRange.start, end: call.dateRange.end };
+  }
+}
+
+describe('burndown widget forecast', () => {
+  // Lag 2 days: the newest readable day is March 13.
+  pinDate('2026-03-15T12:00:00Z');
+
+  const range = (start: string, end: string): DateRange => ({ start: asDateString(start), end: asDateString(end) });
+  // "This month" as the date picker hands it over, and the 13 days before it.
+  const MARCH_TO_DATE = range('2026-03-01', '2026-03-13');
+  const BEFORE_MARCH = range('2026-02-16', '2026-02-28');
+  const FEBRUARY = range('2026-02-01', '2026-02-28');
+  const JANUARY = range('2026-01-01', '2026-01-31');
+
+  function renderBurndown(api: MockCostApi, dateRange: DateRange, previousDateRange: DateRange, budget?: number) {
+    return render(
+      <PaletteProvider>
+        <CostApiProvider value={api}>
+          <BurndownWidget
+            spec={{ id: 'bd', type: 'burndown', size: 'large', ...(budget === undefined ? {} : { budget }) }}
+            dateRange={dateRange}
+            previousDateRange={previousDateRange}
+            compareEnabled={false}
+            granularity="daily"
+            globalFilters={{}}
+            dimensions={[]}
+            onSetFilter={() => undefined}
+          />
+        </CostApiProvider>
+      </PaletteProvider>,
+    );
+  }
+
+  it('paces This month over the whole month: projected to its last day, against last month', async () => {
+    const api = new FlatDailyApi('2026-03-13');
+    renderBurndown(api, MARCH_TO_DATE, BEFORE_MARCH, 3000);
+    // 13 days at $100, then 18 days left at the $100 median day.
+    expect(await screen.findByText('Projected $3.1k · $100.00 over')).toBeDefined();
+    expect(await screen.findByText('Projection')).toBeDefined();
+    // The axis ends on the month's last day, and the comparison is February.
+    expect(await screen.findByText('Mar 31')).toBeDefined();
+    expect(api.rangeOf('widget:burndown')).toEqual(MARCH_TO_DATE);
+    expect(api.rangeOf('widget:burndown/prev')).toEqual(FEBRUARY);
+    expect(api.forecastCalls).toEqual([{ dateRange: range('2026-03-01', '2026-03-31'), filters: {}, origin: 'widget:burndown/forecast' }]);
+  });
+
+  it('carries the line to the newest day with data when the last days had no spend', async () => {
+    class QuietTailApi extends FlatDailyApi {
+      override async queryForecast(): Promise<ForecastResult> {
+        // The workspace has data through March 13, though this scope last spent on the 10th.
+        const result = await super.queryForecast({ dateRange: range('2026-03-01', '2026-03-31'), filters: {} });
+        return { ...result, asOf: asDateString('2026-03-13') };
+      }
+    }
+    const { container } = renderBurndown(new QuietTailApi('2026-03-10'), MARCH_TO_DATE, BEFORE_MARCH);
+    // $1,000 so far; the forecast read 21 days left at $100 from the 10th.
+    expect(await screen.findByText('Projected $3.1k')).toBeDefined();
+    await waitFor(() => { expect(container.querySelector('circle')).not.toBeNull(); });
+    // The line's last point sits on day 13 of 31, not day 10: 12/30 of the plot width.
+    const circle = container.querySelector('circle');
+    const hit = container.querySelector('[data-testid="burndown-hit-area"]');
+    const x = Number(circle?.getAttribute('cx')) - Number(hit?.getAttribute('x'));
+    expect(x / Number(hit?.getAttribute('width'))).toBeCloseTo(12 / 30, 6);
+  });
+
+  it('projects a range that runs past the newest day as picked, against the days before it', async () => {
+    // A Monthly selection spans whole months: January to March, 72 days in.
+    const api = new FlatDailyApi('2026-03-13');
+    const quarter = range('2026-01-01', '2026-03-31');
+    const before = range('2025-10-03', '2025-12-31');
+    renderBurndown(api, quarter, before);
+    expect(await screen.findByText('Projected $9.0k')).toBeDefined();
+    expect(api.rangeOf('widget:burndown/prev')).toEqual(before);
+  });
+
+  it('shows the total, not a projection, for a range that is over', async () => {
+    const api = new FlatDailyApi('2026-03-13');
+    renderBurndown(api, FEBRUARY, JANUARY, 3000);
+    expect(await screen.findByText('Total $2.8k · $200.00 under')).toBeDefined();
+    expect(screen.queryByText('Projection')).toBeNull();
+    expect(api.rangeOf('widget:burndown/prev')).toEqual(JANUARY);
+    // Nor for the last 30 days, which end today without being a calendar period.
+    const lastThirty = new FlatDailyApi('2026-03-13');
+    renderBurndown(lastThirty, range('2026-02-12', '2026-03-13'), range('2026-01-13', '2026-02-11'));
+    expect(await screen.findByText('Total $3.0k')).toBeDefined();
+  });
+
+  it('keeps the chart, without a projection, when the forecast fails', async () => {
+    class NoForecastApi extends FlatDailyApi {
+      override queryForecast(): Promise<ForecastResult> {
+        return Promise.reject(new Error("Error invoking remote method 'query:forecast': Error: boom"));
+      }
+    }
+    renderBurndown(new NoForecastApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH);
+    expect(await screen.findByText('Pacing')).toBeDefined();
+    expect(await screen.findByTestId('burndown-hit-area')).toBeDefined();
+    expect(screen.queryByText('Projection')).toBeNull();
   });
 });

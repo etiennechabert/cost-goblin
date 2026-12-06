@@ -183,6 +183,68 @@ describe('query:daily-costs', () => {
   });
 });
 
+describe('query:forecast', () => {
+  const MID_FEBRUARY_NOW_MS = Date.parse('2026-02-16T12:00:00Z'); // lag 2: data through February 14
+  const dayTotals = async (h: Harness, dateRange: { start: string; end: string }, filters: Record<string, string[]> = {}): Promise<number[]> =>
+    list(at(await h.ipc.invoke('query:daily-costs', { groupBy: 'service', dateRange, filters }), 'days')).map(d => num(at(d, 'total')));
+  const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
+  const median = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+
+  it('projects the month from the spend so far and the median day of the last week', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => MID_FEBRUARY_NOW_MS });
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: {} });
+    const soFar = await dayTotals(h, { start: '2026-02-01', end: '2026-02-14' });
+    const lastWeek = await dayTotals(h, { start: '2026-02-08', end: '2026-02-14' });
+    expect(soFar).toHaveLength(14);
+    expect(at(result, 'asOf')).toBe('2026-02-14');
+    const forecast = at(result, 'forecast');
+    expect(forecast).toMatchObject({ status: 'projected', elapsedDays: 14, remainingDays: 14, basisDays: 7 });
+    expect(num(at(forecast, 'actual'))).toBeCloseTo(sum(soFar), 6);
+    expect(num(at(forecast, 'dailyRate'))).toBeCloseTo(median(lastWeek), 6);
+    expect(num(at(forecast, 'total'))).toBeCloseTo(sum(soFar) + 14 * median(lastWeek), 6);
+    expect(num(at(forecast, 'low'))).toBeLessThanOrEqual(num(at(forecast, 'total')));
+    expect(num(at(forecast, 'high'))).toBeGreaterThanOrEqual(num(at(forecast, 'total')));
+  });
+
+  it('forecasts a filtered scope from its own days, as of the newest day of the whole workspace', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => MID_FEBRUARY_NOW_MS });
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: { service: [EC2] } });
+    const soFar = await dayTotals(h, { start: '2026-02-01', end: '2026-02-14' }, { service: [EC2] });
+    expect(at(result, 'asOf')).toBe('2026-02-14');
+    expect(num(at(at(result, 'forecast'), 'actual'))).toBeCloseTo(sum(soFar), 6);
+    expect(num(at(at(result, 'forecast'), 'actual'))).toBeLessThan(sum(await dayTotals(h, { start: '2026-02-01', end: '2026-02-14' })));
+  });
+
+  it('reports the total of a month that is over', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => FEBRUARY_READABLE_NOW_MS });
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: {} });
+    expect(at(result, 'asOf')).toBe('2026-02-28');
+    expect(at(at(result, 'forecast'), 'status')).toBe('complete');
+    expect(num(at(at(result, 'forecast'), 'actual'))).toBeCloseTo(sum(await dayTotals(h, FEBRUARY)), 6);
+  });
+
+  it('stops at the freshness lag', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => FEBRUARY_READABLE_NOW_MS });
+    await setCostScopeLag(h.ws, 7);
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: {} });
+    expect(at(result, 'asOf')).toBe('2026-02-23');
+    expect(at(result, 'forecast')).toMatchObject({ status: 'projected', elapsedDays: 23, remainingDays: 5 });
+  });
+
+  it('has no forecast for a period with no data, or for a period that is not a day range', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => FEBRUARY_READABLE_NOW_MS });
+    expect(at(await h.ipc.invoke('query:forecast', { dateRange: NO_DATA, filters: {} }), 'forecast')).toEqual({ status: 'no-data' });
+    const before = queryStatements(h.db).length;
+    expect(await h.ipc.invoke('query:forecast', { dateRange: { start: '2026-02-01', end: "2026-02-28' OR 1=1" }, filters: {} }))
+      .toEqual({ asOf: null, forecast: { status: 'no-data' } });
+    // Nor for a payload that is not a forecast request at all.
+    for (const payload of [undefined, 'february', { dateRange: 'february' }, { dateRange: { start: 20260201, end: 20260228 } }, { dateRange: FEBRUARY, filters: { service: EC2 } }, { dateRange: FEBRUARY, filters: [EC2] }]) {
+      expect(await h.ipc.invoke('query:forecast', payload)).toEqual({ asOf: null, forecast: { status: 'no-data' } });
+    }
+    expect(queryStatements(h.db)).toHaveLength(before);
+  });
+});
+
 // A billing period's files hold days of other months (see period-days.ts in
 // core). Every range reads each period holding one of its days, from raw
 // Parquet and from the rollup alike, so a day costs the same on both paths

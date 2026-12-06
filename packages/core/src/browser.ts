@@ -12,6 +12,9 @@ export { QUERY_CANCELLED_MESSAGE, isQueryCancelled } from './query/cancellation.
 // The Trends view recomputes the change after netting its buckets, with the
 // same definition the trend SQL reports it by. No Node imports.
 export { trendPercentChange } from './query/trend-change.js';
+// The burndown widget forecasts with the function main and the MCP server use.
+// No Node imports.
+export * from './forecast/index.js';
 export { buildDuckDbSandboxStatements, isDuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export type { DuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export { validateViews } from './config/views-validator.js';

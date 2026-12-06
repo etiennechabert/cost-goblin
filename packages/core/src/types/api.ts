@@ -13,6 +13,7 @@ import type {
   BaselineUpdatePatch,
 } from './baseline.js';
 import type { RollupGrainEstimate } from '../rollup/estimator.js';
+import type { ForecastParams, ForecastResult } from '../forecast/compute-forecast.js';
 import type { GcsFolderKind } from '../sync/gcs-export-layout.js';
 import type { ExportsStackDefaults } from '../aws-setup/exports-stack.js';
 import type { BackfillCaseResult, BackfillRequest } from '../aws-setup/backfill.js';
@@ -305,6 +306,9 @@ export interface ColumnValuesPreview {
 export interface CostApi {
   queryCosts(params: CostQueryParams): Promise<CostResult>;
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult>;
+  /** Where the period will end, from its spend so far and the recent daily
+   *  run rate; the actual total once the period is over. */
+  queryForecast(params: ForecastParams): Promise<ForecastResult>;
   queryTrends(params: TrendQueryParams): Promise<TrendResult>;
   queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
   querySavings(): Promise<SavingsResult>;

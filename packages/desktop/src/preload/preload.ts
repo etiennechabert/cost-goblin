@@ -15,6 +15,8 @@ import type {
   CostQueryParams,
   CostResult,
   DailyCostsParams,
+  ForecastParams,
+  ForecastResult,
   DailyCostsResult,
   TrendQueryParams,
   TrendResult,
@@ -150,6 +152,9 @@ const api: CostApi = {
   },
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult> {
     return invoke<DailyCostsResult>('query:daily-costs', params);
+  },
+  queryForecast(params: ForecastParams): Promise<ForecastResult> {
+    return invoke<ForecastResult>('query:forecast', params);
   },
   queryTrends(params: TrendQueryParams): Promise<TrendResult> {
     return invoke<TrendResult>('query:trends', params);

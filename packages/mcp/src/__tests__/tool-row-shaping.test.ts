@@ -7,6 +7,7 @@ import type { CostGoblinConfig, CostScopeConfig, DimensionsConfig } from '@costg
 import type { McpContext, RawRow } from '../context.js';
 import { getCostOverview } from '../tools/get-cost-overview.js';
 import { getFilterValues } from '../tools/get-filter-values.js';
+import { getSpendForecast } from '../tools/get-spend-forecast.js';
 import { listDimensions } from '../tools/list-dimensions.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';
@@ -439,6 +440,65 @@ describe('query_daily_costs', () => {
       { date: '2026-01-01', total: 2, grp_EC2: 2 },
       { date: '2026-01-02', total: 3, grp_EC2: 3 },
     ]);
+  });
+});
+
+describe('get_spend_forecast', () => {
+  /** $100 a day (in two service rows) from January 1 through `lastDay` of February. */
+  const flatRows = (lastDay: number): RawRow[] => {
+    const rows: RawRow[] = [];
+    for (let d = new Date('2026-01-01T00:00:00Z'); d <= new Date(Date.UTC(2026, 1, lastDay)); d.setUTCDate(d.getUTCDate() + 1)) {
+      const date = d.toISOString().slice(0, 10);
+      rows.push({ date, group_name: 'EC2', cost: 60 }, { date, group_name: 'S3', cost: 40 });
+    }
+    return rows;
+  };
+
+  it('forecasts the current month from one read ending at the freshness cutoff', async () => {
+    const { ctx, prepared } = harness({ rows: () => flatRows(23) });
+    const result = json(await getSpendForecast(ctx, { format: 'json' }));
+    expect(result.title).toBe('Spend Forecast (2026-02-01 to 2026-02-28)');
+    // 23 days at $100, then 5 days left at the $100 median day.
+    expect(Object.fromEntries(result.meta)).toEqual({
+      'Data through': '2026-02-23',
+      'Spent so far': 2300,
+      'Forecast': 2800,
+      'Likely low': 2800,
+      'Likely high': 2800,
+      'Daily run rate': 100,
+      'Days left': 5,
+    });
+    expect(result.notes).toHaveLength(1);
+    // Four weeks before the month, and no day past the cutoff.
+    expect(prepared).toHaveLength(1);
+    expect(prepared[0]?.params).toEqual(expect.arrayContaining(['2026-01-04', '2026-02-23']));
+  });
+
+  it('does not cut the period at the freshness lag, and reads the newest day apart under filters', async () => {
+    const { ctx, prepared } = harness({ rows: () => flatRows(23) });
+    const result = json(await getSpendForecast(ctx, { dateRange: { start: '2026-02-01', end: '2026-03-31' }, filters: { service: ['EC2'] }, format: 'json' }));
+    expect(result.title).toBe('Spend Forecast (2026-02-01 to 2026-03-31)');
+    expect(result.meta.get('Days left')).toBe(36);
+    expect(result.meta.get('Forecast')).toBe(2300 + 36 * 100);
+    expect(prepared).toHaveLength(2);
+    expect(prepared[0]?.params).toEqual(expect.arrayContaining(['EC2']));
+    expect(prepared[1]?.params).not.toEqual(expect.arrayContaining(['EC2']));
+    expect(prepared[1]?.params).toEqual(expect.arrayContaining(['2026-02-10', '2026-02-23']));
+  });
+
+  it('reports the actual total of a period that is over', async () => {
+    const { ctx } = harness({ rows: () => flatRows(23) });
+    const result = json(await getSpendForecast(ctx, { dateRange: JAN, format: 'json' }));
+    expect(Object.fromEntries(result.meta)).toEqual({ Total: 3100 });
+    expect(result.notes).toEqual(['*The period is over: this is its actual total, not a forecast.*']);
+  });
+
+  it('says so when there is nothing to forecast from', async () => {
+    const { ctx, prepared } = harness({ dataDir: emptyDataDir });
+    const result = json(await getSpendForecast(ctx, { format: 'json' }));
+    expect(result.meta.size).toBe(0);
+    expect(result.notes).toEqual(['*No billing data to forecast 2026-02-01 to 2026-02-28 from. See coverage banner above for what is available.*']);
+    expect(prepared).toEqual([]);
   });
 });
 
