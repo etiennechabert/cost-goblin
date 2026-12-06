@@ -5,6 +5,7 @@ import { asBucketPath, asDollars, asProviderName } from '@costgoblin/core/browse
 import type { CostGoblinConfig, SavingsResult, SyncStatus } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
+import { setDisplayCurrency } from '../components/format.js';
 import { Savings, SAVINGS_SYNC_POLL_MS } from '../views/savings.js';
 import { deferred } from './deferred.js';
 
@@ -30,6 +31,18 @@ describe('Savings', () => {
     await waitFor(() => {
       expect(screen.getByText(/\$4\.0k\/mo potential savings/)).toBeDefined();
     });
+  });
+
+  it('writes the amounts in the recommendations\' own currency, whatever the workspace bills in', async () => {
+    // Cost Optimization Hub names its currency; the workspace here bills in EUR.
+    setDisplayCurrency({ kind: 'single', code: 'EUR' });
+    try {
+      renderSavings();
+      expect(await screen.findByText(/\$4\.0k\/mo potential savings/)).toBeDefined();
+      expect(document.body.textContent).not.toContain('€');
+    } finally {
+      setDisplayCurrency({ kind: 'unknown' });
+    }
   });
 
   it('displays action type filter badges', async () => {
@@ -144,7 +157,7 @@ class SyncingApi extends MockCostApi {
   };
 }
 
-const NO_RECOMMENDATIONS: SavingsResult = { recommendations: [], totalMonthlySavings: asDollars(0), snapshots: [], unreadSnapshots: [] };
+const NO_RECOMMENDATIONS: SavingsResult = { recommendations: [], totalMonthlySavings: asDollars(0), snapshots: [], unreadSnapshots: [], currency: { kind: 'unknown' } };
 
 /** A completed sync that finished `agoMs` before now (the fake clock's). */
 function completed(agoMs: number, filesDownloaded: number): SyncStatus {

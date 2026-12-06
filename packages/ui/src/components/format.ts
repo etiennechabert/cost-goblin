@@ -40,13 +40,24 @@ export function amountLabel(text: string, bare: string = text): string {
 /** `amount` in the workspace currency. The name is from when every bill was
  *  in dollars. */
 export function formatDollars(amount: number): string {
+  return formatWithPrefix(amountPrefix, amount);
+}
+
+function formatWithPrefix(prefix: string, amount: number): string {
   if (Math.abs(amount) >= 1_000_000) {
-    return `${amountPrefix}${(amount / 1_000_000).toFixed(1)}M`;
+    return `${prefix}${(amount / 1_000_000).toFixed(1)}M`;
   }
   if (Math.abs(amount) >= 1_000) {
-    return `${amountPrefix}${(amount / 1_000).toFixed(1)}k`;
+    return `${prefix}${(amount / 1_000).toFixed(1)}k`;
   }
-  return `${amountPrefix}${CENTS.format(amount)}`;
+  return `${prefix}${CENTS.format(amount)}`;
+}
+
+/** `formatDollars` for amounts that are in `currency` whatever the workspace
+ *  bills in: Cost Optimization Hub's savings name their own currency. */
+export function amountFormatter(currency: WorkspaceCurrency): (amount: number) => string {
+  const prefix = currencyAmountPrefix(currency);
+  return amount => formatWithPrefix(prefix, amount);
 }
 
 /** An amount with an explicit leading sign, e.g. "+$1.2k". */

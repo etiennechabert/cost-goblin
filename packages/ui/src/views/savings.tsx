@@ -22,7 +22,7 @@ import type { SortingState } from '@tanstack/react-table';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useQuery } from '../hooks/use-query.js';
 import { useCostOptimizationSyncs } from '../hooks/use-cost-optimization-syncs.js';
-import { formatDollars } from '../components/format.js';
+import { amountFormatter } from '../components/format.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 import { DataTable } from '../components/data-table.js';
 import type { TableColumn } from '../lib/table-types.js';
@@ -170,17 +170,23 @@ function AccountCell(_v: unknown, group: SavingsGroup) {
   );
 }
 
-function MonthlySavingsCell(_v: unknown, group: SavingsGroup) {
-  return (
-    <>
-      <span className="font-medium text-accent">{formatDollars(group.monthlySavings)}</span>
-      {group.scale < 1 && (
-        <p className="text-text-muted text-[10px]" title="Cost Optimization Hub's estimate, before the counted resource actions">
-          COH {formatDollars(group.counted.monthlySavings)}
-        </p>
-      )}
-    </>
-  );
+/** Writes an amount in the recommendations' own currency (`SavingsResult.currency`),
+ *  which is Cost Optimization Hub's and need not be the workspace's. */
+type Money = (amount: number) => string;
+
+function monthlySavingsCell(money: Money): (_v: unknown, group: SavingsGroup) => React.JSX.Element {
+  return function MonthlySavingsCell(_v, group) {
+    return (
+      <>
+        <span className="font-medium text-accent">{money(group.monthlySavings)}</span>
+        {group.scale < 1 && (
+          <p className="text-text-muted text-[10px]" title="Cost Optimization Hub's estimate, before the counted resource actions">
+            COH {money(group.counted.monthlySavings)}
+          </p>
+        )}
+      </>
+    );
+  };
 }
 
 function EffortCell(_v: unknown, group: SavingsGroup) {
@@ -191,39 +197,41 @@ function EffortCell(_v: unknown, group: SavingsGroup) {
   );
 }
 
-const SAVINGS_COLUMNS: readonly TableColumn<SavingsGroup>[] = [
-  {
-    id: 'recommendation', header: 'Recommendation', sortable: false,
-    accessorFn: g => g.counted.actionType,
-    cell: RecommendationCell,
-  },
-  {
-    id: 'accountName', header: 'Account',
-    accessorFn: g => g.counted.accountName,
-    cell: AccountCell,
-  },
-  { id: 'region', header: 'Region', accessorFn: g => g.counted.region, sortable: false },
-  {
-    id: 'monthlyCost', header: 'Monthly Cost', align: 'right', mono: true,
-    accessorFn: g => g.monthlyCost,
-    cell: (_v, g) => formatDollars(g.monthlyCost),
-  },
-  {
-    id: 'monthlySavings', header: 'Savings/mo', align: 'right', mono: true,
-    accessorFn: g => g.monthlySavings,
-    cell: MonthlySavingsCell,
-  },
-  {
-    id: 'savingsPercentage', header: '%', align: 'right', mono: true,
-    accessorFn: g => g.counted.savingsPercentage,
-    cell: (_v, g) => `${String(Math.round(g.counted.savingsPercentage))}%`,
-  },
-  {
-    id: 'effort', header: 'Effort',
-    accessorFn: g => EFFORT_ORDER[g.counted.effort] ?? 4,
-    cell: EffortCell,
-  },
-];
+function savingsColumns(money: Money): readonly TableColumn<SavingsGroup>[] {
+  return [
+    {
+      id: 'recommendation', header: 'Recommendation', sortable: false,
+      accessorFn: g => g.counted.actionType,
+      cell: RecommendationCell,
+    },
+    {
+      id: 'accountName', header: 'Account',
+      accessorFn: g => g.counted.accountName,
+      cell: AccountCell,
+    },
+    { id: 'region', header: 'Region', accessorFn: g => g.counted.region, sortable: false },
+    {
+      id: 'monthlyCost', header: 'Monthly Cost', align: 'right', mono: true,
+      accessorFn: g => g.monthlyCost,
+      cell: (_v, g) => money(g.monthlyCost),
+    },
+    {
+      id: 'monthlySavings', header: 'Savings/mo', align: 'right', mono: true,
+      accessorFn: g => g.monthlySavings,
+      cell: monthlySavingsCell(money),
+    },
+    {
+      id: 'savingsPercentage', header: '%', align: 'right', mono: true,
+      accessorFn: g => g.counted.savingsPercentage,
+      cell: (_v, g) => `${String(Math.round(g.counted.savingsPercentage))}%`,
+    },
+    {
+      id: 'effort', header: 'Effort',
+      accessorFn: g => EFFORT_ORDER[g.counted.effort] ?? 4,
+      cell: EffortCell,
+    },
+  ];
+}
 
 interface TypeTotal {
   readonly type: string;
@@ -298,6 +306,10 @@ export function Savings() {
   }, [data, hiddenTypes]);
 
   const counted = useMemo(() => countSavings(visibleRecs, preferred), [visibleRecs, preferred]);
+
+  const currency = data?.currency;
+  const money = useMemo(() => amountFormatter(currency ?? { kind: 'unknown' }), [currency]);
+  const columns = useMemo(() => savingsColumns(money), [money]);
   const actionTypes = useMemo(() => typeTotals(counted.groups), [counted]);
   const allActionTypes = useMemo(() => (data === null ? [] : listedTypes(data.recommendations)), [data]);
 
@@ -342,7 +354,7 @@ export function Savings() {
           {data !== null && (
             <>
               <p className="text-xs text-text-muted mt-1 tabular-nums">
-                {plural(filtered.length, 'action')} · {formatDollars(filteredSavings)}/mo potential savings
+                {plural(filtered.length, 'action')} · {money(filteredSavings)}/mo potential savings
               </p>
               {data.recommendations.length > 0 && (
                 <p className="text-[11px] text-text-muted mt-0.5">
@@ -414,7 +426,7 @@ export function Savings() {
                   : 'border-border bg-bg-tertiary/30 text-text-secondary hover:text-text-primary',
               ].join(' ')}
             >
-              {humanizeAction(at.type)} ({String(at.count)}) &mdash; {formatDollars(at.savings)}/mo
+              {humanizeAction(at.type)} ({String(at.count)}) &mdash; {money(at.savings)}/mo
             </button>
           ))}
         </div>
@@ -439,10 +451,10 @@ export function Savings() {
         <div className="rounded-xl border border-border bg-bg-secondary/50 overflow-hidden p-4">
           <DataTable<SavingsGroup>
             data={filtered}
-            columns={SAVINGS_COLUMNS}
+            columns={columns}
             sorting={sorting}
             onSortingChange={setSorting}
-            renderExpandedRow={(group) => <SavingsDetail group={group} />}
+            renderExpandedRow={(group) => <SavingsDetail group={group} money={money} />}
             height={600}
           />
         </div>
@@ -584,7 +596,7 @@ function foldedPools(group: SavingsGroup): FoldedPool[] {
   return [...pools.entries()].map(([pool, p]) => ({ pool, ...p })).sort((a, b) => b.best - a.best);
 }
 
-function Alternatives({ group }: Readonly<{ group: SavingsGroup }>) {
+function Alternatives({ group, money }: Readonly<{ group: SavingsGroup; money: Money }>) {
   const own = group.counted.commitment?.pool;
   const sameTarget = group.alternatives.filter(a => a.commitment === null || a.commitment.pool === own);
   const folded = foldedPools(group);
@@ -597,13 +609,13 @@ function Alternatives({ group }: Readonly<{ group: SavingsGroup }>) {
             <span className="text-text-secondary truncate" title={alt.summary}>
               {alt.commitment === null ? `${humanizeAction(alt.actionType)} · ${alt.summary}` : optionLabel(alt)}
             </span>
-            <span className="text-text-secondary font-mono tabular-nums shrink-0">{formatDollars(alt.monthlySavings)}/mo</span>
+            <span className="text-text-secondary font-mono tabular-nums shrink-0">{money(alt.monthlySavings)}/mo</span>
           </li>
         ))}
         {folded.map(p => (
           <li key={p.pool} className="flex items-baseline justify-between gap-6">
             <span className="text-text-secondary truncate">{p.label} ({plural(p.count, 'option')})</span>
-            <span className="text-text-secondary font-mono tabular-nums shrink-0">up to {formatDollars(p.best)}/mo</span>
+            <span className="text-text-secondary font-mono tabular-nums shrink-0">up to {money(p.best)}/mo</span>
           </li>
         ))}
       </ul>
@@ -611,23 +623,23 @@ function Alternatives({ group }: Readonly<{ group: SavingsGroup }>) {
   );
 }
 
-function ScaleNote({ group }: Readonly<{ group: SavingsGroup }>) {
+function ScaleNote({ group, money }: Readonly<{ group: SavingsGroup; money: Money }>) {
   const commitment = group.counted.commitment;
   if (commitment === null || group.overlappingActions === 0) return null;
   const actions = plural(group.overlappingActions, 'counted resource action');
   const verb = group.overlappingActions === 1 ? 'removes' : 'remove';
   const outcome = group.monthlySavings > 0
-    ? `so it counts ${formatDollars(group.monthlySavings)}/mo of its ${formatDollars(group.counted.monthlySavings)}/mo.`
-    : `so none of its ${formatDollars(group.counted.monthlySavings)}/mo counts: size commitments after acting on those resources.`;
+    ? `so it counts ${money(group.monthlySavings)}/mo of its ${money(group.counted.monthlySavings)}/mo.`
+    : `so none of its ${money(group.counted.monthlySavings)}/mo counts: size commitments after acting on those resources.`;
   return (
     <p className="mt-4 pt-3 border-t border-border-subtle text-xs text-text-secondary">
-      Cost Optimization Hub sized this on {formatDollars(commitment.eligibleMonthlyCost)}/mo of eligible spend.
-      {' '}{actions} on that usage {verb} {formatDollars(group.overlapMonthlyCost)}/mo of it, {outcome}
+      Cost Optimization Hub sized this on {money(commitment.eligibleMonthlyCost)}/mo of eligible spend.
+      {' '}{actions} on that usage {verb} {money(group.overlapMonthlyCost)}/mo of it, {outcome}
     </p>
   );
 }
 
-function SavingsDetail({ group }: Readonly<{ group: SavingsGroup }>) {
+function SavingsDetail({ group, money }: Readonly<{ group: SavingsGroup; money: Money }>) {
   const rec = group.counted;
   const current = parseResourceDetails(rec.currentDetails);
   const recommended = parseResourceDetails(rec.recommendedDetails);
@@ -668,8 +680,8 @@ function SavingsDetail({ group }: Readonly<{ group: SavingsGroup }>) {
           )}
         </div>
       </div>
-      <ScaleNote group={group} />
-      {group.alternatives.length > 0 && <Alternatives group={group} />}
+      <ScaleNote group={group} money={money} />
+      {group.alternatives.length > 0 && <Alternatives group={group} money={money} />}
       <div className="flex items-center gap-6 mt-4 pt-3 border-t border-border-subtle text-xs text-text-muted">
         {rec.resourceArn.length > 0 && <span className="font-mono">{rec.resourceArn}</span>}
         <span>{rec.resourceType}</span>

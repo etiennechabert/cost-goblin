@@ -330,6 +330,7 @@ export class MockCostApi implements CostApi {
       totalMonthlySavings: asDollars(3950),
       snapshots: [{ providerName: 'aws-main', date: '2026-06-14' }],
       unreadSnapshots: [],
+      currency: { kind: 'single', code: 'USD' },
     });
   }
   queryEntityDetail(): Promise<EntityDetailResult> { return Promise.resolve(entityDetailResult); }

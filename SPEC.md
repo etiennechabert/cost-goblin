@@ -227,6 +227,10 @@ the MCP coverage banner tells the client the same. Converting to one currency
 is not built yet. A file with no `BillingCurrency` says nothing, and a
 workspace where none names one keeps the dollar sign.
 
+Savings recommendations are the exception: Cost Optimization Hub names its own
+currency (`currency_code`), and the Savings view and the MCP savings tool write
+their amounts in that one, not in the billing files' currency.
+
 ### Data schema: FOCUS 1.2 (AWS Data Export configuration)
 
 When creating the export in the AWS Console (Billing and Cost Management →

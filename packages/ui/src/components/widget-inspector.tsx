@@ -302,7 +302,7 @@ export function WidgetInspector({
               </div>
             </label>
             <label className="flex items-center gap-2">
-              <span className="text-text-muted shrink-0 w-14">{amountLabel('Min', 'Min amount')}</span>
+              <span className="text-text-muted shrink-0 min-w-14 whitespace-nowrap">{amountLabel('Min', 'Min amount')}</span>
               <input
                 type="number"
                 min={0}
@@ -350,7 +350,7 @@ export function WidgetInspector({
 
       {widget.type === 'burndown' && (
         <label className="flex items-center gap-2">
-          <span className="text-text-muted shrink-0 w-14">{amountLabel('Budget')}</span>
+          <span className="text-text-muted shrink-0 min-w-14 whitespace-nowrap">{amountLabel('Budget')}</span>
           <input
             type="number"
             min={0}

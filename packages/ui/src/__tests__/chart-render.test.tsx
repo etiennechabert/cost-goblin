@@ -154,6 +154,9 @@ describe('LineChart render output', () => {
 });
 
 describe('BubbleChart render output', () => {
+  // The sign is module state of the formatter: no test hands it to the next.
+  afterEach(() => { setDisplayCurrency({ kind: 'unknown' }); });
+
   function row(name: string, current: number, previous: number): TrendRow {
     const delta = current - previous;
     return {
@@ -193,9 +196,6 @@ describe('BubbleChart render output', () => {
     expect(screen.getByText('Absolute Delta ($)')).toBeDefined();
     expect(screen.getByLabelText(/Cost trend bubble chart/)).toBeDefined();
   });
-
-  // The sign is module state of the formatter: no test hands it to the next.
-  afterEach(() => { setDisplayCurrency({ kind: 'unknown' }); });
 
   it('titles the delta axis with the workspace currency\'s sign, and with none over mixed currencies', async () => {
     setDisplayCurrency({ kind: 'single', code: 'EUR' });
