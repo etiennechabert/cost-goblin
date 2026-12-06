@@ -536,6 +536,14 @@ describe('npm supply-chain settings', () => {
     expect(pkg.allowScripts['@sentry/cli']).toBe(false);
   });
 
+  // The registry lists `install: node-gyp rebuild` for fsevents (its publish
+  // had a binding.gyp), but the tarball ships a prebuilt universal
+  // fsevents.node and no gyp file, so there is nothing to build. A rebuild
+  // could not run anyway: node-gyp cannot extract its headers with tar 8.
+  it('denies fsevents its install script (the tarball ships the prebuilt binary)', () => {
+    expect(pkg.allowScripts.fsevents).toBe(false);
+  });
+
   it('does not disable the root engines check with devEngines', () => {
     expect(pkg).not.toHaveProperty('devEngines');
   });
