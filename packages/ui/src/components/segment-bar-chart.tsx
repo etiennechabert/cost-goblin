@@ -37,6 +37,8 @@ function barGap(count: number): string {
   return count > 100 ? '1px' : '2px';
 }
 
+/** A bar's height: its parts above zero. A part a correction took below zero
+ *  is not drawn (the bars have no axis under $0); the tooltip still lists it. */
 function barTotal(bar: SegmentBar, series: readonly SegmentSeries[]): number {
   return series.reduce((sum, s) => sum + Math.max(0, bar.values[s.key] ?? 0), 0);
 }

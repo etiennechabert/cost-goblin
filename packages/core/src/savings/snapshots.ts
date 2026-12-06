@@ -86,6 +86,7 @@ function selectColumn(column: NullableColumn & { readonly alias?: string }): str
     case 'VARCHAR': return `COALESCE(${column.name}, '') AS ${alias}`;
     case 'DOUBLE': return `CAST(COALESCE(${column.name}, 0) AS DOUBLE) AS ${alias}`;
     case 'BOOLEAN': return `COALESCE(${column.name}, false) AS ${alias}`;
+    case 'TIMESTAMP': return `${column.name} AS ${alias}`;
   }
 }
 

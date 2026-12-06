@@ -179,6 +179,19 @@ describe('Commitments', () => {
     expect(within(section).queryByText(MOCK_SAVINGS_PLAN.id)).toBeNull();
   });
 
+  it('does not call a commitment unused over a fraction of a cent', async () => {
+    const { user } = renderCommitments(withOverview(base => ({
+      ...base,
+      commitments: [MOCK_SAVINGS_PLAN, { ...MOCK_RESERVATION, unusedCost: asDollars(0.0004) }],
+    })));
+    await loaded();
+    expect(within(tile('Unused commitment')).getByText('Across 1 commitment')).toBeDefined();
+    const section = screen.getByRole('region', { name: '2 commitments' });
+    await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
+    expect(within(section).queryByRole('row', { name: /ri-mysql-1/ })).toBeNull();
+    expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+  });
+
   it('says so when the list is the head of a longer one', async () => {
     renderCommitments(withOverview(base => ({
       ...base,

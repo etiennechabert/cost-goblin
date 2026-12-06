@@ -30,7 +30,7 @@ const OPTIONAL_SOURCE_COLUMNS: Readonly<Record<ProviderType, readonly string[]>>
 /** A column a read may lack, and the SQL type it reads as when it does. */
 export interface NullableColumn {
   readonly name: string;
-  readonly type: 'VARCHAR' | 'DOUBLE' | 'BOOLEAN';
+  readonly type: 'VARCHAR' | 'DOUBLE' | 'BOOLEAN' | 'TIMESTAMP';
 }
 
 /** `read` (a `read_parquet(...)` call) widened with `columns`: a union BY

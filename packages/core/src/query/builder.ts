@@ -424,19 +424,30 @@ export interface BuildSourceOptions {
   /** When true, adds what the commitment queries read and no other query
    *  does (see `commitmentSelects`): the effective and contracted cost side
    *  by side, whatever `costMetric` backs `cost`, the commitment each row
-   *  belongs to and its pricing unit. */
+   *  belongs to, its pricing unit and its charge period. */
   readonly commitmentColumns?: boolean | undefined;
 }
 
 /** The raw columns behind `commitmentColumns` that a provider's files may
  *  lack: FOCUS lets a provider without commitment discounts leave the
- *  `CommitmentDiscount*` family out, and the app's ingest contract does not
- *  ask for `PricingUnit`. A file without one reads NULL. */
+ *  `CommitmentDiscount*` family out, and the app's ingest contract asks for
+ *  neither `PricingUnit` nor `ChargePeriodEnd`. A file without one reads NULL. */
 const COMMITMENT_NULLABLE_COLUMNS: readonly NullableColumn[] = [
   { name: 'CommitmentDiscountId', type: 'VARCHAR' },
   { name: 'CommitmentDiscountType', type: 'VARCHAR' },
   { name: 'PricingUnit', type: 'VARCHAR' },
+  { name: 'ChargePeriodEnd', type: 'TIMESTAMP' },
 ];
+
+/** The end of a row's charge period, in UTC like its start (see
+ *  `CHARGE_PERIOD_START_UTC_SQL`) and always after it. An end written as the
+ *  period's last second (AWS dates a reservation's monthly line to 23:59:59)
+ *  is taken to the minute that follows, so a month's line covers its days
+ *  whole. A row without a usable end is taken to last a day. */
+function chargePeriodEndUtcSql(prefix: string): string {
+  const end = `date_trunc('minute', make_timestamp(epoch_us(${prefix}ChargePeriodEnd)) + INTERVAL 59 SECOND)`;
+  return `CASE WHEN ${end} > ${CHARGE_PERIOD_START_UTC_SQL} THEN ${end} ELSE ${CHARGE_PERIOD_START_UTC_SQL} + INTERVAL 1 DAY END`;
+}
 
 function commitmentSelects(prefix: string): string {
   return `
@@ -444,7 +455,9 @@ function commitmentSelects(prefix: string): string {
       COALESCE(${prefix}ContractedCost, 0) AS contracted_cost,
       COALESCE(${prefix}CommitmentDiscountId, '') AS commitment_id,
       COALESCE(${prefix}CommitmentDiscountType, '') AS commitment_type,
-      COALESCE(${prefix}PricingUnit, '') AS pricing_unit,`;
+      COALESCE(${prefix}PricingUnit, '') AS pricing_unit,
+      ${CHARGE_PERIOD_START_UTC_SQL} AS charge_start,
+      ${chargePeriodEndUtcSql(prefix)} AS charge_end,`;
 }
 
 /** Active marketplace rules: only when enabled, dropping malformed entries. */

@@ -63,8 +63,8 @@ const COMMITMENT_USAGE_SQL = `charge_category = 'Usage' AND (commitment_status I
  *  and transfer the same service bills, which no commitment applies to. */
 const COVERED_KIND_COLUMNS = 'provider, service_code, operation, pricing_unit';
 
-/** The CTEs every figure is cut from: `usage` (the commitment usage rows of
- *  the range, summed per `lead` and covered kind) and `eligible` (the same
+/** The CTEs the coverage split is cut from: `usage` (the commitment usage rows
+ *  of the range, summed per `lead` and covered kind) and `eligible` (the same
  *  without the on-demand usage of a kind no commitment covered in the range). */
 function eligibleUsageCtes(source: string, where: string, lead: string): string {
   return `
@@ -89,6 +89,159 @@ function eligibleUsageCtes(source: string, where: string, lead: string): string 
     )`;
 }
 
+/** What a commitment's lines say about it, kept per ledger line for the list. */
+const DESCRIBING_COLUMNS = `,
+        MAX(CASE WHEN charge_category = 'Purchase' THEN description END) AS description,
+        MAX(CASE WHEN commitment_status IS DISTINCT FROM 'Used' THEN sku_meter END) AS sku_meter,
+        MAX(service) AS service,
+        MAX(region) AS region,
+        MAX(CASE WHEN commitment_status IS DISTINCT FROM 'Used' THEN account_id END) AS account_id,
+        MAX(CASE WHEN commitment_status IS DISTINCT FROM 'Used' THEN account_name END) AS account_name`;
+
+/** The share of the fee accrued so far under which a running line's unused
+ *  part is float residue (the fee less itself) and not idle time. */
+const UNUSED_NOISE = '1e-9';
+
+interface LedgerOptions {
+  /** `$n` placeholders of the range's first and last day. */
+  readonly start: string;
+  readonly end: string;
+  /** Columns the on-demand and covered usage is kept apart by, beyond the day. */
+  readonly usageColumns: string;
+  /** Also read the purchase lines, and what every line says about its commitment. */
+  readonly describe: boolean;
+}
+
+/** The CTEs the series and the list are cut from: `lines`, one scan of the
+ *  source summed per day and commitment, and `unused`, the unused commitment
+ *  cost per commitment and day of the range.
+ *
+ *  A provider does not date unused commitment by the day. AWS writes a
+ *  reservation's as one line per billing period, dated to the period's start,
+ *  and while the period runs that line also holds the fee of the days not
+ *  billed yet: what the commitment paid for usage plus its unused line is the
+ *  period's whole fee from the first day on. A savings plan gets a line per
+ *  day, the days ahead included. Summing the lines dated inside a range would
+ *  count a month of reservations or none, and call the rest of a running
+ *  month unused. So each unused line is worked out over its charge period:
+ *
+ *  - Its commitment's fee for the period is the line plus what the commitment
+ *    paid for usage in it (`fees`); the fee accrues evenly over the period.
+ *  - Only days the export has usage through count (`reported`): per provider,
+ *    the last full day of the range that an hourly or daily used or on-demand
+ *    row reaches the end of. (A row for a month of storage ends with the
+ *    month, whatever day the export was written.) On a later day nothing is
+ *    known to be unused yet.
+ *  - A line whose period is reported whole keeps its own cost, exactly. One
+ *    still running is worth the fee accrued so far less the usage paid so far.
+ *  - That amount is put on the days by where the idle part falls: the fee
+ *    accrued on a day less the usage paid that day (`line_days`).
+ *
+ *  Commitment rows are read over the whole billing periods the range touches
+ *  (a line's period starts before the range does); on-demand rows only over
+ *  the range. Rows of `lines` outside the range are for `unused` alone. */
+function ledgerCtes(source: string, opts: LedgerOptions): string {
+  const inRange = `usage_date BETWEEN ${opts.start} AND ${opts.end}`;
+  const kind = opts.describe ? `CASE WHEN charge_category = 'Purchase' THEN 'purchase' ELSE ${KIND_SQL} END` : KIND_SQL;
+  const rows = `${COMMITMENT_USAGE_SQL} AND (commitment_status IN ('Used', 'Unused') OR ${inRange})`;
+  const where = opts.describe ? `(${rows}) OR (charge_category = 'Purchase' AND commitment_id <> '')` : rows;
+  const line = 'provider, commitment_id, commitment_type, line_start, line_end';
+  return `
+    WITH lines AS MATERIALIZED (
+      SELECT
+        provider,
+        usage_date,
+        ${kind} AS kind,
+        commitment_id,
+        commitment_type${opts.usageColumns},
+        CASE WHEN commitment_status = 'Unused' THEN charge_start END AS line_start,
+        CASE WHEN commitment_status = 'Unused' THEN charge_end END AS line_end,
+        MAX(CASE WHEN charge_end <= charge_start + INTERVAL 1 DAY THEN charge_end END) AS reported_until,
+        SUM(effective_cost) AS effective_cost,
+        SUM(contracted_cost) AS contracted_cost${opts.describe ? DESCRIBING_COLUMNS : ''}
+      FROM ${source}
+      WHERE ${where}
+      GROUP BY ALL
+    ),
+    reported AS (
+      SELECT provider, CAST(MAX(reported_until) AS DATE) - 1 AS last_full_day
+      FROM lines
+      WHERE kind IN ('used', 'ondemand') AND ${inRange}
+      GROUP BY provider
+    ),
+    used_days AS (
+      SELECT provider, commitment_id, usage_date, SUM(effective_cost) AS used_cost
+      FROM lines
+      WHERE kind = 'used' AND commitment_id <> ''
+      GROUP BY ALL
+    ),
+    unused_lines AS (
+      SELECT ${line}, SUM(effective_cost) AS line_cost
+      FROM lines
+      WHERE kind = 'unused'
+      GROUP BY ALL
+    ),
+    fees AS (
+      SELECT
+        ${line.split(', ').map(c => `u.${c}`).join(', ')},
+        ANY_VALUE(u.line_cost) AS line_cost,
+        ANY_VALUE(u.line_cost) + COALESCE(SUM(p.used_cost), 0) AS fee,
+        ANY_VALUE(r.last_full_day) AS last_full_day
+      FROM unused_lines u
+      JOIN reported r ON r.provider = u.provider
+      LEFT JOIN used_days p
+        ON p.provider = u.provider
+       AND p.commitment_id = u.commitment_id
+       AND p.usage_date >= CAST(u.line_start AS DATE)
+       AND p.usage_date < u.line_end
+      GROUP BY ${line.split(', ').map(c => `u.${c}`).join(', ')}
+    ),
+    line_dates AS (
+      SELECT
+        *,
+        CAST(unnest(generate_series(
+          CAST(CAST(line_start AS DATE) AS TIMESTAMP),
+          CAST(LEAST(CAST(line_end - INTERVAL 1 MICROSECOND AS DATE), last_full_day) AS TIMESTAMP),
+          INTERVAL 1 DAY
+        )) AS DATE) AS day
+      FROM fees
+    ),
+    line_days AS (
+      SELECT
+        d.*,
+        d.fee * (epoch(LEAST(d.line_end, d.day + INTERVAL 1 DAY)) - epoch(GREATEST(d.line_start, CAST(d.day AS TIMESTAMP))))
+          / (epoch(d.line_end) - epoch(d.line_start)) AS accrued,
+        COALESCE(p.used_cost, 0) AS used_cost
+      FROM line_dates d
+      LEFT JOIN used_days p
+        ON p.provider = d.provider AND p.commitment_id = d.commitment_id AND p.usage_date = d.day
+    ),
+    line_totals AS (
+      SELECT
+        *,
+        GREATEST(accrued - used_cost, 0) AS idle,
+        SUM(GREATEST(accrued - used_cost, 0)) OVER line AS idle_total,
+        SUM(accrued) OVER line AS accrued_total,
+        SUM(used_cost) OVER line AS used_total
+      FROM line_days
+      WINDOW line AS (PARTITION BY ${line})
+    ),
+    unused AS (
+      SELECT
+        provider,
+        commitment_id,
+        commitment_type,
+        day AS usage_date,
+        CASE
+          WHEN CAST(line_end - INTERVAL 1 MICROSECOND AS DATE) <= last_full_day THEN line_cost
+          WHEN accrued_total - used_total > ${UNUSED_NOISE} * accrued_total THEN accrued_total - used_total
+          ELSE 0
+        END * CASE WHEN idle_total > 0 THEN idle / idle_total ELSE accrued / accrued_total END AS unused_cost
+      FROM line_totals
+      WHERE day BETWEEN ${opts.start} AND ${opts.end}
+    )`;
+}
+
 /** The commitment figures per series bucket and commitment type: rows of
  *  `(bucket, kind, commitment_type, effective_cost, contracted_cost)`, `kind`
  *  one of `used`, `unused`, `ondemand` (whose type is ''). */
@@ -96,19 +249,36 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
   const source = commitmentSource(params.dateRange, opts);
   if (source === null) return null;
   const qb = new QueryBuilder();
-  const where = dateRangeWhere(qb, params.dateRange);
+  const start = qb.addParam(params.dateRange.start);
+  const end = qb.addParam(params.dateRange.end);
   // Grouped as a DATE and written as text once per result row: the text of
-  // a date is costlier to make and to hash, and this runs per usage row.
-  const sql = `${eligibleUsageCtes(source, where, `${usageDateBucketExpr(params.granularity)} AS bucket, commitment_type`)}
+  // a date is costlier to make and to hash.
+  const sql = `${ledgerCtes(source, { start, end, usageColumns: ', service_code, operation, pricing_unit', describe: false })},
+    usage AS (
+      SELECT * FROM lines WHERE kind IN ('used', 'ondemand') AND usage_date BETWEEN ${start} AND ${end}
+    ),
+    covered_kinds AS (
+      SELECT DISTINCT ${COVERED_KIND_COLUMNS} FROM usage WHERE kind = 'used'
+    ),
+    figures AS (
+      SELECT usage_date, kind, commitment_type, effective_cost, contracted_cost FROM usage
+      WHERE kind = 'used'
+         OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds)
+      UNION ALL
+      SELECT usage_date, 'unused' AS kind, commitment_type, unused_cost AS effective_cost, 0 AS contracted_cost FROM unused
+    ),
+    bucketed AS (
+      SELECT ${usageDateBucketExpr(params.granularity)} AS bucket, kind, commitment_type, effective_cost, contracted_cost FROM figures
+    )
     SELECT
       bucket::VARCHAR AS bucket,
       kind,
       commitment_type,
       CAST(SUM(effective_cost) AS DOUBLE) AS effective_cost,
       CAST(SUM(contracted_cost) AS DOUBLE) AS contracted_cost
-    FROM eligible
-    GROUP BY eligible.bucket, kind, commitment_type
-    ORDER BY eligible.bucket, kind, commitment_type
+    FROM bucketed
+    GROUP BY bucketed.bucket, kind, commitment_type
+    ORDER BY bucketed.bucket, kind, commitment_type
   `.trim();
   return { sql, params: qb.build().params };
 }
@@ -129,62 +299,57 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
   const source = commitmentSource(params.dateRange, opts);
   if (source === null) return null;
   const qb = new QueryBuilder();
-  const where = dateRangeWhere(qb, params.dateRange);
+  const start = qb.addParam(params.dateRange.start);
+  const end = qb.addParam(params.dateRange.end);
   const limit = qb.addParam(COMMITMENT_ROW_LIMIT);
-  const sql = `
-    WITH applied AS (
+  const usedInRange = `kind = 'used' AND usage_date BETWEEN ${start} AND ${end}`;
+  const sql = `${ledgerCtes(source, { start, end, usageColumns: '', describe: true })},
+    applied AS (
       SELECT
         provider,
         commitment_id,
         MAX(commitment_type) AS commitment_type,
-        COALESCE(SUM(effective_cost) FILTER (commitment_status = 'Used'), 0) AS used_cost,
-        COALESCE(SUM(effective_cost) FILTER (commitment_status = 'Unused'), 0) AS unused_cost,
-        COALESCE(SUM(contracted_cost) FILTER (commitment_status = 'Used'), 0) AS covered_cost,
-        MAX(sku_meter) FILTER (commitment_status = 'Unused') AS own_sku_meter,
-        MAX(service) FILTER (commitment_status = 'Unused') AS own_service,
-        MAX(region) FILTER (commitment_status = 'Unused') AS own_region,
-        MAX(account_id) FILTER (commitment_status = 'Unused') AS own_account_id,
-        MAX(account_name) FILTER (commitment_status = 'Unused') AS own_account_name,
-        MAX(service) FILTER (commitment_status = 'Used') AS used_service,
-        MAX(region) FILTER (commitment_status = 'Used') AS used_region
-      FROM ${source}
-      WHERE ${where}
-        AND charge_category = 'Usage'
-        AND commitment_id <> ''
-        AND commitment_status IN ('Used', 'Unused')
+        COUNT(*) FILTER (${usedInRange}) AS used_lines,
+        COALESCE(SUM(effective_cost) FILTER (${usedInRange}), 0) AS used_cost,
+        COALESCE(SUM(contracted_cost) FILTER (${usedInRange}), 0) AS covered_cost,
+        MAX(description) FILTER (kind = 'purchase') AS description,
+        MAX(sku_meter) FILTER (kind = 'purchase') AS bought_sku_meter,
+        MAX(service) FILTER (kind = 'purchase') AS bought_service,
+        MAX(region) FILTER (kind = 'purchase') AS bought_region,
+        MAX(account_id) FILTER (kind = 'purchase') AS bought_account_id,
+        MAX(account_name) FILTER (kind = 'purchase') AS bought_account_name,
+        MAX(sku_meter) FILTER (kind = 'unused') AS own_sku_meter,
+        MAX(service) FILTER (kind = 'unused') AS own_service,
+        MAX(region) FILTER (kind = 'unused') AS own_region,
+        MAX(account_id) FILTER (kind = 'unused') AS own_account_id,
+        MAX(account_name) FILTER (kind = 'unused') AS own_account_name,
+        MAX(service) FILTER (${usedInRange}) AS used_service,
+        MAX(region) FILTER (${usedInRange}) AS used_region
+      FROM lines
+      WHERE commitment_id <> '' AND kind <> 'ondemand'
       GROUP BY provider, commitment_id
     ),
-    purchases AS (
-      SELECT
-        provider,
-        commitment_id,
-        MAX(description) AS description,
-        MAX(sku_meter) AS sku_meter,
-        MAX(service) AS service,
-        MAX(region) AS region,
-        MAX(account_id) AS account_id,
-        MAX(account_name) AS account_name
-      FROM ${source}
-      WHERE charge_category = 'Purchase' AND commitment_id <> ''
-      GROUP BY provider, commitment_id
+    unused_by AS (
+      SELECT provider, commitment_id, SUM(unused_cost) AS unused_cost FROM unused GROUP BY provider, commitment_id
     )
     SELECT
       a.provider,
       a.commitment_id,
       a.commitment_type,
       CAST(a.used_cost AS DOUBLE) AS used_cost,
-      CAST(a.unused_cost AS DOUBLE) AS unused_cost,
+      CAST(COALESCE(u.unused_cost, 0) AS DOUBLE) AS unused_cost,
       CAST(a.covered_cost AS DOUBLE) AS covered_cost,
-      COALESCE(p.description, '') AS description,
-      COALESCE(NULLIF(p.sku_meter, ''), NULLIF(a.own_sku_meter, ''), '') AS sku_meter,
-      COALESCE(NULLIF(p.service, ''), NULLIF(a.own_service, ''), a.used_service, '') AS service,
-      COALESCE(p.region, a.own_region, a.used_region, '') AS region,
-      COALESCE(p.account_id, a.own_account_id, '') AS account_id,
-      COALESCE(p.account_name, a.own_account_name, '') AS account_name,
+      COALESCE(a.description, '') AS description,
+      COALESCE(NULLIF(a.bought_sku_meter, ''), NULLIF(a.own_sku_meter, ''), '') AS sku_meter,
+      COALESCE(NULLIF(a.bought_service, ''), NULLIF(a.own_service, ''), a.used_service, '') AS service,
+      COALESCE(a.bought_region, a.own_region, a.used_region, '') AS region,
+      COALESCE(a.bought_account_id, a.own_account_id, '') AS account_id,
+      COALESCE(a.bought_account_name, a.own_account_name, '') AS account_name,
       CAST(COUNT(*) OVER () AS INTEGER) AS commitment_count
     FROM applied a
-    LEFT JOIN purchases p ON p.provider = a.provider AND p.commitment_id = a.commitment_id
-    ORDER BY a.unused_cost DESC, a.used_cost DESC, a.commitment_id
+    LEFT JOIN unused_by u ON u.provider = a.provider AND u.commitment_id = a.commitment_id
+    WHERE a.used_lines > 0 OR u.commitment_id IS NOT NULL
+    ORDER BY COALESCE(u.unused_cost, 0) DESC, a.used_cost DESC, a.commitment_id
     LIMIT ${limit}
   `.trim();
   return { sql, params: qb.build().params };

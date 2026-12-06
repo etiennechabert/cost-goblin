@@ -63,7 +63,7 @@ function Tile({ label, value, detail, tone }: Readonly<TileProps>) {
  *  without CommitmentDiscountId has unused cost and no commitment to list. */
 function unusedDetail(unusedCost: number, unusedCount: number, capped: boolean): string {
   if (unusedCount > 0) return `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
-  return unusedCost > 0 ? 'On lines that name no commitment' : 'Every commitment was used in full';
+  return unusedCost >= 0.005 ? 'On lines that name no commitment' : 'Every commitment was used in full';
 }
 
 function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean }>) {
@@ -273,6 +273,13 @@ function ErrorBox({ message }: Readonly<{ message: string }>) {
   );
 }
 
+/** Whether a commitment's unused cost is worth calling unused: half a cent
+ *  or more, the least that shows as other than $0.00. Providers write lines
+ *  far smaller than that. */
+function hasUnused(row: { readonly unusedCost: number }): boolean {
+  return row.unusedCost >= 0.005;
+}
+
 function hasActivity(totals: CommitmentTotals): boolean {
   return totals.usedCost !== 0 || totals.unusedCost !== 0;
 }
@@ -338,12 +345,13 @@ export function Commitments() {
   const typeColor = useSeriesColors(typeSeries);
   const charts = useMemo(() => (overview === null ? null : buildCharts(overview, typeColor)), [overview, typeColor]);
   const commitments = useMemo(() => (overview === null ? [] : overview.commitments.map(toCommitmentView)), [overview]);
-  const shownCommitments = useMemo(() => (unusedOnly ? commitments.filter(c => c.unusedCost > 0) : commitments), [commitments, unusedOnly]);
-  const unusedCount = useMemo(() => commitments.filter(c => c.unusedCost > 0).length, [commitments]);
+  const shownCommitments = useMemo(() => (unusedOnly ? commitments.filter(hasUnused) : commitments), [commitments, unusedOnly]);
+  const unusedCount = useMemo(() => commitments.filter(hasUnused).length, [commitments]);
   // The list is capped with the most unused first: when even its last row has
   // an unused part, the commitments past the cap may have one too.
   const listCapped = overview !== null && overview.commitmentCount > overview.commitments.length;
-  const unusedCountCapped = listCapped && (commitments.at(-1)?.unusedCost ?? 0) > 0;
+  const lastListed = commitments.at(-1);
+  const unusedCountCapped = listCapped && lastListed !== undefined && hasUnused(lastListed);
 
   const groupLabel = dimensions.find(d => getDimensionId(d) === groupBy)?.label ?? 'Group';
   const coverageCols = useMemo(() => coverageColumns(groupLabel), [groupLabel]);
@@ -476,6 +484,10 @@ export function Commitments() {
               <div>
                 <dt className="font-medium text-text-primary">Cost, used and unused</dt>
                 <dd>The amortized cost (EffectiveCost) of each commitment: upfront and recurring fees spread over its term, split into the part that paid for usage and the part nothing used.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">Unused, by day</dt>
+                <dd>A reservation&apos;s unused cost is billed once a month, and until the month closes that line also holds the days still to come. Each day here gets its share of the fee less what the commitment paid for usage that day, up to the last full day usage is in for.</dd>
               </div>
               <div>
                 <dt className="font-medium text-text-primary">On-demand cost</dt>

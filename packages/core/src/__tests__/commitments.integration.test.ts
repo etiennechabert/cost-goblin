@@ -46,6 +46,11 @@ const SP_SERVICE = `'Savings Plans for AWS Compute usage', 'ComputeSavingsPlans'
 
 interface Line {
   readonly day: string;
+  /** The time of day the charge period starts at. Midnight when omitted. */
+  readonly at?: string;
+  /** The charge period's end (`YYYY-MM-DD HH:MM:SS`). NULL when omitted,
+   *  which reads as a day-long line. */
+  readonly end?: string;
   readonly account: '111' | '222' | '999';
   readonly region?: string;
   /** `'ServiceName', 'x_ServiceCode'`, quoted. */
@@ -82,6 +87,9 @@ const JANUARY: readonly Line[] = [
   // unit, and the same operation-less unit on another service.
   { day: '2026-01-05', account: '111', service: EC2, operation: 'CreateVolume', unit: 'GB-Mo', pricing: 'Standard', effective: 70, contracted: 70, team: 'core' },
   { day: '2026-01-05', account: '111', service: `'Amazon ElastiCache', 'AmazonElastiCache'`, operation: 'CreateCacheCluster', unit: 'Hours', pricing: 'Standard', effective: 25, contracted: 25 },
+  // Usage on the day of the plan's unused line: unused commitment only counts
+  // on days the export has usage for.
+  { day: '2026-01-06', account: '111', service: `'Amazon ElastiCache', 'AmazonElastiCache'`, operation: 'CreateCacheCluster', unit: 'Hours', pricing: 'Standard', effective: 3, contracted: 3 },
   // Spot is neither covered nor on demand.
   { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Dynamic', effective: 5, contracted: 5 },
   // The fees: the plan's on the payer, the reservation's on its holder.
@@ -95,13 +103,64 @@ const FEBRUARY: readonly Line[] = [
   { day: '2026-02-03', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [SP, 'Savings Plan'], effective: 7, contracted: 9, team: 'core' },
 ];
 
-const COLUMNS = `ChargePeriodStart, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
+// A closed month and a running one, as AWS dates unused commitment: a
+// reservation's as one line for the whole billing period, a plan's by the day.
+const RI_MARCH = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-march';
+const RI_LATE = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-late';
+const RI_APRIL = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-april';
+const SP_APRIL = 'arn:aws:savingsplans::999:savingsplan/sp-april';
+
+function dayOf(month: string, day: number): string {
+  return `${month}-${String(day).padStart(2, '0')}`;
+}
+
+function usedOn(day: string, commitment: readonly [string, string], effective: number, end?: string): Line {
+  return {
+    day, account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used',
+    commitment, effective, contracted: effective * 2, ...(end === undefined ? {} : { end }),
+  };
+}
+
+function unusedLine(day: string, commitment: readonly [string, string], effective: number, end?: string, at?: string): Line {
+  return {
+    day, account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Unused',
+    commitment, effective, contracted: effective, ...(end === undefined ? {} : { end }), ...(at === undefined ? {} : { at }),
+  };
+}
+
+// March, closed. ri-march costs 10 a day (310) and was half idle from the
+// 11th to the 20th: AWS writes one unused line of 50 on the 1st. ri-late
+// starts at noon on the 21st at 2 a day (21) and sat idle that first half
+// day: an unused line of 1 dated to its start.
+const MARCH: readonly Line[] = [
+  ...Array.from({ length: 31 }, (_, i) => usedOn(dayOf('2026-03', i + 1), [RI_MARCH, 'Reservation'], i >= 10 && i < 20 ? 5 : 10)),
+  unusedLine('2026-03-01', [RI_MARCH, 'Reservation'], 50, '2026-03-31 23:59:59'),
+  ...Array.from({ length: 10 }, (_, i) => usedOn(dayOf('2026-03', i + 22), [RI_LATE, 'Reservation'], 2)),
+  unusedLine('2026-03-21', [RI_LATE, 'Reservation'], 1, '2026-03-31 23:59:59', '12:00:00'),
+];
+
+// April, running: usage is in through the 12th, and six hours of the 13th.
+// ri-april costs 10 a day (300) and has paid 114 through the 12th (4 on the
+// 5th) and 2.5 on the 13th: its unused line holds the rest of the month's
+// fee, 183.5. sp-april costs 20 a day, paid 15 on the 3rd (a line of 5), and
+// has a whole-fee line for each day usage is not in for.
+const APRIL: readonly Line[] = [
+  ...Array.from({ length: 12 }, (_, i) => usedOn(dayOf('2026-04', i + 1), [RI_APRIL, 'Reservation'], i === 4 ? 4 : 10)),
+  usedOn('2026-04-13', [RI_APRIL, 'Reservation'], 2.5, '2026-04-13 06:00:00'),
+  unusedLine('2026-04-01', [RI_APRIL, 'Reservation'], 183.5, '2026-04-30 23:59:59'),
+  usedOn('2026-04-03', [SP_APRIL, 'Savings Plan'], 15),
+  unusedLine('2026-04-03', [SP_APRIL, 'Savings Plan'], 5, '2026-04-04 00:00:00'),
+  unusedLine('2026-04-13', [SP_APRIL, 'Savings Plan'], 20, '2026-04-14 00:00:00'),
+  unusedLine('2026-04-14', [SP_APRIL, 'Savings Plan'], 20, '2026-04-15 00:00:00'),
+];
+
+const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags`;
 
 function renderLine(l: Line): string {
   const tags = l.team === undefined ? 'MAP {}::MAP(VARCHAR, VARCHAR)' : `MAP {'team': '${l.team}'}`;
-  return `(TIMESTAMP '${l.day} 00:00:00', '${l.account}', '${ACCOUNT_NAMES[l.account]}', ${sqlText(l.region ?? 'eu-west-1')}, ${l.service}, 'Compute',
+  return `(TIMESTAMP '${l.day} ${l.at ?? '00:00:00'}', ${l.end === undefined ? 'NULL::TIMESTAMP' : `TIMESTAMP '${l.end}'`}, '${l.account}', '${ACCOUNT_NAMES[l.account]}', ${sqlText(l.region ?? 'eu-west-1')}, ${l.service}, 'Compute',
     ${sqlText(l.description ?? 'usage')}, 1.0, 'arn:res', ${String(l.billed ?? (l.pricing === 'Committed' ? 0 : l.effective))}::DOUBLE, ${String(l.effective)}::DOUBLE,
     ${String(l.contracted * 1.2)}::DOUBLE, ${String(l.contracted)}::DOUBLE, '${l.category ?? 'Usage'}',
     ${sqlText(l.pricing)}, ${sqlText(l.status)}, ${sqlText(l.commitment?.[0])}, ${sqlText(l.commitment?.[1])}, ${sqlText(l.unit)},
@@ -156,7 +215,9 @@ describe('commitment queries (DuckDB execution)', () => {
     // An export from a provider that writes none of the optional columns.
     await writeLines(conn, join(dataDir, 'bare', 'raw', 'daily-2026-01'), [
       { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 500, contracted: 500 },
-    ], 'CommitmentDiscountId, CommitmentDiscountType, PricingUnit');
+    ], 'CommitmentDiscountId, CommitmentDiscountType, PricingUnit, ChargePeriodEnd');
+    await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-03'), MARCH);
+    await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-04'), APRIL);
   });
 
   afterAll(async () => {
@@ -269,6 +330,56 @@ describe('commitment queries (DuckDB execution)', () => {
       new Map(),
     );
     expect(commitments.map(c => [c.id, c.description, c.usedCost])).toEqual([[RI, 'USD 0.04 hourly fee per Linux/UNIX, m5.large instance', 15]]);
+  });
+
+  describe('unused commitment over its charge period', () => {
+    const PERIODS = provider('periods', ['2026-03', '2026-04']);
+    const MAR: DateRange = { start: asDateString('2026-03-01'), end: asDateString('2026-03-31') };
+    const APR: DateRange = { start: asDateString('2026-04-01'), end: asDateString('2026-04-30') };
+
+    async function unusedByDay(range: DateRange): Promise<(readonly [string, number])[]> {
+      const { series: points } = await series(range, undefined, PERIODS);
+      return points.filter(p => p.unusedCost !== 0).map(p => [p.date, Math.round(p.unusedCost * 1e6) / 1e6] as const);
+    }
+
+    it('puts a reservation\'s monthly unused line on the days it sat idle', async () => {
+      expect(await unusedByDay(MAR)).toEqual([
+        ...Array.from({ length: 10 }, (_, i) => [dayOf('2026-03', i + 11), 5] as const),
+        // ri-late: the half day between its start and its first usage.
+        ['2026-03-21', 1],
+      ]);
+      // A closed period keeps the provider's own amounts, to the cent.
+      expect((await series(MAR, undefined, PERIODS)).totals.unusedCost).toBe(51);
+    });
+
+    it('counts the part of a monthly line that falls in the range, not the line dated in it', async () => {
+      // The line is dated the 1st, outside this range.
+      const mid = await series({ start: asDateString('2026-03-11'), end: asDateString('2026-03-15') }, undefined, PERIODS);
+      expect(mid.totals.unusedCost).toBeCloseTo(25, 9);
+      // The line is dated inside this range, and none of the idle days are.
+      const early = await series({ start: asDateString('2026-03-01'), end: asDateString('2026-03-10') }, undefined, PERIODS);
+      expect(early.totals.unusedCost).toBe(0);
+      expect(early.totals.usedCost).toBe(100);
+    });
+
+    it('does not call the rest of a running month unused', async () => {
+      const april = await series(APR, undefined, PERIODS);
+      // ri-april: 120 of fee accrued through the 12th, 114 paid for usage.
+      // sp-april: its line of the 3rd. Nothing from the 13th on, where usage
+      // is not in yet.
+      expect(await unusedByDay(APR)).toEqual([['2026-04-03', 5], ['2026-04-05', 6]]);
+      expect(april.totals.unusedCost).toBeCloseTo(11, 9);
+      expect(april.totals.usedCost).toBe(131.5);
+    });
+
+    it('gives the list the same unused cost per commitment, and no unused cost to a fully used one', async () => {
+      const listed = async (range: DateRange) => buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: range }, opts(PERIODS))), new Map())
+        .commitments.map(c => [c.id, c.usedCost, Math.round(c.unusedCost * 1e6) / 1e6]);
+      expect(await listed(MAR)).toEqual([[RI_MARCH, 260, 50], [RI_LATE, 20, 1]]);
+      expect(await listed(APR)).toEqual([[RI_APRIL, 116.5, 6], [SP_APRIL, 15, 5]]);
+      // A range before the line's idle days lists the reservation as used in full.
+      expect(await listed({ start: asDateString('2026-03-01'), end: asDateString('2026-03-10') })).toEqual([[RI_MARCH, 100, 0]]);
+    });
   });
 
   it('splits coverage by a built-in dimension, without the unused commitment', async () => {
