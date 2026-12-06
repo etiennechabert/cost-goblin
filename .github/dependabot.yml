@@ -62,6 +62,28 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "ast-v8-to-istanbul"
         update-types: ["version-update:semver-major"]
+      # @google-cloud/storage 9.0.0 swapped its HTTP layer for gaxios and
+      # shipped with regressions on the calls this app makes. Checked against a
+      # real bucket (2026-12-06) and googleapis/google-cloud-node's tracker:
+      # - `getFiles` returns the HTTP response as its third result, so the
+      #   common prefixes the setup wizard reads are no longer on it and every
+      #   bucket browses as "No subfolders found" (#9869).
+      # - Every call first looks up a project id (a `gcloud` exec, then the GCE
+      #   metadata probe) and fails with "Unable to detect a Project Id" when
+      #   there is none. The sync lists buckets without one.
+      # - It overwrites an error's message with the API response's text, the
+      #   auth library's errors included, which drops the
+      #   `unable to impersonate` wrapper the app classifies a refused reader
+      #   by.
+      # - Retries ignore maxRetries and run about 1 ms apart (#9871).
+      # Dependabot's bump (#864) was green all the same, because every test
+      # faked the client. gcs-sdk-contract.test.ts and
+      # gcs-storage-auth-errors.test.ts now run the real one, so the next
+      # release that still has the first three goes red. Only this version is
+      # held: 9.0.1 or later is proposed as usual. The exporter's entry below
+      # holds it too.
+      - dependency-name: "@google-cloud/storage"
+        versions: ["9.0.0"]
     groups:
       # google-auth-library must stay the single copy @google-cloud/storage uses:
       # createGcsStorage hands Storage our GoogleAuth, which it only trusts when it
@@ -231,6 +253,16 @@ updates:
       # PR instead of hiding inside a generic grouped bump.
       - dependency-name: "@google-cloud/bigquery"
         update-types: ["version-update:semver-major"]
+      # Held for the regressions listed on the root entry's ignore above. Here
+      # the one that matters is deletes: the job clears a period's folder with
+      # `deleteFiles` before each re-export, and 9.0.0 sends `File.delete`'s
+      # own request options as query parameters (#9874) and rejects on a 404
+      # that `ignoreNotFound` should swallow (#9889). Nothing in this
+      # repository runs the exporter against a real bucket, so a later 9.x
+      # needs that check by hand before it is merged: one run of the job
+      # against a scratch prefix of a test bucket.
+      - dependency-name: "@google-cloud/storage"
+        versions: ["9.0.0"]
     groups:
       gcp-exporter:
         patterns:
