@@ -3,9 +3,11 @@
 // wrangler's miniflare pins its dependencies to exact versions, so an advisory
 // on one of them stays open until wrangler ships a miniflare that moves the
 // pin. workers/signup/package.json lifts such a pin with an override keyed on
-// the exact version (`"ws@8.21.0": "8.23.1"`): npm applies it to that pin only,
-// so it can never hold back, or downgrade, the version a later miniflare asks
-// for.
+// the exact version (`"ws@8.21.0": "8.23.1"`). npm applies such a key to every
+// dependency spec that includes that version: the exact pin, and also a range
+// around it (`^8.20.0`), should a package ever ask for one. A later exact pin
+// is out of its reach, so the override can never hold back, or downgrade, the
+// version a later miniflare asks for.
 //
 // The cost of that scoping is that the override stops doing anything, without
 // a word, the day miniflare's pin moves. This test fails then, so the entry is
