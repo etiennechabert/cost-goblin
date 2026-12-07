@@ -607,10 +607,15 @@ export function buildSource(opts: BuildSourceOptions): string {
     mktMatch,
   );
   // Per branch: one that converts its amounts divides them by its rate.
-  const flexColumns = (rateColumn: string | null): string => (slim === true ? '' : `
+  const inBranchCurrency = (amount: string, rateColumn: string | null): string =>
+    (rateColumn === null ? amount : usdAmountExpr(amount, rateColumn, tablePrefix));
+  const flexColumns = (rateColumn: string | null): string => {
+    if (slim === true) return '';
+    return `
       COALESCE(${tablePrefix}ChargeDescription, '') AS description,
       COALESCE(${tablePrefix}ConsumedQuantity, 0) AS usage_amount,
-      ${rateColumn === null ? listCostExpr : usdAmountExpr(listCostExpr, rateColumn, tablePrefix)} AS list_cost,`);
+      ${inBranchCurrency(listCostExpr, rateColumn)} AS list_cost,`;
+  };
 
   // The rate-comparison metrics (`list` and `contracted`) report a rate applied
   // to usage that actually happened. Purchase/Tax/Credit rows have no retail
@@ -650,7 +655,7 @@ export function buildSource(opts: BuildSourceOptions): string {
       COALESCE(${tablePrefix}x_ServiceCode, '') AS service_code,
       COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns(rateColumn)}
       COALESCE(${tablePrefix}ResourceId, '') AS resource_id,
-      ${rateColumn === null ? costExpr : usdAmountExpr(costExpr, rateColumn, tablePrefix)} AS cost,
+      ${inBranchCurrency(costExpr, rateColumn)} AS cost,
       COALESCE(${tablePrefix}ChargeCategory, '') AS charge_category,
       ${typed.pricingCategory} AS pricing_category,
       COALESCE(${tablePrefix}CommitmentDiscountStatus, '') AS commitment_status,

@@ -9,7 +9,8 @@ import { FIXTURE_GCP_PROVIDER, type Harness } from './ipc-harness.js';
  *  converts them: each reads as `amount / rate` dollars. */
 export async function billGcpInEuros(h: Harness, rate: number): Promise<void> {
   const raw = join(h.ws.dataDir, FIXTURE_GCP_PROVIDER, 'raw');
-  for (const dir of (await readdir(raw)).filter(name => name.startsWith('daily-'))) {
+  const months = (await readdir(raw)).filter(name => name.startsWith('daily-'));
+  await Promise.all(months.map(async (dir) => {
     const from = join(raw, dir, 'part-0.parquet');
     const to = join(raw, dir, `euros-at-${String(rate)}.parquet`);
     await h.db.runQuery(`COPY (
@@ -17,5 +18,5 @@ export async function billGcpInEuros(h: Harness, rate: number): Promise<void> {
       FROM read_parquet(${sqlStringLiteral(from)})
     ) TO ${sqlStringLiteral(to)} (FORMAT PARQUET)`);
     await rm(from);
-  }
+  }));
 }
