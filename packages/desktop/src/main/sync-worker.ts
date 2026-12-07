@@ -1,5 +1,5 @@
 import { parentPort } from 'node:worker_threads';
-import { isProviderAuth, parseProviderName, syncGcpSelectedFiles, syncSelectedFiles, logger } from '@costgoblin/core';
+import { isProviderAuth, parseProviderName, syncFocusFolderPeriods, syncGcpSelectedFiles, syncSelectedFiles, logger } from '@costgoblin/core';
 import type {
   ExpectedDataType,
   GcpSelectiveSyncOptions,
@@ -195,6 +195,21 @@ async function handleSyncRequest(req: SyncRequest): Promise<void> {
         onProgress,
       };
       result = await syncGcpSelectedFiles(gcpOptions);
+    } else if (req.auth.kind === 'focus-folder') {
+      // `resolveBucketPath` refuses any other tier for a folder; checked
+      // again for the reason the GCP arm gives.
+      if (req.tier !== 'daily') {
+        throw new Error('A folder of FOCUS files has a daily tier only');
+      }
+      result = await syncFocusFolderPeriods({
+        // The folder itself: for this provider it is what `bucketPath` holds.
+        folder: req.bucketPath,
+        providerName,
+        dataDir: req.dataDir,
+        files: req.files,
+        signal: controller.signal,
+        onProgress,
+      });
     } else {
       const options: SelectiveSyncOptions = {
         bucketPath: req.bucketPath,

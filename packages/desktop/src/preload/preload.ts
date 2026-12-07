@@ -27,12 +27,17 @@ import type {
   SyncStatus,
   SyncLogLine,
   SavingsResult,
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentsParams,
+  CommitmentsResult,
   DataInventoryResult,
   DataTier,
   GcpIdentityResult,
   GcpProject,
   GcsBrowseResult,
   GcsDownloadCheckParams,
+  FocusFolderCheck,
   GcsDownloadCheckResult,
   AccountMappingStatus,
   SavingsPreferences,
@@ -169,6 +174,12 @@ const api: CostApi = {
   querySavings(): Promise<SavingsResult> {
     return invoke<SavingsResult>('query:savings');
   },
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult> {
+    return invoke<CommitmentsResult>('query:commitments', params);
+  },
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> {
+    return invoke<CommitmentCoverageResult>('query:commitment-coverage', params);
+  },
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult> {
     return invoke<EntityDetailResult>('query:entity-detail', params);
   },
@@ -269,6 +280,12 @@ const api: CostApi = {
   },
   scaffoldConfig(providerType?: 'aws' | 'gcp'): Promise<void> {
     return invoke<undefined>('setup:scaffold-config', providerType).then(() => undefined);
+  },
+  pickFocusFolder(): Promise<string | null> {
+    return invoke<string | null>('setup:pick-focus-folder');
+  },
+  checkFocusFolder(folder: string): Promise<FocusFolderCheck> {
+    return invoke<FocusFolderCheck>('setup:check-focus-folder', folder);
   },
   // Typed from CostApi rather than hand-copied: a copy here once lacked `type`
   // (blocking gcp writes) and later the hourly / cost-opt retention fields,

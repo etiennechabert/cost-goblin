@@ -30,6 +30,7 @@ export type { DuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export { validateViews } from './config/views-validator.js';
 export { widgetToYaml, viewToYaml, viewsConfigToYaml } from './config/views-serialize.js';
 export { ConfigValidationError } from './config/validator.js';
+export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './config/focus-folder-path.js';
 // The wizard seeds its per-tier retention pickers from the same defaults the
 // writer and prune paths use. Pure leaf module (type-only import).
 export { DEFAULT_RETENTION_DAYS } from './sync/retention.js';
@@ -113,6 +114,10 @@ export {
   preferredCommitmentLabel,
 } from './savings/labels.js';
 export { SAVINGS_PREFERENCES_DEFAULTS } from './savings/preferences.js';
+// The Commitments view derives its rates from the totals a query returns.
+// Leaf module (type-only imports beyond the brands).
+export { EMPTY_COMMITMENT_TOTALS, commitmentMetrics } from './commitments/metrics.js';
+export type { CommitmentMetrics } from './commitments/metrics.js';
 // Weekly and Monthly modes: pure UTC whole-period math (ISO weeks, calendar
 // months). Leaf module with no imports beyond types.
 export {

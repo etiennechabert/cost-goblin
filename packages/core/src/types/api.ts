@@ -54,6 +54,12 @@ import type {
   AggregatedTableResult,
 } from './explorer.js';
 import type {
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentsParams,
+  CommitmentsResult,
+} from './commitments.js';
+import type {
   CostQueryParams,
   CostResult,
   DailyCostsParams,
@@ -255,6 +261,21 @@ export interface GcsDownloadCheckParams {
 }
 
 /** No secrets either way: `error` is gcloud's stderr or a remedy. */
+/** What the setup wizard learns about a folder before saving it as a `focus`
+ *  provider: the billing periods its FOCUS files hold, or why it can't be
+ *  used. `issues` are sentences for the user (files left out and why). */
+export type FocusFolderCheck =
+  | {
+      readonly ok: true;
+      readonly fileCount: number;
+      /** Newest first. */
+      readonly periods: readonly { readonly period: string; readonly rows: number }[];
+      /** Every `BillingCurrency` the files carry, sorted. */
+      readonly currencies: readonly string[];
+      readonly issues: readonly string[];
+    }
+  | { readonly ok: false; readonly error: string; readonly issues: readonly string[] };
+
 export type GcsDownloadCheckResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: string };
@@ -280,6 +301,10 @@ export interface DataInventoryResult {
     readonly oldestPeriod: string | null;
     readonly newestPeriod: string | null;
   };
+  /** Why the remote side is not in this inventory, when it holds the local
+   *  periods alone and the user should be told: a `focus` provider whose
+   *  folder could not be read. A sentence for the user. */
+  readonly remoteError?: string | undefined;
 }
 
 export interface PruneResult {
@@ -314,6 +339,11 @@ export interface CostApi {
   queryTrends(params: TrendQueryParams): Promise<TrendResult>;
   queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
   querySavings(): Promise<SavingsResult>;
+  /** What the reservations and savings plans did over the range: used and
+   *  unused cost, the usage they covered, each commitment. */
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult>;
+  /** Commitment coverage of the usage, split by a dimension. */
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult>;
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult>;
   /** `syncId` addresses one (provider, tier) sync: `'{providerName}:{tier}'`.
    *  The legacy tier-only ids ('default'|'hourly'|'cost-optimization') are
@@ -414,6 +444,11 @@ export interface CostApi {
    *  handed the AWS template has to delete a block before the app will start,
    *  which is exactly the friction this exists to remove. Defaults to `aws`. */
   scaffoldConfig(providerType?: 'aws' | 'gcp'): Promise<void>;
+  /** Opens the system's folder picker. Resolves to the chosen folder's
+   *  absolute path, or null when the user cancels. */
+  pickFocusFolder(): Promise<string | null>;
+  /** Reads a folder as a `focus` provider would, without saving anything. */
+  checkFocusFolder(folder: string): Promise<FocusFolderCheck>;
   getSavingsPreferences(): Promise<SavingsPreferences>;
   saveSavingsPreferences(prefs: SavingsPreferencesUpdate): Promise<void>;
   getUIPreferences(): Promise<UIPreferences>;
@@ -530,8 +565,9 @@ export interface CostApi {
     /** Provider arm to write. Omitted means `'aws'`, so pre-#517 callers
      *  keep their behaviour. `profile` is read only by the aws arm and
      *  `keyFile` only by the gcp one; `costOptBucket` is ignored for gcp,
-     *  which has no Cost Optimization Hub analogue. */
-    type?: 'aws' | 'gcp' | undefined;
+     *  which has no Cost Optimization Hub analogue. For `focus`, `dailyBucket`
+     *  is the folder to read and only `retentionDays` applies beside it. */
+    type?: 'aws' | 'gcp' | 'focus' | undefined;
     profile: string;
     keyFile?: string | undefined;
     /** GCP only: the service account to read the bucket as. Authoritative

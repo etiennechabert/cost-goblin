@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -182,6 +182,33 @@ describe('Sync Worker', () => {
       providerName: 'gcp-main',
     });
     expect((await waitForResult(id)).kind).toBe('complete');
+  });
+
+  it('reads a folder of FOCUS files into the period it holds', async () => {
+    // The whole path a `focus` provider's sync takes in the app: the built
+    // worker, its own DuckDB, the committed Azure-shaped sample.
+    const folder = join(testDataDir, 'azure-export');
+    await mkdir(folder, { recursive: true });
+    await copyFile(join(__dirname, '..', '..', '..', 'core', 'src', '__fixtures__', 'focus-1-2', 'samples', 'azure.csv'), join(folder, 'part_0_0001.csv'));
+
+    const id = nextId++;
+    sendSync(id, {
+      bucketPath: folder,
+      auth: { kind: 'focus-folder' },
+      providerName: 'azure-main',
+      // Only the period is read off a key: the files come from the folder.
+      files: [{ key: 'billing_period=2026-05/part_0_0001.csv', size: 1, contentHash: 'r1-x' }],
+    });
+    const result = await waitForResult(id);
+    expect(result).toMatchObject({ id, kind: 'complete', filesDownloaded: 1 });
+    expect(result.kind === 'complete' && result.rowsProcessed > 0).toBe(true);
+    expect(await readdir(join(testDataDir, 'azure-main', 'raw', 'daily-2026-05'))).toEqual(['part-0.parquet']);
+  });
+
+  it('refuses any tier but daily for a folder of FOCUS files', async () => {
+    const id = nextId++;
+    sendSync(id, { bucketPath: testDataDir, auth: { kind: 'focus-folder' }, providerName: 'azure-main', tier: 'hourly' });
+    expect(await waitForResult(id)).toMatchObject({ id, kind: 'error', message: 'A folder of FOCUS files has a daily tier only' });
   });
 
   it('drops a request whose auth or tier is malformed, then keeps serving', async () => {

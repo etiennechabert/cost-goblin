@@ -200,7 +200,8 @@ schema:
 | AWS | FOCUS 1.2 Data Export (Parquet) | S3 | MVP |
 | AWS | Cost Optimization Hub recommendations (Parquet) | S3 | MVP |
 | GCP | BigQuery FOCUS 1.2 export → GCS (via `scripts/gcp-focus-exporter`) | GCS → Parquet | MVP (v0.7) |
-| Azure | Cost Management FOCUS export | Blob Storage (Parquet/CSV) | Maybe Later |
+| Azure | Cost Management FOCUS export, downloaded (Parquet/CSV) | A folder on this computer (`type: focus`) | MVP (v0.9); sync from Blob Storage: Maybe Later |
+| Any FOCUS 1.2 vendor | FOCUS 1.2 files (Parquet, CSV, gzipped CSV) | A folder on this computer (`type: focus`) | MVP (v0.9) |
 
 **Providers are first-class (#516).** A workspace configures N provider
 *instances* — including N of the same type, e.g. two AWS payer accounts. Each
@@ -244,6 +245,29 @@ names one keeps the dollar sign.
 Savings recommendations are the exception: Cost Optimization Hub names its own
 currency (`currency_code`), and the Savings view and the MCP savings tool write
 their amounts in that one, not in the billing files' currency.
+
+**A folder of FOCUS files (`type: focus`).** The generic receiver: the
+provider's `sync.daily.bucket` is an absolute path to a folder on this
+computer, and that folder is its whole remote. There is no credential, no
+bucket and the daily tier only. The inventory walks the folder (any layout,
+`.parquet` / `.csv` / `.csv.gz`), asks DuckDB which billing periods each file
+holds (the UTC month of `BillingPeriodStart`, else of `ChargePeriodStart`;
+cached per file by size and mtime in `meta/focus-index.json`) and lists them as
+the periods of a bucket would be. A sync downloads nothing: it rewrites each
+requested period from the folder into `raw/daily-YYYY-MM/` through the same
+canonicalizer as GCP (`packages/core/src/sync/focus-canonicalize.ts`), which
+types every FOCUS 1.2 column the way the query layer reads it (costs as
+DOUBLE, naive-UTC timestamps, `Tags` as a VARCHAR map from a map, a
+key/value list or JSON text). Missing sub-accounts fall back to the billing
+account, and `x_ServiceCode` to `ServiceName`. The names the rows give their
+sub-accounts are kept in `meta/account-names.json` and shown where no org
+sync or account CSV names the account (an Azure subscription id is a GUID). A changed, added or removed
+file marks its periods stale. Azure's export keeps one folder per run when it
+is not set to overwrite, each run holding the whole month to date: only the
+latest run of a date range is read. A folder's amounts stay as billed: FOCUS
+defines no exchange-rate column, so a workspace that mixes a folder billed in
+one currency with a provider billed in another stays *mixed* (see the
+currency rules above), and the wizard says so before the folder is saved.
 
 ### Data schema: FOCUS 1.2 (AWS Data Export configuration)
 
@@ -488,6 +512,13 @@ providers:
         retentionDays: 30
       costOptimization:                    # optional, MVP
         bucket: s3://my-cur-bucket/cost-opt/
+
+  - name: azure-main          # a folder of FOCUS 1.2 files: no credential, daily tier only
+    type: focus
+    sync:
+      daily:
+        bucket: /Users/me/exports/azure    # absolute path on this computer
+        retentionDays: 365
 
 defaults:
   periodDays: 30
@@ -831,6 +862,27 @@ Surfaces AWS Cost Optimization Hub recommendations (Reserved Instances, Savings 
 - The MCP tool `list_savings_recommendations` returns the same counted list, with the view's saved settings.
 - Recommendations are read-only — the app does not apply them.
 
+#### Feature: Commitments View (MVP)
+
+What the reservations and savings plans already bought are doing: how much of the usage they could cover they do cover, what they save, and what goes unused. Findings says what to buy; this page says how what was bought performs.
+
+**Layout:**
+- Five headline figures for the date range: effective savings rate, net savings, coverage, utilization, unused commitment.
+- A table by commitment type (`CommitmentDiscountType`, as the provider writes it).
+- Two charts over time, bucketed by the date picker's day / week / month: eligible usage at on-demand cost (covered, by type, against on demand), and commitment cost (used against unused). Every day, week or month of the range has a bar, an empty one where nothing was read.
+- Coverage split by any enabled dimension, tags included, but the resource (each is its own group) and the provider (eligible usage is worked out per provider): eligible usage, covered, on demand, coverage, savings.
+- One row per commitment (most unused first, capped at 1,000): type, purchase line, service, region, holding account, cost, unused, utilization, net savings. The row expands to the commitment's id and meter. Both tables export CSV.
+
+**Behavior:**
+- Every figure derives from four sums over `ChargeCategory = 'Usage'` rows (`CommitmentTotals`, `commitmentMetrics` in `packages/core/src/commitments/`): the `EffectiveCost` of `CommitmentDiscountStatus = 'Used'` rows (used cost) and of `'Unused'` rows (unused cost), the `ContractedCost` of the `'Used'` rows (what the covered usage costs on demand, at the account's negotiated rates), and the `ContractedCost` of the eligible `PricingCategory = 'Standard'` rows.
+- FOCUS has no "eligible" flag. On-demand usage is eligible when a commitment covered usage of the same provider, service code, operation and pricing unit in the range. On AWS that separates instance hours from the storage and transfer the same service bills. Spot (`Dynamic`) usage is neither covered nor eligible.
+- Unused cost is worked out per day, not summed from the `'Unused'` rows dated in the range. AWS writes a reservation's unused cost as one line per billing period, dated to the period's start, and while the period runs that line also holds the fee of the days not billed yet (a savings plan gets a line per day, the days ahead included). Each unused line is spread over its charge period (`ChargePeriodStart` to `ChargePeriodEnd`): the commitment's fee for the period (the line plus what the commitment paid for usage in it) accrues evenly, a day's unused part is the fee accrued less the usage paid that day, and only days up to the last full day the export has hourly or daily usage for count. A period reported whole adds up to the provider's own line, exactly; a running one is an estimate.
+- Utilization = used / (used + unused). Coverage = covered / (covered + eligible on demand). Net savings = covered on-demand cost − (used + unused). Effective savings rate = net savings / (covered + eligible on demand). A rate with a zero denominator shows as "—".
+- Reads the raw daily tier (`commitmentColumns` on `buildSource`): the rollup holds neither `ContractedCost` nor the commitment a row belongs to. `PricingUnit`, `ChargePeriodEnd` and the `CommitmentDiscountId` / `CommitmentDiscountType` columns are optional: an export without the commitment columns reads as having no commitments, and a row without a charge period end as lasting a day.
+- The cost scope's freshness lag applies. Its metric and exclusion rules do not: a commitment's figures are fixed columns summed over every account that drew on it.
+- A commitment's description, meter, service, region and holder come from its purchase lines, read over the whole billing periods the range reads (AWS writes a reservation's fee once a month, on the 1st), then from its unused lines, then from the usage it covered.
+- GCP is not counted yet: Google's export carries committed use discounts in `x_Credits`, not as commitment lines. The page says so when the workspace has a GCP provider.
+
 #### Feature: Spend Forecast (MVP)
 
 Where a period's spend will end, from what it has cost so far.
@@ -937,7 +989,7 @@ Shared baselines, comments, status workflows, shareable view links, team dashboa
 
 #### Multi-Cloud (Maybe Later)
 
-GCP billing export and Azure cost-management export, with normalizers mapping into the internal schema.
+Syncing an Azure cost-management export straight from Blob Storage. (GCP syncs from GCS, and a downloaded Azure or other FOCUS 1.2 export is read from a folder: see Data Sources.)
 
 ---
 

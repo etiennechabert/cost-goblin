@@ -37,6 +37,23 @@ const aws = (extra: Record<string, unknown> = {}): ProviderConfig => provider({
   },
 });
 
+const focus = (): ProviderConfig => provider({
+  name: 'azure-main',
+  type: 'focus',
+  sync: { daily: { bucket: '/exports/azure', retentionDays: 365 }, intervalMinutes: 60 },
+});
+
+describe('resolveBucketPath — focus arm', () => {
+  it('resolves its one tier to the folder it reads', () => {
+    expect(resolveBucketPath(focus(), 'daily')).toBe('/exports/azure');
+  });
+
+  it.each(['hourly', 'cost-optimization'] as const)('refuses %s, which a folder of FOCUS files has no tier for', (tier) => {
+    expect(() => resolveBucketPath(focus(), tier))
+      .toThrow('Provider "azure-main" is a folder of FOCUS files, which has a daily tier only');
+  });
+});
+
 describe('resolveBucketPath — gcp arm', () => {
   it('resolves each configured tier to its own folder', () => {
     const p = gcp('gs://bkt/focus/hourly');

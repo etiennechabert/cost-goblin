@@ -18,6 +18,7 @@ import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
 import { providerColumnExprs, USD_RATE_COLUMN, usableUsdRateSql, usdAmountExpr, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
 import { namesShortDescription, shortDescriptionSource } from './short-description.js';
 import { shortDescriptionLength } from '../config/short-description-length.js';
+import type { NullableColumn } from './provider-projection.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -207,7 +208,7 @@ function tryExpandAccountIds(
  *  a filter on '' keeps (missingValueSql). Grouped bare, they came back as two
  *  rows read alike: where rows are kept per entity one was dropped, and the
  *  NULL one never joined its per-service breakdown. */
-function groupValueSql(resolved: ResolvedDimension): string {
+export function groupValueSql(resolved: ResolvedDimension): string {
   return `COALESCE(${resolved.fieldExpr}, '')`;
 }
 
@@ -445,6 +446,46 @@ export interface BuildSourceOptions {
    *  service (and, on the `list` metric, swaps the $0 list price for billed
    *  cost). Omitted/disabled → raw FOCUS attribution. */
   readonly marketplaceAttribution?: MarketplaceAttributionConfig | undefined;
+  /** When true, adds what the commitment queries read and no other query
+   *  does (see `commitmentSelects`): the effective and contracted cost side
+   *  by side, whatever `costMetric` backs `cost`, the commitment each row
+   *  belongs to, its pricing unit and its charge period. */
+  readonly commitmentColumns?: boolean | undefined;
+}
+
+/** The raw columns behind `commitmentColumns` that a provider's files may
+ *  lack: FOCUS lets a provider without commitment discounts leave the
+ *  `CommitmentDiscount*` family out, and the app's ingest contract asks for
+ *  neither `PricingUnit` nor `ChargePeriodEnd`. A file without one reads NULL. */
+const COMMITMENT_NULLABLE_COLUMNS: readonly NullableColumn[] = [
+  { name: 'CommitmentDiscountId', type: 'VARCHAR' },
+  { name: 'CommitmentDiscountType', type: 'VARCHAR' },
+  { name: 'PricingUnit', type: 'VARCHAR' },
+  { name: 'ChargePeriodEnd', type: 'TIMESTAMP' },
+];
+
+/** The end of a row's charge period, in UTC like its start (see
+ *  `CHARGE_PERIOD_START_UTC_SQL`) and always after it. An end written as the
+ *  period's last second (AWS dates a reservation's monthly line to 23:59:59)
+ *  is taken to the minute that follows, so a month's line covers its days
+ *  whole. A row without a usable end is taken to last a day. */
+function chargePeriodEndUtcSql(prefix: string): string {
+  const end = `date_trunc('minute', make_timestamp(epoch_us(${prefix}ChargePeriodEnd)) + INTERVAL 59 SECOND)`;
+  return `CASE WHEN ${end} > ${CHARGE_PERIOD_START_UTC_SQL} THEN ${end} ELSE ${CHARGE_PERIOD_START_UTC_SQL} + INTERVAL 1 DAY END`;
+}
+
+/** `amount` is how a branch states an amount in its own currency: converted
+ *  like `cost` on a branch that converts, so the commitment figures of a
+ *  workspace that mixes currencies add up in one. */
+function commitmentSelects(prefix: string, amount: (expr: string) => string): string {
+  return `
+      ${amount(`COALESCE(${prefix}EffectiveCost, 0)`)} AS effective_cost,
+      ${amount(`COALESCE(${prefix}ContractedCost, 0)`)} AS contracted_cost,
+      COALESCE(${prefix}CommitmentDiscountId, '') AS commitment_id,
+      COALESCE(${prefix}CommitmentDiscountType, '') AS commitment_type,
+      COALESCE(${prefix}PricingUnit, '') AS pricing_unit,
+      ${CHARGE_PERIOD_START_UTC_SQL} AS charge_start,
+      ${chargePeriodEndUtcSql(prefix)} AS charge_end,`;
 }
 
 /** Active marketplace rules: only when enabled, dropping malformed entries. */
@@ -517,7 +558,12 @@ function conversionRateColumn(branch: ProviderSourceBranch): string | null {
   return column;
 }
 
-function buildParquetSource(dataDir: string, branch: ProviderSourceBranch, tier: string): string {
+function buildParquetSource(
+  dataDir: string,
+  branch: ProviderSourceBranch,
+  tier: string,
+  extraNullable: readonly NullableColumn[] = [],
+): string {
   // The path components land inside a single-quoted SQL glob literal, so each
   // untrusted-shaped one is validated at this interpolation site: tier and
   // every period must match their allow-list/pattern (provider names are
@@ -547,8 +593,9 @@ function buildParquetSource(dataDir: string, branch: ProviderSourceBranch, tier:
   }
   // A column absent from EVERY file is still a binder error: the columns a
   // provider's projection may find missing get their NULL fill here, and so
-  // does the rate a converting branch divides by.
-  return withOptionalSourceColumns(read, branch.type, conversionRateColumn(branch));
+  // do the rate a converting branch divides by and the columns one kind of
+  // query adds to the read.
+  return withOptionalSourceColumns(read, branch.type, conversionRateColumn(branch), extraNullable);
 }
 
 function buildFromClause(
@@ -625,6 +672,8 @@ export function buildSource(opts: BuildSourceOptions): string {
       COALESCE(${tablePrefix}ConsumedQuantity, 0) AS usage_amount,
       ${inBranchCurrency(listCostExpr, rateColumn)} AS list_cost,`;
   };
+  const commitmentColumns = (rateColumn: string | null): string =>
+    (opts.commitmentColumns === true ? commitmentSelects(tablePrefix, amount => inBranchCurrency(amount, rateColumn)) : '');
 
   // The rate-comparison metrics (`list` and `contracted`) report a rate applied
   // to usage that actually happened. Purchase/Tax/Credit rows have no retail
@@ -646,7 +695,8 @@ export function buildSource(opts: BuildSourceOptions): string {
   const costExpr = costMetric === 'list'
     ? marketplaceListFallback(tablePrefix, costExprFor(costMetric, tablePrefix), mktMatch)
     : costExprFor(costMetric, tablePrefix);
-  const reads = providers.map(branch => ({ branch, parquetSource: buildParquetSource(dataDir, branch, tier) }));
+  const extraNullable = opts.commitmentColumns === true ? COMMITMENT_NULLABLE_COLUMNS : [];
+  const reads = providers.map(branch => ({ branch, parquetSource: buildParquetSource(dataDir, branch, tier, extraNullable) }));
   const branches = reads.map(({ branch, parquetSource }) => {
     const fromClause = orgJoinPath !== undefined
       ? buildFromClause(parquetSource, dimensions, orgJoinPath)
@@ -662,7 +712,7 @@ export function buildSource(opts: BuildSourceOptions): string {
       ${typed.region} AS region,
       ${serviceExpr} AS service,
       COALESCE(${tablePrefix}x_ServiceCode, '') AS service_code,
-      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns(rateColumn)}
+      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns(rateColumn)}${commitmentColumns(rateColumn)}
       COALESCE(${tablePrefix}ResourceId, '') AS resource_id,
       ${inBranchCurrency(costExpr, rateColumn)} AS cost,
       COALESCE(${tablePrefix}ChargeCategory, '') AS charge_category,

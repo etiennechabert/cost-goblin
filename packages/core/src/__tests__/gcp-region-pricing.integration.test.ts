@@ -15,6 +15,7 @@ import type { FilterMap } from '../types/query.js';
 import type { DimensionsConfig } from '../types/config.js';
 import { asDateString, asDimensionId, asDollars, asProviderName, asTagValue } from '../types/branded.js';
 import type { DimensionId } from '../types/branded.js';
+import { sqlText } from './helpers/duckdb-rows.js';
 
 /**
  * Layer 2: what Region and Pricing Category read on GCP rows.
@@ -104,10 +105,6 @@ interface BqRow {
   readonly location: string | null;
   readonly pricing: string | null;
   readonly billed: number;
-}
-
-function sqlText(v: string | null): string {
-  return v === null ? 'CAST(NULL AS VARCHAR)' : `'${v}'`;
 }
 
 /** One GCP month put through the real canonicalizer into `{root}/{name}/raw/`.

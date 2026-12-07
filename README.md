@@ -65,8 +65,9 @@ make dev
 - At least one billing source:
   - **AWS** — a FOCUS 1.2 Data Export delivered as Parquet to S3 (below)
   - **GCP** — the native FOCUS BigQuery export, copied into a GCS bucket by [the FOCUS exporter](scripts/gcp-focus-exporter/README.md)
+  - **Azure, or any other vendor** — a folder of FOCUS 1.2 files on your computer, such as a downloaded Cost Management export (below)
 
-A workspace can configure several providers at once; totals sum across them and a `provider` dimension splits them apart. Amounts are shown in the currency your exports bill in. When providers bill in different currencies (AWS in USD beside GCP in EUR), totals are in US dollars: Google Cloud amounts are converted with the exchange rate of each invoice month, which Google writes in its own export, and CostGoblin says so.
+A workspace can configure several providers at once; totals sum across them and a `provider` dimension splits them apart. Amounts are shown in the currency your exports bill in. When providers bill in different currencies (AWS in USD beside GCP in EUR), totals are in US dollars: Google Cloud amounts are converted with the exchange rate of each invoice month, which Google writes in its own export, and CostGoblin says so. A folder of FOCUS files carries no exchange rate, so its amounts are never converted: beside a provider billed in another currency, CostGoblin shows the workspace as mixing currencies.
 
 ### Setting Up AWS Data Exports
 
@@ -225,12 +226,23 @@ GCP's billing data reaches CostGoblin through its native **FOCUS BigQuery export
 
 > On first run, pick **Google Cloud** on the setup screen. Once the exporter has run, the wizard browses your buckets the same way the AWS path browses S3 — pick the project (or type its ID, when your account can't list it or your organisation has too many to scan), the bucket, then the tier folder, and it writes the config for you. It refuses the exporter's parent prefix (pointing a tier there would read every tier's shards) and an `hourly` folder that overlaps `daily`. The wizard does not set `keyFile` or `impersonateServiceAccount`, so add those to the provider it wrote; hand-editing `costgoblin.yaml` stays available from the same screen.
 
+### Azure and other FOCUS 1.2 sources
+
+CostGoblin can read any folder of **FOCUS 1.2** cost and usage files on your computer: Parquet, CSV or gzipped CSV, in any folder layout. No cloud credentials are involved, and the files stay where they are.
+
+For Azure, create a **Cost and usage details (FOCUS)** export in Cost Management ([Microsoft's guide](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-improved-exports)), then download its folder from the storage account with Azure Storage Explorer or `azcopy`. Syncing straight from Blob Storage is not available yet.
+
+> On first run, pick **Azure** on the setup screen, or **Open a folder of FOCUS 1.2 files** for another vendor, and choose the folder. CostGoblin checks it and lists the billing periods it holds. Each sync reads the folder again, so months you add to it later are picked up. If the export keeps every run (Azure's "Overwrite data" off), only the latest run of each month is read.
+
+It has been built from Microsoft's documentation and sample data, not yet tried on a real Azure export: [#532](https://github.com/etiennechabert/cost-goblin/issues/532) is where to say how yours went.
+
 ## Features
 
 - **S3 billing sync** — downloads FOCUS 1.2 parquet files into per-month partitions
 - **Interactive dashboard** — pie charts, stacked bar charts, treemaps, and more, with drill-down into any dimension
 - **Trends** — period-over-period comparison with bubble chart visualization, filterable by dimension with configurable thresholds
 - **Findings** — surfaces AWS cost optimization recommendations (rightsize, delete unused, purchase SPs/RIs) with effort estimates and savings projections
+- **Commitments** — coverage, utilization, unused cost and effective savings rate of your reservations and savings plans, by type, over time, by any dimension and per commitment
 - **Missing Tags** — identifies untagged resources by taggability, with Slack/Jira copy and CSV export
 - **Explorer** — browse raw line items with configurable columns, filters, and sorting
 - **Filter by any dimension** — account, service, region, team, product, environment, or custom tags

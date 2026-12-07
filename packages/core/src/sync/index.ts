@@ -129,6 +129,35 @@ export {
   canonicalizeGcpPeriod,
 } from './gcp-canonicalize.js';
 
+export {
+  type CanonicalizeDialect,
+  type FocusCanonicalizeOptions,
+  type FocusCanonicalizeResult,
+  type FocusFileFormat,
+  FocusCanonicalizeError,
+  GENERIC_FOCUS_DIALECT,
+  canonicalizeFocusFiles,
+} from './focus-canonicalize.js';
+
+export {
+  type FocusFolderFile,
+  type FocusFolderListing,
+  type FocusFolderPeriod,
+  type FocusRowReader,
+  FocusFolderError,
+  createFocusFolderStore,
+  focusFileFormat,
+  focusIndexPath,
+  listFocusFolder,
+  scanFocusFolder,
+} from './focus-folder.js';
+
+export {
+  type FocusFolderSyncOptions,
+  syncFocusFolderPeriods,
+} from './focus-folder-sync.js';
+export { focusAccountNamesPath, mergeFocusAccountNames, readFocusAccountNames } from './focus-account-names.js';
+
 export { REQUIRED_FOCUS_COLUMNS } from './focus-contract.js';
 
 export {

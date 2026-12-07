@@ -1,7 +1,7 @@
 import type { BaselineSpec } from './baseline.js';
 import type { ProviderName } from './branded.js';
 import type { CostScopeConfig } from './cost-scope.js';
-import type { DefaultsConfig, DimensionsConfig, GcpSyncConfig, OrgTreeConfig, SyncConfig } from './config.js';
+import type { DefaultsConfig, DimensionsConfig, FocusSyncConfig, GcpSyncConfig, OrgTreeConfig, SyncConfig } from './config.js';
 import type { ViewsConfig } from './views.js';
 
 /** Discriminator value in the bundle YAML so arbitrary YAML files are
@@ -37,7 +37,17 @@ export interface SharedGcpProviderConfig {
   readonly sync: GcpSyncConfig;
 }
 
-export type SharedProviderConfig = SharedAwsProviderConfig | SharedGcpProviderConfig;
+/** A `focus` provider has no credential to strip. What it does carry is the
+ *  folder it reads, which names a place on the sender's computer: an import
+ *  keeps the receiver's own folder for a provider of the same name
+ *  (`bundleConfigWithProfile`). */
+export interface SharedFocusProviderConfig {
+  readonly name: ProviderName;
+  readonly type: 'focus';
+  readonly sync: FocusSyncConfig;
+}
+
+export type SharedProviderConfig = SharedAwsProviderConfig | SharedGcpProviderConfig | SharedFocusProviderConfig;
 
 /** `CostGoblinConfig` with the machine-specific parts stripped. */
 export interface SharedCostGoblinConfig {
