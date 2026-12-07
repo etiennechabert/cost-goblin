@@ -494,9 +494,10 @@ export interface CostApi {
   revealCostScopeFolder(): Promise<void>;
   /** Monthly budgets (budgets.yaml). A workspace without the file has none;
    *  `getBudgets` rejects when the file exists but doesn't load.
-   *  `saveBudgets` replaces the whole list, and refuses a filter on a
-   *  dimension the workspace doesn't have. `queryBudgetStatus` forecasts each
-   *  budget's month and says where it stands. */
+   *  `saveBudgets` replaces the whole list, and refuses to add a filter on a
+   *  dimension the workspace doesn't have (one a stored budget already has,
+   *  on a dimension removed since, is kept). `queryBudgetStatus` forecasts
+   *  each budget's month and says where it stands. */
   getBudgets(): Promise<BudgetsConfig>;
   saveBudgets(config: BudgetsConfig): Promise<void>;
   queryBudgetStatus(params: BudgetStatusParams): Promise<BudgetStatusResult>;

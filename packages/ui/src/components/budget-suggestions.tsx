@@ -128,15 +128,17 @@ export function BudgetSuggestions({ dimensions, existing, onCreate, onClose }: R
   const query = useQuery<Loaded>(async () => {
     if (picked.length === 0) return { hasWholeMonth: true, dimensions: [] };
     const { lagDays } = await api.getCostScope();
-    const candidates = completeMonthsBefore(daysAgo(lagDays ?? DEFAULT_LAG_DAYS));
+    const cutoff = daysAgo(lagDays ?? DEFAULT_LAG_DAYS);
+    const candidates = completeMonthsBefore(cutoff);
     // The months are averaged as whole months, so one the workspace holds
     // part of is left out: synced from the 16th, or last synced on the 20th.
-    // The days it holds are read from the bill's own daily totals.
+    // The days it holds are read from the bill's own daily totals, up to the
+    // newest day a query can read: a day with data after a month's last says
+    // the month was held to its end, even if that last day had no spend.
     const oldest = monthRange(candidates.at(-1) ?? '');
-    const newest = monthRange(candidates[0] ?? '');
-    if (oldest === null || newest === null) return { hasWholeMonth: false, dimensions: [] };
+    if (oldest === null) return { hasWholeMonth: false, dimensions: [] };
     const { days } = await api.queryDailyCosts({
-      dateRange: { start: shiftDay(oldest.start, -HISTORY_PROBE_DAYS), end: newest.end },
+      dateRange: { start: shiftDay(oldest.start, -HISTORY_PROBE_DAYS), end: cutoff },
       filters: {},
       groupBy: TOTALS_GROUP_BY,
       granularity: 'daily',
@@ -248,42 +250,48 @@ export function BudgetSuggestions({ dimensions, existing, onCreate, onClose }: R
       )}
       {loaded !== null && picked.length > 0 && loaded.hasWholeMonth && (
         <div className="flex max-h-[50vh] flex-col gap-4 overflow-y-auto pr-1">
-          {loaded.dimensions.map(d => (
-            <section key={d.dimensionId} aria-labelledby={`${sectionId}-${d.dimensionId}`}>
-              <h4 id={`${sectionId}-${d.dimensionId}`} className="text-xs font-medium uppercase tracking-wide text-text-secondary">{labelOf(d.dimensionId)}</h4>
-              {d.suggestions.length === 0 && (
-                <p className="py-1.5 text-sm text-text-muted">
-                  {d.alreadyBudgeted > 0 ? 'Every value that spent in those months already has a budget.' : 'No spend in the last complete months.'}
-                </p>
-              )}
-              {d.suggestions.length > 0 && <p className="pt-0.5 text-xs text-text-muted">From {monthsLabel(d.months)}.</p>}
-              {d.suggestions.length > 0 && (
-                <ul className="divide-y divide-border/60">
-                  {d.suggestions.map((s) => {
-                    const key = rowKey(d.dimensionId, s.value);
-                    const ticked = !unticked.has(key);
-                    const amount = amountOf(key, s);
-                    return (
-                      <SuggestionRow
-                        key={key}
-                        suggestion={s}
-                        ticked={ticked}
-                        amount={amount}
-                        invalid={ticked && parseMonthlyAmount(amount) === null}
-                        onToggle={() => { toggleRow(key); }}
-                        onAmount={(value) => { setTyped(prev => new Map(prev).set(key, value)); }}
-                      />
-                    );
-                  })}
-                </ul>
-              )}
-              {d.suggestions.length > 0 && d.alreadyBudgeted > 0 && (
-                <p className="pt-1 text-xs text-text-muted">
-                  {d.alreadyBudgeted === 1 ? '1 value is left out: it already has a budget.' : `${String(d.alreadyBudgeted)} values are left out: they already have a budget.`}
-                </p>
-              )}
-            </section>
-          ))}
+          {loaded.dimensions.map((d, index) => {
+            // Numbered, not named after the dimension: a click's telemetry
+            // breadcrumb records an element's id, and a tag dimension's id
+            // holds the tag's name, which is the user's own.
+            const headingId = `${sectionId}-${String(index)}`;
+            return (
+              <section key={d.dimensionId} aria-labelledby={headingId}>
+                <h4 id={headingId} className="text-xs font-medium uppercase tracking-wide text-text-secondary">{labelOf(d.dimensionId)}</h4>
+                {d.suggestions.length === 0 && (
+                  <p className="py-1.5 text-sm text-text-muted">
+                    {d.alreadyBudgeted > 0 ? 'Every value that spent in those months already has a budget.' : 'No spend in the last complete months.'}
+                  </p>
+                )}
+                {d.suggestions.length > 0 && <p className="pt-0.5 text-xs text-text-muted">From {monthsLabel(d.months)}.</p>}
+                {d.suggestions.length > 0 && (
+                  <ul className="divide-y divide-border/60">
+                    {d.suggestions.map((s) => {
+                      const key = rowKey(d.dimensionId, s.value);
+                      const ticked = !unticked.has(key);
+                      const amount = amountOf(key, s);
+                      return (
+                        <SuggestionRow
+                          key={key}
+                          suggestion={s}
+                          ticked={ticked}
+                          amount={amount}
+                          invalid={ticked && parseMonthlyAmount(amount) === null}
+                          onToggle={() => { toggleRow(key); }}
+                          onAmount={(value) => { setTyped(prev => new Map(prev).set(key, value)); }}
+                        />
+                      );
+                    })}
+                  </ul>
+                )}
+                {d.suggestions.length > 0 && d.alreadyBudgeted > 0 && (
+                  <p className="pt-1 text-xs text-text-muted">
+                    {d.alreadyBudgeted === 1 ? '1 value is left out: it already has a budget.' : `${String(d.alreadyBudgeted)} values are left out: they already have a budget.`}
+                  </p>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
 

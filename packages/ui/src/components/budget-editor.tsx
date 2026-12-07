@@ -95,8 +95,9 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
   // filters from those chips when one is cleared. A budget can also filter on
   // a dimension it is not given: one turned off, or removed, since the budget
   // was saved. Those are kept apart, listed under the bar, and stay until
-  // removed there: a save refuses a removed dimension, so there has to be a
-  // way to take its filter out.
+  // removed there: a budget filtering on a removed dimension can't be read
+  // (a save keeps the filter it already had, and adds none), so there has to
+  // be a way to take the filter out.
   const offeredIds = useMemo(() => new Set((dimensions ?? []).map(d => String(getDimensionId(d)))), [dimensions]);
   const activeFilters = withoutEmpty(filters);
   const unlisted = dimensions === null ? [] : Object.entries(activeFilters).filter(([id]) => !offeredIds.has(id));
@@ -196,6 +197,7 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
             onFilterChange={changeListedFilters}
             getFilterValues={getFilterValues}
             allTickedIsNoFilter
+            applyOnOutsideClick
           />
         )}
         {unlisted.length > 0 && (

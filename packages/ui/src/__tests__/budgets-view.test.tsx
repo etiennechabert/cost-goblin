@@ -342,6 +342,31 @@ describe('Budgets page', () => {
       expect(flat.filterRanges).toEqual([{ start: '2025-12-13', end: '2026-03-13' }]);
     });
 
+    it('saves the values ticked in a picker that is still open when Save is clicked', async () => {
+      const flat = new TeamsApi('2026-03-13');
+      const user = userEvent.setup();
+      const dialog = await completeDialog(flat, user);
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      await user.click(await dialog.findByRole('checkbox', { name: 'search' }));
+      // Straight to Save, without the picker's own Apply: the click lands
+      // outside the picker, which used to drop what was ticked in it.
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+      expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({ tag_team: ['payments'] });
+    });
+
+    it('drops what was ticked in a picker left with Escape', async () => {
+      const flat = new TeamsApi('2026-03-13');
+      const user = userEvent.setup();
+      const dialog = await completeDialog(flat, user);
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      await user.click(await dialog.findByRole('checkbox', { name: 'search' }));
+      await user.keyboard('{Escape}');
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+      expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({});
+    });
+
     it('keeps a budget for the whole bill when a picker is applied with every value still ticked', async () => {
       const flat = new TeamsApi('2026-03-13');
       const user = userEvent.setup();
@@ -565,6 +590,30 @@ describe('Suggest budgets', () => {
     // S3's $300 of February, not a third of it.
     expect(dialog.getByRole('textbox', { name: 'Monthly budget for S3' })).toHaveProperty('value', '330');
     expect(flat.valueCalls).toEqual([{ dimensionId: 'service', start: '2026-02-01' }]);
+  });
+
+  it('holds a month to its end when a later day has data, even if its last day had no spend', async () => {
+    /** Billing data with no spend on February 28. */
+    class QuietLastDayApi extends HistoryApi {
+      override async queryDailyCosts(params?: DailyCostsParams) {
+        const result = await super.queryDailyCosts(params);
+        return { ...result, days: result.days.filter(d => d.date !== '2026-02-28') };
+      }
+    }
+    // March has data: February was held to its end.
+    const held = await openSuggestions(new QuietLastDayApi('2026-03-13'), userEvent.setup());
+    expect(await held.findByText('From Dec, Jan and Feb 2026.')).toBeDefined();
+  });
+
+  it('leaves out a month the billing data stops inside', async () => {
+    // Last synced on February 20: no later day says February was held whole.
+    const flat = new HistoryApi('2026-02-20');
+    const dialog = await openSuggestions(flat, userEvent.setup());
+    expect(await dialog.findByText('From Dec and Jan 2026.')).toBeDefined();
+    expect(flat.valueCalls).toEqual([
+      { dimensionId: 'service', start: '2026-01-01' },
+      { dimensionId: 'service', start: '2025-12-01' },
+    ]);
   });
 
   it('proposes nothing while the workspace holds no complete month', async () => {

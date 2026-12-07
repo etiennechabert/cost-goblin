@@ -48,15 +48,26 @@ interface FilterBarProps {
    *  this set, applying it with every value still ticked leaves the
    *  dimension unfiltered, where it otherwise becomes a filter listing them
    *  all. For filters that are kept (a budget's): the list would freeze the
-   *  values there are today, and leave out the ones that appear later. */
+   *  values there are today, and leave out the ones that appear later.
+   *  "only" on a value still filters on it, also where it is the one value
+   *  listed: the rows with no value, and the values the list is cut before,
+   *  are not in it, so that filter is not the whole dimension. */
   allTickedIsNoFilter?: boolean | undefined;
+  /** A click outside the bar applies what is ticked in the open picker,
+   *  where it otherwise drops it. For a bar inside a form with its own Save
+   *  (the budget editor): the click on Save is such a click, and the values
+   *  just ticked would be left out of what is saved. Escape still drops them. */
+  applyOnOutsideClick?: boolean | undefined;
 }
 
-export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues, defaults, allTickedIsNoFilter }: Readonly<FilterBarProps>) {
+export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues, defaults, allTickedIsNoFilter, applyOnOutsideClick }: Readonly<FilterBarProps>) {
   const [openDimId, setOpenDimId] = useState<DimensionId | null>(null);
   const [dropdown, setDropdown] = useState<DropdownState>({ status: 'closed' });
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<readonly string[]>([]);
+  // Whether the draft is what "only" left: that one value was asked for by
+  // name, which every value being ticked on open was not.
+  const [draftIsOnly, setDraftIsOnly] = useState(false);
   const [labelMap, setLabelMap] = useState<Record<string, string>>({});
   const containerRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
@@ -66,13 +77,19 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
   const matchesDefaults = defaultsAvailable && filterMapsEqual(filters, defaults);
   const canResetDefaults = defaultsAvailable && !matchesDefaults;
 
+  // What a click outside the bar does to the open picker, as of the last
+  // render: the listener below is added once and reads it from here.
+  const leavePickerRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    leavePickerRef.current = () => {
+      if (applyOnOutsideClick === true && openDimId !== null && dropdown.status === 'ready') handleApply(openDimId);
+      else handleClose();
+    };
+  });
+
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current !== null && !containerRef.current.contains(e.target as Node)) {
-        setOpenDimId(null);
-        setDropdown({ status: 'closed' });
-        setSearch('');
-      }
+      if (containerRef.current !== null && !containerRef.current.contains(e.target as Node)) leavePickerRef.current();
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => { document.removeEventListener('mousedown', handleClickOutside); };
@@ -116,6 +133,7 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
     setOpenDimId(dimId);
     setSearch('');
     setDraft([...(filters[dimId] ?? [])]);
+    setDraftIsOnly(false);
     setDropdown({ status: 'loading' });
 
     const filtersWithoutThis = withoutFilter(dimId);
@@ -157,7 +175,7 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
     const unfiltered = (filters[dimId] ?? []).length === 0;
     const everyValueTicked = dropdown.status === 'ready' && dropdown.values.length === draft.length
       && dropdown.values.every(v => draft.includes(v.value));
-    if (draft.length === 0 || (allTickedIsNoFilter === true && unfiltered && everyValueTicked)) {
+    if (draft.length === 0 || (allTickedIsNoFilter === true && unfiltered && everyValueTicked && !draftIsOnly)) {
       onFilterChange(withoutFilter(dimId));
     } else {
       onFilterChange({ ...filters, [dimId]: draft.map(v => asTagValue(v)) });
@@ -173,12 +191,19 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
     setSearch('');
   }
 
+  /** A change to the draft other than "only". */
+  function changeDraft(next: (prev: readonly string[]) => readonly string[]) {
+    setDraft(next);
+    setDraftIsOnly(false);
+  }
+
   function toggleValue(value: string) {
-    setDraft(prev => prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]);
+    changeDraft(prev => prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]);
   }
 
   function handleOnly(value: string) {
     setDraft([value]);
+    setDraftIsOnly(true);
   }
 
   function handleClearAll() {
@@ -321,7 +346,7 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => { setDraft([]); }}
+                      onClick={() => { changeDraft(() => []); }}
                       className="text-xs text-text-secondary hover:text-accent"
                       disabled={draft.length === 0}
                     >
@@ -329,7 +354,7 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setDraft(prev => [...new Set([...prev, ...filteredValues.map(v => v.value)])]); }}
+                      onClick={() => { changeDraft(prev => [...new Set([...prev, ...filteredValues.map(v => v.value)])]); }}
                       className="text-xs text-text-secondary hover:text-accent"
                       disabled={filteredValues.every(v => draft.includes(v.value))}
                     >
