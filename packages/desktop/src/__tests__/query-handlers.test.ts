@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sqlStringLiteral } from '@costgoblin/core';
 import { registerDimensionsHandlers } from '../main/handlers/dimensions.js';
 import { registerQueryHandlers } from '../main/handlers/query.js';
+import { billGcpInEuros } from './helpers/gcp-euros.js';
 import { addStrayRows, STRAY_SERVICE, strayCostByDay } from './helpers/stray-rows.js';
 import { at, configYaml, createHarness, FEBRUARY_READABLE_NOW_MS, FIXTURE_AWS_PROVIDER, FIXTURE_GCP_PROVIDER, gcpProviderYaml, list, num, queryStatements, setCostScopeLag, str, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
@@ -83,15 +84,44 @@ describe('query:workspace-currency', () => {
     expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
   });
 
-  it('is mixed, provider by provider, once a provider syncs files in another currency', async () => {
+  it('is dollars once a GCP provider syncs files in another currency, which are converted', async () => {
     const h = await queryApp({ config: 'multi', data: 'synthetic' });
     expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
+    await billGcpInEuros(h, 0.5);
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
+      kind: 'converted',
+      code: 'USD',
+      from: [{ provider: FIXTURE_GCP_PROVIDER, codes: ['EUR'] }],
+    });
+    // The hourly reads convert the same providers, decided from the daily files.
+    expect((await h.app.getQueryProviders('hourly')).map(p => [p.name, p.convertTo])).toEqual([
+      [FIXTURE_AWS_PROVIDER, undefined], [FIXTURE_GCP_PROVIDER, 'USD'],
+    ]);
+  });
+
+  it('stays mixed when some of the GCP amounts carry no exchange rate, rather than convert around them', async () => {
+    const h = await queryApp({ config: 'multi', data: 'synthetic' });
+    await billGcpInEuros(h, 0.5);
+    // One more file in euros, from an export without the rate column.
     await addBilledIn(h, FIXTURE_GCP_PROVIDER, 'EUR');
     expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
       kind: 'mixed',
       codes: ['EUR', 'USD'],
       providers: [{ provider: FIXTURE_AWS_PROVIDER, codes: ['USD'] }, { provider: FIXTURE_GCP_PROVIDER, codes: ['EUR'] }],
     });
+    expect((await h.app.getQueryProviders('daily')).map(p => p.convertTo)).toEqual([undefined, undefined]);
+  });
+
+  it('is mixed, provider by provider, when a provider in another currency has no rate to convert it', async () => {
+    const h = await queryApp({ config: 'multi', data: 'synthetic' });
+    await addBilledIn(h, FIXTURE_AWS_PROVIDER, 'CNY');
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
+      kind: 'mixed',
+      codes: ['CNY', 'USD'],
+      // The synthetic GCP files name no currency.
+      providers: [{ provider: FIXTURE_AWS_PROVIDER, codes: ['CNY', 'USD'] }],
+    });
+    expect((await h.app.getQueryProviders('daily')).map(p => p.convertTo)).toEqual([undefined, undefined]);
   });
 
   it('is unknown before anything is synced', async () => {
@@ -102,6 +132,25 @@ describe('query:workspace-currency', () => {
 });
 
 describe('query:costs', () => {
+  it('adds a provider billed in another currency in dollars, by the rate in its files', async () => {
+    const total = async (h: Harness): Promise<number> =>
+      num(at(await h.ipc.invoke('query:costs', { groupBy: 'service', dateRange: FEBRUARY, filters: {} }), 'totalCost'));
+    // The synthetic GCP files name no currency: the total as billed.
+    const asBilled = await total(await queryApp({ config: 'multi', data: 'synthetic' }));
+
+    // The same GCP amounts read as euros: at 2 dollars to the euro they add
+    // twice as many dollars, at 4 four times. So the GCP share is what the
+    // first adds, and the second adds three of it.
+    const atHalf = await queryApp({ config: 'multi', data: 'synthetic' });
+    await billGcpInEuros(atHalf, 0.5);
+    const atQuarter = await queryApp({ config: 'multi', data: 'synthetic' });
+    await billGcpInEuros(atQuarter, 0.25);
+    const gcpShare = await total(atHalf) - asBilled;
+    expect(gcpShare).toBeGreaterThan(1);
+    expect(await total(atQuarter) - asBilled).toBeCloseTo(3 * gcpShare, 4);
+    expect(await atHalf.ipc.invoke('query:workspace-currency')).toMatchObject({ kind: 'converted', code: 'USD' });
+  });
+
   it('ranks entities by cost for the period', async () => {
     const h = await queryApp();
     const result = await h.ipc.invoke('query:costs', { groupBy: 'service', dateRange: FEBRUARY, filters: {} });

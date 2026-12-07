@@ -4,11 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { TAG_SAMPLE_VALUE_LIMIT, registerDimensionsHandlers } from '../main/handlers/dimensions.js';
 import { DEFAULT_BUILT_INS } from '../main/handlers/dimensions-merge.js';
+import { billGcpInEuros } from './helpers/gcp-euros.js';
 import {
   FIXTURE_AWS_PROVIDER,
   FIXTURE_CONFIG_DIR,
+  FIXTURE_GCP_PROVIDER,
   at,
+  awsProviderYaml,
+  configYaml,
   createHarness,
+  gcpProviderYaml,
   list,
   num,
   type Harness,
@@ -179,6 +184,26 @@ describe('dimensions:discover-column-values', () => {
     const resources = await h.ipc.invoke('dimensions:discover-column-values', 'resource_id');
     expect(num(at(resources, 'distinctCount'))).toBeGreaterThan(0);
     expect(values(await h.ipc.invoke('dimensions:discover-column-values', 'provider'))).toEqual([AWS]);
+  });
+
+  // The preview reads the first provider by a branch of its own. Left as
+  // billed, it would rank and cost a converted provider's values in euros
+  // beside queries that add them in dollars.
+  it('costs a converted provider\'s values in the dollars its queries add', async () => {
+    const costsByService = async (rate: number | null): Promise<Record<string, number>> => {
+      const h = await dimsApp({ config: 'multi', data: 'synthetic' });
+      // GCP first, so it is the provider previewed; AWS bills in dollars.
+      await writeFile(h.ws.configPath, configYaml(gcpProviderYaml(FIXTURE_GCP_PROVIDER), awsProviderYaml(AWS)));
+      if (rate !== null) await billGcpInEuros(h, rate);
+      const preview = await h.ipc.invoke('dimensions:discover-column-values', 'service');
+      return Object.fromEntries(list(at(preview, 'values')).map(v => [String(at(v, 'value')), num(at(v, 'cost'))]));
+    };
+    // The synthetic GCP files name no currency: the costs as billed.
+    const asBilled = await costsByService(null);
+    const converted = await costsByService(0.5);
+    expect(Object.keys(asBilled).length).toBeGreaterThan(1);
+    expect(Object.keys(converted)).toEqual(Object.keys(asBilled));
+    for (const [service, cost] of Object.entries(asBilled)) expect(converted[service]).toBeCloseTo(2 * cost, 6);
   });
 
   it('refuses columns outside the allow-list and malformed strip patterns before any query', async () => {

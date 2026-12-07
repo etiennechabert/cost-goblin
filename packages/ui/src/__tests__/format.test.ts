@@ -26,6 +26,12 @@ describe('the workspace currency', () => {
     expect(currencySign()).toBe('');
   });
 
+  it('shows the sign of the currency a mixed workspace is converted to', () => {
+    setDisplayCurrency({ kind: 'converted', code: 'USD', from: [{ provider: asProviderName('gcp-main'), codes: ['EUR'] }] });
+    expect(formatDollars(12.5)).toBe('$12.50');
+    expect(currencySign()).toBe('$');
+  });
+
   it('keeps the dollar sign while the currency is not known', () => {
     setDisplayCurrency({ kind: 'single', code: 'EUR' });
     setDisplayCurrency({ kind: 'unknown' });
