@@ -19,15 +19,23 @@ let dataDir: string;
 /** The periods the queries run so far asked for, in order. */
 let asked: string[];
 let answers: Map<string, () => Promise<RawRow[]>>;
+/** The periods the currency queries asked for, and what each answers. */
+let askedCurrencies: string[];
+let currencyAnswers: Map<string, () => Promise<RawRow[]>>;
 
 function periodOf(sql: string): string {
   return /daily-(\d{4}-\d{2})\//.exec(sql)?.[1] ?? /hourly-(\d{4}-\d{2})\//.exec(sql)?.[1] ?? '';
 }
 
 const dayRows = (days: readonly string[]): RawRow[] => days.map(day => ({ day }));
+const currencyRows = (codes: readonly unknown[]): RawRow[] => codes.map(currency => ({ currency }));
 
 function runQuery(sql: string): Promise<RawRow[]> {
   const period = periodOf(sql);
+  if (sql.includes('AS currency')) {
+    askedCurrencies.push(period);
+    return (currencyAnswers.get(period) ?? ((): Promise<RawRow[]> => Promise.resolve([])))();
+  }
   asked.push(period);
   return (answers.get(period) ?? ((): Promise<RawRow[]> => Promise.resolve([])))();
 }
@@ -49,6 +57,11 @@ beforeEach(async () => {
   answers = new Map([
     ['2026-01', () => Promise.resolve(dayRows(JANUARY))],
     ['2026-03', () => Promise.resolve(dayRows(MARCH))],
+  ]);
+  askedCurrencies = [];
+  currencyAnswers = new Map([
+    ['2026-01', () => Promise.resolve(currencyRows(['USD']))],
+    ['2026-03', () => Promise.resolve(currencyRows(['USD']))],
   ]);
   await writeMonth('2026-01', { 'a.parquet': 'january' });
   await writeMonth('2026-03', { 'a.parquet': 'march' });
@@ -183,6 +196,78 @@ describe('PeriodDayIndex', () => {
     const index = newIndex();
     expect(await index.daysFor(PROVIDER, 'daily', ['2026-02', '2026-03', '2026-04'])).toEqual({ '2026-03': ['2026-03-02'] });
     expect(asked).toEqual(['2026-03']);
+  });
+});
+
+describe('PeriodDayIndex: billing currencies', () => {
+  it('reads each period\'s currencies once while its files stay the same, apart from its days', async () => {
+    const index = newIndex();
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01', '2026-03'])).toEqual(['USD']);
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01', '2026-03'])).toEqual(['USD']);
+    expect([...askedCurrencies].sort((a, b) => a.localeCompare(b))).toEqual(['2026-01', '2026-03']);
+    // Neither read stands in for the other.
+    expect(asked).toEqual([]);
+    await index.daysFor(PROVIDER, 'daily', ['2026-01']);
+    expect(asked).toEqual(['2026-01']);
+    expect(askedCurrencies).toHaveLength(2);
+
+    currencyAnswers.set('2026-03', () => Promise.resolve(currencyRows(['EUR'])));
+    await writeMonth('2026-03', { 'a.parquet': 'march, from a billing account in euros' });
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01', '2026-03'])).toEqual(['EUR', 'USD']);
+    expect(askedCurrencies).toEqual(expect.arrayContaining(['2026-03']));
+    expect(askedCurrencies).toHaveLength(3);
+  });
+
+  it('gives each code once, sorted, and none for a value that is not a currency code', async () => {
+    currencyAnswers.set('2026-01', () => Promise.resolve(currencyRows(['USD', 'EUR', 'DOLLARS', '<b>', null, 978])));
+    currencyAnswers.set('2026-03', () => Promise.resolve([{ currency: 'EUR' }, { other: 'CHF' }]));
+    expect(await newIndex().currenciesFor(PROVIDER, 'daily', ['2026-01', '2026-03'])).toEqual(['EUR', 'USD']);
+  });
+
+  it('has no currency for a provider with nothing on disk, or whose files name none', async () => {
+    const index = newIndex();
+    expect(await index.currenciesFor({ name: asProviderName('gcp-main'), type: 'gcp' }, 'daily', ['2026-01'])).toEqual([]);
+    expect(askedCurrencies).toEqual([]);
+    currencyAnswers.set('2026-01', () => Promise.resolve([]));
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01'])).toEqual([]);
+  });
+
+  it('leaves out a period it can\'t read and says so once; a cancellation or an engine failure rejects', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    currencyAnswers.set('2026-01', () => Promise.reject(new Error('IO Error: truncated')));
+    currencyAnswers.set('2026-03', () => Promise.resolve(currencyRows(['EUR'])));
+    const index = newIndex();
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01', '2026-03'])).toEqual(['EUR']);
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01', '2026-03'])).toEqual(['EUR']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the billing currency of daily 2026-01 (aws-main)'));
+    // The days of the same period still read: one failure is not the other's.
+    expect(await index.daysFor(PROVIDER, 'daily', ['2026-01'])).toEqual({ '2026-01': JANUARY });
+
+    currencyAnswers.set('2026-01', () => Promise.reject(new Error(QUERY_CANCELLED_MESSAGE)));
+    await expect(index.currenciesFor(PROVIDER, 'daily', ['2026-01'])).rejects.toThrow(QUERY_CANCELLED_MESSAGE);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PeriodDayIndex: currencies without an exchange rate', () => {
+  const GCP = { name: asProviderName('aws-main'), type: 'gcp' as const };
+
+  it('reads them apart from the currencies, once per period, for an export that has a rate column', async () => {
+    currencyAnswers.set('2026-01', () => Promise.resolve(currencyRows(['EUR'])));
+    const index = newIndex();
+    expect(await index.currenciesFor(GCP, 'daily', ['2026-01'])).toEqual(['EUR']);
+    expect(await index.ratelessCurrenciesFor(GCP, 'daily', ['2026-01'])).toEqual(['EUR']);
+    expect(await index.ratelessCurrenciesFor(GCP, 'daily', ['2026-01'])).toEqual(['EUR']);
+    // One read for the currencies, one for those without a rate.
+    expect(askedCurrencies).toEqual(['2026-01', '2026-01']);
+  });
+
+  it('answers with the currencies themselves for an export that has no rate, without a second read', async () => {
+    const index = newIndex();
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01'])).toEqual(['USD']);
+    expect(await index.ratelessCurrenciesFor(PROVIDER, 'daily', ['2026-01'])).toEqual(['USD']);
+    expect(askedCurrencies).toEqual(['2026-01']);
   });
 });
 

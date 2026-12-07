@@ -44,6 +44,9 @@ import {
   isGcpKeyFileError,
   isGcpNetworkError,
   isS3SyncDownloadFailure,
+  currencyConversionPlan,
+  currencyCodes,
+  withCurrencyConversion,
 } from '@costgoblin/core';
 import { buildAccountReverseMap } from './query-utils.js';
 import { applyAccountNameTransforms } from './account-name-transforms.js';
@@ -485,11 +488,35 @@ export function createAppContext(ctx: IpcContext): AppContext {
   async function getQueryProviders(tier: 'daily' | 'hourly'): Promise<readonly ProviderSourceSpec[]> {
     const config = await getConfig().catch(() => null);
     if (config === null) return [];
-    return Promise.all(config.providers.map(async provider => {
+    const specs = await Promise.all(config.providers.map(async provider => {
       const availablePeriods = await listLocalMonths(ctx.dataDir, provider.name, tier);
-      const periodDays = await periodDayIndex.daysFor(provider, tier, availablePeriods);
-      return { name: provider.name, type: provider.type, availablePeriods, periodDays };
+      // The currency is read from the daily files only: the hourly ones are
+      // the same billing account's, and far larger to read for it.
+      const dailyPeriods = tier === 'daily' ? availablePeriods : await listLocalMonths(ctx.dataDir, provider.name, 'daily');
+      const [periodDays, dailyCurrencies] = await Promise.all([
+        periodDayIndex.daysFor(provider, tier, availablePeriods),
+        periodDayIndex.currenciesFor(provider, 'daily', dailyPeriods),
+      ]);
+      return {
+        spec: { name: provider.name, type: provider.type, availablePeriods, periodDays, billingCurrencies: tier === 'daily' ? dailyCurrencies : undefined },
+        dailyCurrencies,
+        dailyPeriods,
+      };
     }));
+    // Whether a provider's files carry the rate to convert them is read only
+    // where it can matter: a workspace whose files are in one currency, as
+    // most are, converts nothing.
+    const mixes = currencyCodes(specs.flatMap(s => s.dailyCurrencies)).length > 1;
+    const rateless = mixes
+      ? await Promise.all(specs.map(s => periodDayIndex.ratelessCurrenciesFor(s.spec, 'daily', s.dailyPeriods)))
+      : [];
+    // Which providers are converted is decided from the daily files, for
+    // both tiers: an hourly read of a workspace that mixes currencies adds
+    // up in the same one as its daily reads.
+    const plan = currencyConversionPlan(specs.map((s, i) => ({
+      name: s.spec.name, type: s.spec.type, billingCurrencies: s.dailyCurrencies, ratelessCurrencies: rateless[i],
+    })));
+    return withCurrencyConversion(specs.map(s => s.spec), plan);
   }
 
   // Static span options, hoisted out of the per-call closures so a query/build

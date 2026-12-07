@@ -271,4 +271,15 @@ describe('dependabot policy (.github/dependabot.yml)', () => {
     expect(catchAll?.[1]['exclude-patterns']).toEqual(expect.arrayContaining(pair));
     expect(security.some(([, group]) => pair.every((name) => group.patterns.includes(name)))).toBe(true);
   });
+
+  // 9.0.0 breaks the wizard's folder browse and the sync listing (the reasons
+  // are on the root entry's ignore). One exact version, in both lockfiles that
+  // carry the client, so a fixed 9.0.1 is still proposed.
+  it('holds back @google-cloud/storage 9.0.0, and only that version, for the app and the exporter', () => {
+    for (const directory of ['/', '/scripts/gcp-focus-exporter']) {
+      const entry = config.updates.find((e) => e['package-ecosystem'] === 'npm' && e.directory === directory);
+      const held = (entry.ignore ?? []).filter((rule) => rule['dependency-name'] === '@google-cloud/storage');
+      expect(held, directory).toEqual([{ 'dependency-name': '@google-cloud/storage', versions: ['9.0.0'] }]);
+    }
+  });
 });

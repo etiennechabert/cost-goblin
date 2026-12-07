@@ -15,6 +15,7 @@ export {
   buildResourceRowsQuery,
   buildGrainProbeQuery,
   buildPeriodDaysQuery,
+  buildPeriodCurrenciesQuery, buildPeriodRatelessCurrenciesQuery,
   buildExclusionClauses,
   buildFilterClauses,
   buildRuleMatchExpr,
@@ -30,8 +31,13 @@ export {
 } from './builder.js';
 export type { QueryContextOptions, BuildSourceOptions, ProviderSourceSpec, ProviderSourceBranch, BaselineDiscoveryParams, ResolvedDimension } from './builder.js';
 
+export { namesShortDescription } from './short-description.js';
+
 export { periodDaysKnown, periodsForRange } from './period-days.js';
 export type { PeriodDays, PeriodSelection } from './period-days.js';
+
+export { currencyAmountPrefix, currencyCodes, isCurrencyCode, currencyConversionPlan, withCurrencyConversion, workspaceCurrencyOf } from './billing-currency.js';
+export { USD_RATE_COLUMN } from './provider-projection.js';
 
 export { costExprFor } from './cost-metric.js';
 

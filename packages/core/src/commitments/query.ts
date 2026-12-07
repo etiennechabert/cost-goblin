@@ -11,6 +11,7 @@ import {
 } from '../query/builder.js';
 import type { ProviderSourceSpec } from '../query/builder.js';
 import { QueryBuilder, type ParameterizedQuery } from '../query/parameterized.js';
+import { namesShortDescription } from '../query/short-description.js';
 
 /** What a commitment query reads from: the raw daily files. The rollup holds
  *  neither the contracted cost nor the commitment a row belongs to. */
@@ -26,7 +27,12 @@ export interface CommitmentQueryOptions {
  *  matching no file fails the query. The effective cost is read whatever the
  *  cost scope's metric, since a commitment's cost only exists amortized: the
  *  usage it covers is billed 0. */
-function commitmentSource(dateRange: DateRange, opts: CommitmentQueryOptions, tags: readonly TagDimension[] = []): string | null {
+function commitmentSource(
+  dateRange: DateRange,
+  opts: CommitmentQueryOptions,
+  tags: readonly TagDimension[] = [],
+  shortDescription = false,
+): string | null {
   const branches = providerBranchesForRange(opts.providers, dateRange);
   if (branches.length === 0) return null;
   return buildSource({
@@ -40,6 +46,9 @@ function commitmentSource(dateRange: DateRange, opts: CommitmentQueryOptions, ta
     providers: branches,
     costMetric: 'effective',
     commitmentColumns: true,
+    // Likewise the short description, which is a join over every row's
+    // description: only a split by it reads the column.
+    shortDescription,
   });
 }
 
@@ -373,12 +382,12 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
   const group = resolveField(params.groupBy, opts.dimensions);
   // A built-in has a `field`; anything else resolveField returns is a tag.
   const groupTag = group.dim !== null && !('field' in group.dim) ? [group.dim] : [];
-  const source = commitmentSource(params.dateRange, opts, groupTag);
+  const lead = `${groupValueSql(group)} AS entity`;
+  const source = commitmentSource(params.dateRange, opts, groupTag, namesShortDescription([lead]));
   if (source === null) return null;
   const qb = new QueryBuilder();
   const where = `${dateRangeWhere(qb, params.dateRange)} AND commitment_status <> 'Unused'`;
   const limit = qb.addParam(COMMITMENT_COVERAGE_ROW_LIMIT);
-  const lead = `${groupValueSql(group)} AS entity`;
   const sql = `${eligibleUsageCtes(source, where, lead)}
     SELECT
       entity,

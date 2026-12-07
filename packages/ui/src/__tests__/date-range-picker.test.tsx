@@ -181,6 +181,50 @@ describe('DateRangePicker calendar periods and the freshness lag', () => {
     expect(onChange.mock.calls[0]?.[0]).toEqual({ start: asDateString('2026-10-01'), end: asDateString('2026-10-13') });
   });
 
+  it('names the calendar period a pick is the start of, which the range alone does not say', async () => {
+    // February 16, lag 2: This quarter and This year are the same days.
+    const { onChange, user } = renderOn('2026-02-16T12:00:00Z', 2);
+    const toDate = { start: '2026-01-01', end: '2026-02-14' };
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('This quarter'));
+    expect(onChange).toHaveBeenLastCalledWith(toDate, 'daily', undefined, {
+      period: { start: '2026-01-01', end: '2026-03-31' },
+      previous: { start: '2025-10-01', end: '2025-12-31' },
+    });
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('This year'));
+    expect(onChange).toHaveBeenLastCalledWith(toDate, 'daily', undefined, {
+      period: { start: '2026-01-01', end: '2026-12-31' },
+      previous: { start: '2025-01-01', end: '2025-12-31' },
+    });
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('This month'));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-02-01', end: '2026-02-14' }, 'daily', undefined, {
+      period: { start: '2026-02-01', end: '2026-02-28' },
+      previous: { start: '2026-01-01', end: '2026-01-31' },
+    });
+  });
+
+  it('names no calendar period for a pick that holds the whole period, or for a days preset', async () => {
+    const { onChange, user } = renderOn('2026-02-16T12:00:00Z', 2);
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Last month'));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-01', end: '2026-01-31' }, 'daily', undefined);
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Last 14 days'));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-31', end: '2026-02-14' }, 'daily', 14);
+  });
+
+  it('names last month while its last days are still within the lag', async () => {
+    const { onChange, user } = renderOn('2026-10-03T12:00:00Z', 7);
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByRole('button', { name: 'Last month' }));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-09-01', end: '2026-09-26' }, 'daily', undefined, {
+      period: { start: '2026-09-01', end: '2026-09-30' },
+      previous: { start: '2026-08-01', end: '2026-08-31' },
+    });
+  });
+
   it('disables a period that starts after it', async () => {
     const { onChange, user } = renderOn('2026-10-03T12:00:00Z', 7);
     await user.click(screen.getByText('Last 30 days'));
@@ -192,6 +236,120 @@ describe('DateRangePicker calendar periods and the freshness lag', () => {
     // Last month still has its first 26 days.
     await user.click(screen.getByRole('button', { name: 'Last month' }));
     expect(onChange.mock.calls[0]?.[0]).toEqual({ start: asDateString('2026-09-01'), end: asDateString('2026-09-26') });
+  });
+});
+
+describe('DateRangePicker custom range that ends in the future', () => {
+  // Today is 2026-10-21 and the lag is 2 days: the newest day with data is October 19.
+  const NEWEST = '2026-10-19';
+  const toNewest = (start: string): DateRange => ({ start: asDateString(start), end: asDateString(NEWEST) });
+  const period = (start: string, end: string) => ({ start: asDateString(start), end: asDateString(end) });
+
+  function renderFuture(props: Partial<React.ComponentProps<typeof DateRangePicker>> = {}) {
+    const onChange = vi.fn();
+    render(<DateRangePicker value={getDefaultDateRange()} granularity="daily" onChange={onChange} hideHourly allowFutureEnd {...props} />);
+    return { onChange, user: userEvent.setup() };
+  }
+  const day = (name: RegExp): HTMLElement => screen.getByRole('button', { name });
+
+  it('lets the second day be in the future, and reports the range to the newest day with the period picked', async () => {
+    const { onChange, user } = renderFuture();
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Custom range…'));
+    // Before a start is picked, a day after the newest one cannot be.
+    expect(day(/October 20th, 2026/)).toHaveProperty('disabled', true);
+    expect(day(/October 31st, 2026/)).toHaveProperty('disabled', true);
+    await user.click(day(/October 5th, 2026/));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(day(/October 31st, 2026/)).toHaveProperty('disabled', false);
+    await user.click(day(/October 31st, 2026/));
+    // 27 days, compared with the 27 days before them.
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(toNewest('2026-10-05'), 'daily', undefined, {
+      period: period('2026-10-05', '2026-10-31'),
+      previous: period('2026-09-08', '2026-10-04'),
+    });
+    // The next range starts with a day that has data again.
+    expect(day(/October 30th, 2026/)).toHaveProperty('disabled', true);
+  });
+
+  it('reports a custom range that ends on a day with data as before', async () => {
+    const { onChange, user } = renderFuture();
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Custom range…'));
+    await user.click(day(/October 5th, 2026/));
+    await user.click(day(/October 12th, 2026/));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ start: '2026-10-05', end: '2026-10-12' }, 'daily');
+  });
+
+  it('keeps future days out of a picker that was not asked for them', async () => {
+    const { onChange, user } = renderFuture({ allowFutureEnd: false });
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Custom range…'));
+    await user.click(day(/October 5th, 2026/));
+    expect(day(/October 31st, 2026/)).toHaveProperty('disabled', true);
+    expect(screen.queryByText(/An end in the future/)).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("shows the range's own last day, not the newest day its data stops at", async () => {
+    const calendarPeriod = { period: period('2026-10-05', '2026-11-15'), previous: period('2026-08-24', '2026-10-04') };
+    const { user } = renderFuture({ value: toNewest('2026-10-05'), calendarPeriod });
+    await user.click(screen.getByRole('button', { name: /2026-10-05 → 2026-11-15/ }));
+    await user.click(screen.getByText('Custom range…'));
+    expect(screen.getByText('To').parentElement?.textContent).toBe('To2026-11-15');
+  });
+
+  it('tells a custom range from the preset with the same days so far', async () => {
+    // October 1 to 19 is This month so far; this pick runs to November 15.
+    const calendarPeriod = { period: period('2026-10-01', '2026-11-15'), previous: period('2026-08-16', '2026-09-30') };
+    const { user } = renderFuture({ value: toNewest('2026-10-01'), calendarPeriod });
+    expect(screen.queryByText('This month')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /2026-10-01 → 2026-11-15/ }));
+    expect(screen.getByRole('button', { name: 'This month' }).className).not.toContain('text-accent');
+  });
+
+  it('still names the preset when the period is its own', () => {
+    const calendarPeriod = { period: period('2026-10-01', '2026-10-31'), previous: period('2026-09-01', '2026-09-30') };
+    renderFuture({ value: toNewest('2026-10-01'), calendarPeriod });
+    expect(screen.getByText('This month')).toBeDefined();
+  });
+
+  it('does not name a preset whose period is still running for the same days without the period', async () => {
+    // October 1 to 19 picked by hand, or left by a switch back from Monthly:
+    // no period comes with them, and the view paces them as picked.
+    const { user } = renderFuture({ value: toNewest('2026-10-01') });
+    expect(screen.queryByText('This month')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /2026-10-01 → 2026-10-19/ }));
+    expect(screen.getByRole('button', { name: 'This month' }).className).not.toContain('text-accent');
+    // A picker that projects nothing names the preset by its days alone.
+    cleanup();
+    renderFuture({ value: toNewest('2026-10-01'), allowFutureEnd: false });
+    expect(screen.getByText('This month')).toBeDefined();
+  });
+
+  it('keeps the period across a switch between Hourly and Daily, which leaves the days as they are', async () => {
+    const calendarPeriod = { period: period('2026-10-05', '2026-11-15'), previous: period('2026-08-24', '2026-10-04') };
+    const { onChange, user } = renderFuture({ value: toNewest('2026-10-05'), granularity: 'hourly', hideHourly: false, calendarPeriod });
+    await user.click(screen.getByRole('button', { name: 'Daily' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(toNewest('2026-10-05'), 'daily', undefined, calendarPeriod);
+  });
+
+  it('drops the period on a switch that changes the days', async () => {
+    const calendarPeriod = { period: period('2026-10-05', '2026-11-15'), previous: period('2026-08-24', '2026-10-04') };
+    const { onChange, user } = renderFuture({ value: toNewest('2026-10-05'), hideHourly: false, calendarPeriod });
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ start: '2026-10-05', end: '2026-10-25' }, 'weekly');
+  });
+
+  it('drops the period on a switch to Weekly that leaves the days as they are', async () => {
+    // October 20: the newest day with data is Sunday the 18th, so October 5
+    // to 18 is two whole weeks already. Weekly shows no end but its own.
+    vi.setSystemTime(new Date('2026-10-20T12:00:00Z'));
+    const calendarPeriod = { period: period('2026-10-05', '2026-11-15'), previous: period('2026-08-24', '2026-10-04') };
+    const value = { start: asDateString('2026-10-05'), end: asDateString('2026-10-18') };
+    const { onChange, user } = renderFuture({ value, hideHourly: false, calendarPeriod });
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(value, 'weekly');
   });
 });
 
@@ -287,7 +445,11 @@ describe('DateRangePicker monthly and weekly modes', () => {
     const { onChange, user } = renderMode('monthly', MARCH_TO_OCT_2026);
     await user.click(screen.getByRole('button', { name: /Mar 2026/ }));
     await user.click(screen.getByRole('button', { name: 'This year' }));
-    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-01', end: '2026-10-31' }, 'monthly', undefined);
+    // The year is still running: the pick names it, for a widget that paces it.
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-01-01', end: '2026-10-31' }, 'monthly', undefined, {
+      period: { start: '2026-01-01', end: '2026-12-31' },
+      previous: { start: '2025-01-01', end: '2025-12-31' },
+    });
     await user.click(screen.getByRole('button', { name: /Mar 2026/ }));
     await user.click(screen.getByRole('button', { name: 'Last year' }));
     expect(onChange).toHaveBeenLastCalledWith({ start: '2025-01-01', end: '2025-12-31' }, 'monthly', undefined);
@@ -390,16 +552,19 @@ describe('DateRangePicker monthly and weekly modes', () => {
     expect(screen.getByRole('dialog').className).toContain('w-72');
   });
 
-  it('anchors the Weekly calendar month arrows to the calendar, not the Daily one', async () => {
+  it('anchors the calendar month arrows on the caption row, above the caption, in Weekly and in Daily', async () => {
+    // Unanchored they sit over the first and last day of a middle row; under
+    // the caption, which spans the row, they take no click.
+    const anchored = (): string => screen.getByRole('grid').closest('.rdp-root')?.className ?? '';
     const weekly = renderMode('weekly', { start: asDateString('2026-09-28'), end: asDateString('2026-10-25') });
     await weekly.user.click(screen.getByRole('button', { name: 'Last 4 weeks' }));
     await weekly.user.click(screen.getByText('Custom range…'));
-    expect(screen.getByRole('grid').closest('.rdp-root')?.className).toContain('relative');
+    expect(anchored()).toContain('relative [&_nav_button]:top-3 [&_nav_button]:z-10');
     cleanup();
     const daily = renderMode('daily', getDefaultDateRange(2));
     await daily.user.click(screen.getByRole('button', { name: /Last 30 days/ }));
     await daily.user.click(screen.getByText('Custom range…'));
-    expect(screen.getByRole('grid').closest('.rdp-root')?.className).not.toContain('relative');
+    expect(anchored()).toContain('relative [&_nav_button]:top-3 [&_nav_button]:z-10');
   });
 
   it('keeps the popover width for the Daily and Monthly custom ranges', async () => {

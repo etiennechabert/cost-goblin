@@ -358,14 +358,60 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
     expect(new Set(api.costCalls.map(c => String(c.groupBy)))).toEqual(new Set(['service']));
   });
 
-  it('reads the burndown daily totals grouped by service, for both periods', async () => {
+  it('reads the burndown daily totals grouped by service, for both periods and the forecast', async () => {
     const api = new ViewApi();
     renderView(view([{ id: 'pacing', type: 'burndown', size: 'large' }]), api);
 
     await waitFor(() => {
-      expect(api.dailyCalls.map(c => c.origin).sort()).toEqual(['widget:burndown', 'widget:burndown/prev']);
+      expect([...new Set(api.dailyCalls.map(c => c.origin))].sort()).toEqual(['widget:burndown', 'widget:burndown/forecast', 'widget:burndown/prev']);
     });
-    expect(api.dailyCalls.map(c => String(c.groupBy))).toEqual(['service', 'service']);
+    expect(new Set(api.dailyCalls.map(c => String(c.groupBy)))).toEqual(new Set(['service']));
+  });
+
+  it('hands the burndown the calendar period picked with This month, until another range is picked', async () => {
+    // Pinned to March 15, lag 2: This month is March 1 to 13.
+    const { api, user } = renderView(view([{ id: 'pacing', type: 'burndown', size: 'large' }]));
+    await waitFor(() => { expect(api.forecastCalls.at(-1)?.dateRange).toEqual({ start: DEFAULT_START, end: DEFAULT_END }); });
+
+    await user.click(screen.getByRole('button', { name: /Last 30 days/ }));
+    await user.click(screen.getByText('This month'));
+    await waitFor(() => { expect(api.forecastCalls.at(-1)?.dateRange).toEqual({ start: '2026-03-01', end: '2026-03-31' }); });
+    const previous = (): unknown => api.dailyCalls.filter(c => c.origin === 'widget:burndown/prev').at(-1)?.dateRange;
+    await waitFor(() => { expect(previous()).toEqual({ start: '2026-02-01', end: '2026-02-28' }); });
+
+    await user.click(screen.getByRole('button', { name: /This month/ }));
+    await user.click(screen.getByText('Last 14 days'));
+    await waitFor(() => { expect(api.forecastCalls.at(-1)?.dateRange).toEqual({ start: '2026-02-27', end: '2026-03-13' }); });
+    await waitFor(() => { expect(previous()).toEqual({ start: '2026-02-12', end: '2026-02-26' }); });
+  });
+
+  it('projects a custom range that ends in the future to its last day', async () => {
+    // Pinned to March 15, lag 2: the newest day with data is March 13.
+    const { api, user } = renderView(view([{ id: 'pacing', type: 'burndown', size: 'large' }]));
+    await waitFor(() => { expect(api.forecastCalls.at(-1)?.dateRange).toEqual({ start: DEFAULT_START, end: DEFAULT_END }); });
+
+    await user.click(screen.getByRole('button', { name: /Last 30 days/ }));
+    await user.click(screen.getByText('Custom range…'));
+    await user.click(screen.getByRole('button', { name: /March 2nd, 2026/ }));
+    await user.click(screen.getByRole('button', { name: /March 25th, 2026/ }));
+
+    // The widgets read the days there are; the burndown paces the 24 picked,
+    // against the 24 before them.
+    await waitFor(() => { expect(api.forecastCalls.at(-1)?.dateRange).toEqual({ start: '2026-03-02', end: '2026-03-25' }); });
+    const last = (origin: string): unknown => api.dailyCalls.filter(c => c.origin === origin).at(-1)?.dateRange;
+    await waitFor(() => { expect(last('widget:burndown')).toEqual({ start: '2026-03-02', end: '2026-03-13' }); });
+    await waitFor(() => { expect(last('widget:burndown/prev')).toEqual({ start: '2026-02-06', end: '2026-03-01' }); });
+    expect(screen.getByRole('button', { name: /2026-03-02 → 2026-03-25/ })).toBeDefined();
+  });
+
+  it('offers no end in the future on a dashboard with nothing to project it', async () => {
+    // A stacked bar reads the days there are: a later end would only relabel them.
+    const { user } = renderView(STACKED);
+    await user.click(await screen.findByRole('button', { name: /Last 30 days/ }));
+    await user.click(screen.getByText('Custom range…'));
+    await user.click(screen.getByRole('button', { name: /March 2nd, 2026/ }));
+    expect(screen.getByRole('button', { name: /March 25th, 2026/ })).toHaveProperty('disabled', true);
+    expect(screen.queryByText(/An end in the future/)).toBeNull();
   });
 
   it('shows the dashboard as configured when the dimensions fail to load', async () => {

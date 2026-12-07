@@ -15,6 +15,8 @@ import type {
   CostQueryParams,
   CostResult,
   DailyCostsParams,
+  ForecastParams,
+  ForecastResult,
   DailyCostsResult,
   TrendQueryParams,
   TrendResult,
@@ -41,6 +43,7 @@ import type {
   SavingsPreferencesUpdate,
   UIPreferences,
   UIPreferencesUpdate,
+  WorkspaceCurrency,
   PerformanceInfo,
   PerformanceSettings,
   DimensionsConfig,
@@ -154,6 +157,9 @@ const api: CostApi = {
   },
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult> {
     return invoke<DailyCostsResult>('query:daily-costs', params);
+  },
+  queryForecast(params: ForecastParams): Promise<ForecastResult> {
+    return invoke<ForecastResult>('query:forecast', params);
   },
   queryTrends(params: TrendQueryParams): Promise<TrendResult> {
     return invoke<TrendResult>('query:trends', params);
@@ -316,7 +322,7 @@ const api: CostApi = {
   discoverTagKeys(): Promise<{ tags: { key: string; sampleValues: string[]; rowCount: number; distinctCount: number; coveragePct: number }[]; samplePeriod: string }> {
     return invoke<{ tags: { key: string; sampleValues: string[]; rowCount: number; distinctCount: number; coveragePct: number }[]; samplePeriod: string }>('dimensions:discover-tags');
   },
-  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean }): Promise<ColumnValuesPreview> {
+  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean; maxLength?: number }): Promise<ColumnValuesPreview> {
     return invoke<ColumnValuesPreview>('dimensions:discover-column-values', field, opts);
   },
   getDimensionsConfig(): Promise<DimensionsConfig> {
@@ -363,6 +369,9 @@ const api: CostApi = {
   },
   revealViewsFolder(): Promise<void> {
     return invoke<undefined>('views:reveal-folder').then(() => undefined);
+  },
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency> {
+    return invoke<WorkspaceCurrency>('query:workspace-currency');
   },
   getCostScope(): Promise<CostScopeConfig> {
     return invoke<CostScopeConfig>('cost-scope:get-config');

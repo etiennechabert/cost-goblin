@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron';
-import { applyNormalizationRule, buildGrainProbeQuery, buildSource, CHARGE_PERIOD_START_UTC_SQL, computeRollupEstimate, dimensionsConfigToYaml, emptyRollupEstimate, generateAliasSuggestions, isStringRecord, rollupGrainColumns, rollupGrainDimensions, sqlEscapeString } from '@costgoblin/core';
+import { applyNormalizationRule, buildGrainProbeQuery, buildSource, CHARGE_PERIOD_START_UTC_SQL, computeRollupEstimate, dimensionsConfigToYaml, emptyRollupEstimate, generateAliasSuggestions, isStringRecord, parseShortDescriptionLength, rollupGrainColumns, rollupGrainDimensions, SHORT_DESCRIPTION_COLUMN, sqlEscapeString } from '@costgoblin/core';
 import type { AliasSuggestion, ColumnValuesPreview, DimensionsConfig, NormalizationRule, RollupGrainEstimate } from '@costgoblin/core';
 import { type AppContext, loadOrgAccountsMap } from './context.js';
 import { parseDimensionsPayload, parseDimensionsRewritePayload, parseDimensionsSavePayload, withAcceptedAliasSuggestion } from './dimensions-payload.js';
@@ -147,7 +147,7 @@ export function registerDimensionsHandlers(app: AppContext): void {
   // Distinct values + cost for a built-in column — powers the preview on the
   // built-in editor ("Service has 120 distinct values, top 20 by cost are...").
   // Scans the most recent daily period so the preview loads fast.
-  ipcMain.handle('dimensions:discover-column-values', async (_event, field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean }): Promise<ColumnValuesPreview> => {
+  ipcMain.handle('dimensions:discover-column-values', async (_event, field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean; maxLength?: number }): Promise<ColumnValuesPreview> => {
     // Renderer input, run on the main thread: shape-check the strip patterns
     // (string[] within the save caps) before any other work, then use only
     // the parsed list. `opts?.` is safe on any IPC value (null, a number, ...).
@@ -179,11 +179,20 @@ export function registerDimensionsHandlers(app: AppContext): void {
     // Probe ONLY the provider whose latest month was just listed — handing
     // the same period to every provider's branch would emit zero-match globs
     // for providers without that month (DuckDB fails the whole union). A
-    // single-provider preview is the deliberate fast path.
+    // single-provider preview is the deliberate fast path. The branch is
+    // built by hand, so it carries the spec's conversion itself: the values
+    // are ranked and costed in the currency the queries add them in.
+    // The Short Description editor previews the length in its field, saved
+    // or not: the source cuts at the length the dimensions carry.
+    const savedDimensions = await getQueryDimensions();
+    const previewLength = field === SHORT_DESCRIPTION_COLUMN ? parseShortDescriptionLength(opts?.maxLength) : undefined;
+    const dimensions = previewLength === undefined
+      ? savedDimensions
+      : { ...savedDimensions, builtIn: savedDimensions.builtIn.map(d => (d.field === SHORT_DESCRIPTION_COLUMN ? { ...d, maxLength: previewLength } : d)) };
     const source = buildSource({
-      dataDir: ctx.dataDir, tier: 'daily', dimensions: await getQueryDimensions(),
+      dataDir: ctx.dataDir, tier: 'daily', dimensions,
       orgAccountsPath,
-      providers: [{ name: firstProvider.name, type: firstProvider.type, periods: [period] }],
+      providers: [{ name: firstProvider.name, type: firstProvider.type, periods: [period], convertTo: firstProvider.convertTo }],
       costMetric: 'billed',
       marketplaceAttribution: costScope.marketplaceAttribution,
     });

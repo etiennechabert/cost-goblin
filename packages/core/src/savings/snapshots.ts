@@ -1,12 +1,14 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { logger } from '../logger/logger.js';
+import { currencyCodes, workspaceCurrencyOf } from '../query/billing-currency.js';
 import { isQueryCancelled } from '../query/cancellation.js';
 import { type NullableColumn, withNullableColumns } from '../query/provider-projection.js';
 import { sqlStringLiteral } from '../query/sql-escape.js';
 import { providerRawDir } from '../sync/provider-paths.js';
 import type { ProviderName } from '../types/branded.js';
 import type { ProviderConfig } from '../types/config.js';
+import type { WorkspaceCurrency } from '../types/currency.js';
 import type { SavingsRecommendation, SavingsSnapshot, UnreadSavingsSnapshot } from '../types/query.js';
 import { parseSavingsRow } from './coh-rows.js';
 
@@ -77,6 +79,9 @@ const SAVINGS_COLUMNS: readonly (NullableColumn & { readonly alias?: string })[]
   { name: 'restart_needed', type: 'BOOLEAN' },
   { name: 'rollback_possible', type: 'BOOLEAN' },
   { name: 'recommendation_source', type: 'VARCHAR' },
+  // The currency of the amounts above, which is the export's own and not the
+  // billing files': `loadSavingsRecommendations` reports it.
+  { name: 'currency_code', type: 'VARCHAR' },
 ];
 
 /** A column read with its type's empty value in place of NULL. */
@@ -109,6 +114,10 @@ export interface LoadedSavings {
   readonly snapshots: readonly SavingsSnapshot[];
   /** Latest snapshots on disk that could not be read. */
   readonly unreadSnapshots: readonly UnreadSavingsSnapshot[];
+  /** The currency of the recommendations' amounts: the `currency_code` of
+   *  the snapshots they come from. Unknown when no row names one (an export
+   *  that leaves the column out). */
+  readonly currency: WorkspaceCurrency;
 }
 
 /** A provider's latest snapshot: its recommendations, or why they couldn't be read. */
@@ -116,8 +125,9 @@ type ProviderSnapshot = {
   readonly snapshot: SavingsSnapshot;
   /** The COH export the provider syncs: its cost-optimization bucket path. */
   readonly exportKey: string;
+  readonly provider: ProviderName;
 } & (
-  | { readonly status: 'read'; readonly recommendations: readonly SavingsRecommendation[] }
+  | { readonly status: 'read'; readonly recommendations: readonly SavingsRecommendation[]; readonly currencies: readonly string[] }
   | { readonly status: 'unread'; readonly error: string }
 );
 
@@ -138,13 +148,17 @@ async function readProviderSnapshot(
   if (snapshot === null) return null;
   try {
     const rows = await runQuery(buildSavingsQuery(dataDir, provider, snapshot.date));
-    return { status: 'read', snapshot, recommendations: rows.map(row => parseSavingsRow(row, String(provider))), exportKey };
+    const currencies = currencyCodes(rows.map(row => {
+      const code = row['currency_code'];
+      return typeof code === 'string' ? code.trim().toUpperCase() : code;
+    }));
+    return { status: 'read', snapshot, recommendations: rows.map(row => parseSavingsRow(row, String(provider))), currencies, exportKey, provider };
   } catch (err: unknown) {
     // A cancelled query read nothing yet: the caller runs it again.
     if (isQueryCancelled(err)) throw err;
     const error = err instanceof Error ? err.message : String(err);
     logger.warn(`savings: cannot read ${String(provider)} cost-opt-${snapshot.date}: ${error}`);
-    return { status: 'unread', snapshot, error, exportKey };
+    return { status: 'unread', snapshot, error, exportKey, provider };
   }
 }
 
@@ -192,6 +206,7 @@ export async function loadSavingsRecommendations(
   const unreadSnapshots: UnreadSavingsSnapshot[] = [];
   const seenExports = new Set<string>();
   const seen = new Set<string>();
+  const billedIn: { name: ProviderName; billingCurrencies: readonly string[] }[] = [];
   for (const entry of newestFirstSnapshots) {
     const { snapshot, exportKey } = entry;
     if (entry.status === 'unread') {
@@ -208,7 +223,8 @@ export async function loadSavingsRecommendations(
     const fresh = recs.filter(r => r.recommendationId === '' || !seen.has(r.recommendationId));
     for (const rec of recs) if (rec.recommendationId !== '') seen.add(rec.recommendationId);
     snapshots.push(snapshot);
+    billedIn.push({ name: entry.provider, billingCurrencies: entry.currencies });
     recommendations.push(...fresh.map(r => namedAccount(r, accountNames)));
   }
-  return { recommendations, snapshots, unreadSnapshots };
+  return { recommendations, snapshots, unreadSnapshots, currency: workspaceCurrencyOf(billedIn) };
 }

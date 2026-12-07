@@ -179,9 +179,9 @@ function renderLine(l: Line): string {
     ${sqlText(l.operation)}, ${sqlText(l.meter ?? 'EU-BoxUsage:m5.large')}, ${tags})`;
 }
 
-async function writeLines(conn: DuckDBConnection, dir: string, lines: readonly Line[], exclude = ''): Promise<void> {
+async function writeLines(conn: DuckDBConnection, dir: string, lines: readonly Line[], exclude = '', extra = ''): Promise<void> {
   await mkdir(dir, { recursive: true });
-  const select = exclude.length > 0 ? `* EXCLUDE (${exclude})` : '*';
+  const select = `${exclude.length > 0 ? `* EXCLUDE (${exclude})` : '*'}${extra}`;
   await conn.run(`
     COPY (SELECT ${select} FROM (VALUES ${lines.map(renderLine).join(',\n')}) AS t(${COLUMNS}))
     TO ${sqlStringLiteral(join(dir, 'data.parquet').replaceAll('\\', '/'))} (FORMAT PARQUET)
@@ -228,6 +228,13 @@ describe('commitment queries (DuckDB execution)', () => {
     await writeLines(conn, join(dataDir, 'bare', 'raw', 'daily-2026-01'), [
       { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 500, contracted: 500 },
     ], 'CommitmentDiscountId, CommitmentDiscountType, PricingUnit, ChargePeriodEnd');
+    // An export billed in another currency, with the rate to US dollars on
+    // every row: 2 of its currency to the dollar.
+    await writeLines(conn, join(dataDir, 'euro', 'raw', 'daily-2026-01'), [
+      { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [SP, 'Savings Plan'], effective: 60, contracted: 100 },
+      { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 50, contracted: 50 },
+      { day: '2026-01-05', account: '999', service: SP_SERVICE, operation: '', unit: '', pricing: 'Committed', status: 'Unused', commitment: [SP, 'Savings Plan'], effective: 10, contracted: 10 },
+    ], '', ', 2.0::DOUBLE AS x_CurrencyConversionRate');
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-03'), MARCH);
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-04'), APRIL);
     await writeLines(conn, join(dataDir, 'free', 'raw', 'daily-2026-03'), FREE_MARCH);
@@ -294,6 +301,18 @@ describe('commitment queries (DuckDB execution)', () => {
     const bare = provider('bare', ['2026-01']);
     expect((await series(JAN, undefined, bare)).totals).toEqual({ usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 });
     expect(buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(bare))), new Map())).toEqual({ commitments: [], commitmentCount: 0 });
+  });
+
+  it('converts the commitment amounts of a provider the workspace converts', async () => {
+    const euro: ProviderSourceSpec = { name: asProviderName('euro'), type: 'gcp', availablePeriods: ['2026-01'] };
+    const billed = { usedCost: 60, unusedCost: 10, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 };
+    expect((await series(JAN, undefined, euro)).totals).toEqual(billed);
+    const converted: ProviderSourceSpec = { ...euro, convertTo: 'USD' };
+    expect((await series(JAN, undefined, converted)).totals).toEqual({ usedCost: 30, unusedCost: 5, coveredOnDemandCost: 50, uncoveredOnDemandCost: 25 });
+    const { commitments } = buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(converted))), new Map());
+    expect(commitments.map(c => [c.usedCost, c.unusedCost, c.coveredOnDemandCost])).toEqual([[30, 5, 50]]);
+    const { rows } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service') }, opts(converted))));
+    expect(rows.map(r => [r.usedCost, r.coveredOnDemandCost, r.uncoveredOnDemandCost])).toEqual([[30, 50, 25]]);
   });
 
   it('builds no query when no provider holds a day of the range', () => {
@@ -452,6 +471,23 @@ describe('commitment queries (DuckDB execution)', () => {
     expect(buildCommitmentSeriesQuery({ dateRange: JAN }, withFallback)?.sql).not.toContain('read_json');
     expect(buildCommitmentListQuery({ dateRange: JAN }, withFallback)?.sql).not.toContain('read_json');
     expect((await series(JAN)).totals).toEqual(buildCommitmentSeries(await run(buildCommitmentSeriesQuery({ dateRange: JAN }, withFallback))).totals);
+  });
+
+  it('joins the short descriptions only for a split by them', async () => {
+    const SHORT = asDimensionId('short_description');
+    const withShort: CommitmentQueryOptions = {
+      dataDir,
+      dimensions: { ...dimensions, builtIn: [...dimensions.builtIn, { name: SHORT, label: 'Short Description', field: 'short_description' }] },
+      providers: [AWS],
+    };
+    const byShort = buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: SHORT }, withShort);
+    expect(byShort?.sql).toContain('short_description');
+    const { rows } = buildCommitmentCoverage(await run(byShort));
+    // Every usage line of the fixture is described 'usage'.
+    expect(rows).toEqual([{ entity: 'usage', usedCost: 113, coveredOnDemandCost: 172, uncoveredOnDemandCost: 50 }]);
+    expect(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service') }, withShort)?.sql).not.toContain('short_description');
+    expect(buildCommitmentSeriesQuery({ dateRange: JAN }, withShort)?.sql).not.toContain('short_description');
+    expect(buildCommitmentListQuery({ dateRange: JAN }, withShort)?.sql).not.toContain('short_description');
   });
 
   it('refuses a group-by that is no configured dimension', () => {

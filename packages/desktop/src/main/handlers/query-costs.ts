@@ -43,6 +43,66 @@ function toDailyCostDay([date, breakdown]: readonly [string, Record<string, numb
   return { date: asDateString(date), total: asDollars(total), breakdown: typedBreakdown };
 }
 
+/** Daily costs per group for `params.dateRange`, capped at the cost scope's
+ *  freshness lag. The `query:daily-costs` channel, and what the forecast reads
+ *  its daily totals through. */
+export async function readDailyCosts(app: AppContext, params: DailyCostsParams): Promise<DailyCostsResult> {
+  const { ctx, getQueryDimensions: getDimensions, getAccountReverseMap, getOrgAccountsPath, getQueryCostScope, getQueryProviders, runPreparedQuery, rollupStore } = app;
+  const dimensions = await getDimensions();
+  const accountReverseMap = await getAccountReverseMap();
+  const orgPath = await getOrgAccountsPath();
+  const costScope = await getQueryCostScope();
+  const tier = params.granularity === 'hourly' ? 'hourly' : 'daily';
+  const providers = await getQueryProviders(tier);
+  const dateRange = capToFreshnessLag(params.dateRange, ctx.now(), costScope.lagDays);
+  if (dateRange === null || providersEmptyForRange(providers, dateRange)) return { days: [], groups: [], totalCost: asDollars(0) };
+  const matSource = resolveRollupSource(rollupStore, providers, dateRange, tier, [
+    ...Object.keys(params.filters).map(k => columnForDimension(dimensions, k)),
+    columnForDimension(dimensions, params.groupBy), 'cost',
+  ]);
+  const isMat = matSource !== undefined;
+  const qcOpts: QueryContextOptions = { dataDir: ctx.dataDir, dimensions, orgAccountsPath: orgPath, providers, accountReverseMap, costScope, materializedSource: matSource };
+  const { sql, params: queryParams } = buildDailyCostsQuery({ ...params, dateRange }, qcOpts);
+  logger.info('query:daily-costs', { groupBy: params.groupBy, materialized: isMat });
+
+  const rows = await runPreparedQuery(sql, queryParams, isMat);
+
+  const dayMap = new Map<string, Record<string, number>>();
+  const groupSet = new Set<string>();
+  let totalCost = 0;
+
+  for (const row of rows) {
+    const rawDate = row['date'];
+    const rawGroup = row['group_name'];
+    let date: string;
+    if (rawDate instanceof Date) {
+      date = rawDate.toISOString().slice(0, 10);
+    } else if (typeof rawDate === 'string') {
+      date = rawDate;
+    } else {
+      date = '';
+    }
+    const group = typeof rawGroup === 'string' ? rawGroup : '';
+    const cost = Number(row['cost'] ?? 0);
+
+    groupSet.add(group);
+    totalCost += cost;
+
+    const existing = dayMap.get(date);
+    if (existing === undefined) {
+      dayMap.set(date, { [group]: cost });
+    } else {
+      existing[group] = (existing[group] ?? 0) + cost;
+    }
+  }
+
+  const days: DailyCostDay[] = [...dayMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(toDailyCostDay);
+
+  return { days, groups: [...groupSet], totalCost: asDollars(totalCost) };
+}
+
 export function registerCostHandlers(app: AppContext): void {
   const { ctx, getQueryDimensions: getDimensions, getAccountMap, getAccountReverseMap, getOrgAccountsPath, getOrgTreeConfig, getQueryCostScope, getQueryProviders, runPreparedQuery, rollupStore } = app;
 
@@ -91,61 +151,7 @@ export function registerCostHandlers(app: AppContext): void {
     return result;
   }));
 
-  ipcMain.handle('query:daily-costs', (_event, params: DailyCostsParams): Promise<DailyCostsResult> => originStore.run(params.origin ?? null, async () => {
-    const dimensions = await getDimensions();
-    const accountReverseMap = await getAccountReverseMap();
-    const orgPath = await getOrgAccountsPath();
-    const costScope = await getQueryCostScope();
-    const tier = params.granularity === 'hourly' ? 'hourly' : 'daily';
-    const providers = await getQueryProviders(tier);
-    const dateRange = capToFreshnessLag(params.dateRange, ctx.now(), costScope.lagDays);
-    if (dateRange === null || providersEmptyForRange(providers, dateRange)) return { days: [], groups: [], totalCost: asDollars(0) };
-    const matSource = resolveRollupSource(rollupStore, providers, dateRange, tier, [
-      ...Object.keys(params.filters).map(k => columnForDimension(dimensions, k)),
-      columnForDimension(dimensions, params.groupBy), 'cost',
-    ]);
-    const isMat = matSource !== undefined;
-    const qcOpts: QueryContextOptions = { dataDir: ctx.dataDir, dimensions, orgAccountsPath: orgPath, providers, accountReverseMap, costScope, materializedSource: matSource };
-    const { sql, params: queryParams } = buildDailyCostsQuery({ ...params, dateRange }, qcOpts);
-    logger.info('query:daily-costs', { groupBy: params.groupBy, materialized: isMat });
-
-    const rows = await runPreparedQuery(sql, queryParams, isMat);
-
-    const dayMap = new Map<string, Record<string, number>>();
-    const groupSet = new Set<string>();
-    let totalCost = 0;
-
-    for (const row of rows) {
-      const rawDate = row['date'];
-      const rawGroup = row['group_name'];
-      let date: string;
-      if (rawDate instanceof Date) {
-        date = rawDate.toISOString().slice(0, 10);
-      } else if (typeof rawDate === 'string') {
-        date = rawDate;
-      } else {
-        date = '';
-      }
-      const group = typeof rawGroup === 'string' ? rawGroup : '';
-      const cost = Number(row['cost'] ?? 0);
-
-      groupSet.add(group);
-      totalCost += cost;
-
-      const existing = dayMap.get(date);
-      if (existing === undefined) {
-        dayMap.set(date, { [group]: cost });
-      } else {
-        existing[group] = (existing[group] ?? 0) + cost;
-      }
-    }
-
-    const days: DailyCostDay[] = [...dayMap.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(toDailyCostDay);
-
-    return { days, groups: [...groupSet], totalCost: asDollars(totalCost) };
-  }));
+  ipcMain.handle('query:daily-costs', (_event, params: DailyCostsParams): Promise<DailyCostsResult> => originStore.run(params.origin ?? null, () => readDailyCosts(app, params)));
 
   ipcMain.handle('query:entity-detail', (_event, params: EntityDetailParams): Promise<EntityDetailResult> => originStore.run(params.origin ?? null, async () => {
     const dimensions = await getDimensions();

@@ -12,7 +12,7 @@ import { TRIAGE_LABEL, triageChipClass } from '../lib/triage.js';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog.js';
 import { Slider } from './ui/slider.js';
 import { CoinRainLoader } from './coin-rain-loader.js';
-import { formatDollars, formatRelativeTime } from './format.js';
+import { amountLabel, formatDollars, formatRelativeTime } from './format.js';
 
 const CHART_W = 760;
 const CHART_H = 240;
@@ -474,7 +474,7 @@ function Body({ detail, onChanged, onNext, onPrev, position, triageMode }: Reado
             {(['absolute', 'percentile'] as const).map((m) => (
               <button key={m} type="button" onClick={() => { setMode(m); setLower(m === 'percentile' ? 10 : Math.min(autoLower, autoUpper)); setUpper(m === 'percentile' ? 90 : Math.max(autoLower, autoUpper)); setBandDirty(true); }}
                 className={`rounded-md px-2 py-0.5 text-[11px] ${mode === m ? 'bg-accent/15 text-accent' : 'text-text-muted hover:text-text-primary'}`}>
-                {m === 'absolute' ? 'Absolute $' : 'Percentile'}
+                {m === 'absolute' ? amountLabel('Absolute') : 'Percentile'}
               </button>
             ))}
           </div>

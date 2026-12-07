@@ -104,7 +104,7 @@ class SavingsApi extends MockCostApi {
 
   override querySavings(): Promise<SavingsResult> {
     const total = this.recommendations.reduce((s, r) => s + r.monthlySavings, 0);
-    return Promise.resolve({ recommendations: this.recommendations, totalMonthlySavings: asDollars(total), snapshots: [], unreadSnapshots: this.unread });
+    return Promise.resolve({ recommendations: this.recommendations, totalMonthlySavings: asDollars(total), snapshots: [], unreadSnapshots: this.unread, currency: { kind: 'unknown' } });
   }
 
   override getSavingsPreferences(): Promise<SavingsPreferences> {

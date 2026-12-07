@@ -4,11 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { TAG_SAMPLE_VALUE_LIMIT, registerDimensionsHandlers } from '../main/handlers/dimensions.js';
 import { DEFAULT_BUILT_INS } from '../main/handlers/dimensions-merge.js';
+import { billGcpInEuros } from './helpers/gcp-euros.js';
 import {
   FIXTURE_AWS_PROVIDER,
   FIXTURE_CONFIG_DIR,
+  FIXTURE_GCP_PROVIDER,
   at,
+  awsProviderYaml,
+  configYaml,
   createHarness,
+  gcpProviderYaml,
   list,
   num,
   type Harness,
@@ -181,6 +186,26 @@ describe('dimensions:discover-column-values', () => {
     expect(values(await h.ipc.invoke('dimensions:discover-column-values', 'provider'))).toEqual([AWS]);
   });
 
+  // The preview reads the first provider by a branch of its own. Left as
+  // billed, it would rank and cost a converted provider's values in euros
+  // beside queries that add them in dollars.
+  it('costs a converted provider\'s values in the dollars its queries add', async () => {
+    const costsByService = async (rate: number | null): Promise<Record<string, number>> => {
+      const h = await dimsApp({ config: 'multi', data: 'synthetic' });
+      // GCP first, so it is the provider previewed; AWS bills in dollars.
+      await writeFile(h.ws.configPath, configYaml(gcpProviderYaml(FIXTURE_GCP_PROVIDER), awsProviderYaml(AWS)));
+      if (rate !== null) await billGcpInEuros(h, rate);
+      const preview = await h.ipc.invoke('dimensions:discover-column-values', 'service');
+      return Object.fromEntries(list(at(preview, 'values')).map(v => [String(at(v, 'value')), num(at(v, 'cost'))]));
+    };
+    // The synthetic GCP files name no currency: the costs as billed.
+    const asBilled = await costsByService(null);
+    const converted = await costsByService(0.5);
+    expect(Object.keys(asBilled).length).toBeGreaterThan(1);
+    expect(Object.keys(converted)).toEqual(Object.keys(asBilled));
+    for (const [service, cost] of Object.entries(asBilled)) expect(converted[service]).toBeCloseTo(2 * cost, 6);
+  });
+
   it('refuses columns outside the allow-list and malformed strip patterns before any query', async () => {
     const h = await dimsApp();
     const empty = { values: [], distinctCount: 0, period: '', stripIssues: { invalid: [], slow: [], skipped: [] } };
@@ -229,6 +254,28 @@ describe('dimensions:discover-column-values', () => {
     expect(values(await h.ipc.invoke('dimensions:discover-column-values', 'region'))).toContain('eu-central-1');
     expect(values(await h.ipc.invoke('dimensions:discover-column-values', 'region', { useRegionNames: true })))
       .toEqual(expect.arrayContaining(['Europe (Frankfurt)', 'US West (Oregon)', 'ap-southeast-1']));
+  });
+
+  // The editor previews a length before it is saved: the values must be cut
+  // at the length typed, not at the one dimensions.yaml holds.
+  it('cuts the short descriptions it previews at the length asked, when it is one', async () => {
+    const h = await dimsApp();
+    const longest = (preview: unknown): number => Math.max(...values(preview).map(v => v.length));
+    const saved = await h.ipc.invoke('dimensions:discover-column-values', 'short_description');
+    expect(longest(saved)).toBeGreaterThan(13);
+
+    const at12 = await h.ipc.invoke('dimensions:discover-column-values', 'short_description', { maxLength: 12 });
+    expect(longest(at12)).toBe(13);
+    expect(values(at12).filter(v => v.length === 13).every(v => v.endsWith('…'))).toBe(true);
+    expect(num(at(at12, 'distinctCount'))).toBeLessThanOrEqual(num(at(saved, 'distinctCount')));
+
+    // No length at all, or one outside 10 to 200, reads as none asked.
+    for (const maxLength of [5, 12.5, 'twelve']) {
+      expect(await h.ipc.invoke('dimensions:discover-column-values', 'short_description', { maxLength })).toEqual(saved);
+    }
+    // Another column's preview takes no length.
+    expect(await h.ipc.invoke('dimensions:discover-column-values', 'description', { maxLength: 12 }))
+      .toEqual(await h.ipc.invoke('dimensions:discover-column-values', 'description'));
   });
 
   // Without it the preview would run on the defaults, not the user's scope.

@@ -283,8 +283,10 @@ Two columns pass through the canonicalizer unchanged but are read differently at
 `x_Location` where `RegionId` is empty (multi-region and global charges: `us`, `europe`, `global`),
 and `pricing_category` takes FOCUS casing (the export writes `standard`).
 
-Currency: GCP bills in the billing account currency. Multi-currency workspaces remain the
-documented #516 v1 caveat — not GCP-specific, no new work here.
+Currency: GCP bills in the billing account currency. Since the currency fix the app reads each
+provider's `BillingCurrency`, shows amounts in it, and flags a workspace that mixes currencies
+(SPEC.md, "Currency"). Beside a provider billed in dollars, GCP amounts are converted to dollars with
+the export's own `x_CurrencyConversionRate`; a GCP-only workspace stays in its billing currency.
 
 ## 6. Implementation phases (execute in order on this branch)
 

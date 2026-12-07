@@ -192,6 +192,7 @@ describe('query:savings', () => {
       totalMonthlySavings: 0,
       snapshots: [],
       unreadSnapshots: [{ providerName: FIXTURE_AWS_PROVIDER, date: '2026-10-13', error: expect.stringContaining('broken.parquet') }],
+      currency: { kind: 'unknown' },
     });
   });
 });

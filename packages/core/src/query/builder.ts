@@ -4,6 +4,7 @@ import { DEFAULT_PLACEHOLDER_PATTERNS } from '../types/query.js';
 import type { DimensionId, ProviderName } from '../types/branded.js';
 import { tagDimColumn, tagSqlColumn } from '../types/branded.js';
 import { OU_PATH_SOURCE_KEY } from '../types/config.js';
+import type { ConversionCurrency } from '../types/currency.js';
 import type { CostMetric, CostScopeConfig, ExclusionRule, MarketplaceAttributionConfig, MarketplaceAttributionRule } from '../types/cost-scope.js';
 import { DEFAULT_COST_METRIC, isDraftCondition } from '../types/cost-scope.js';
 import { buildAliasSqlCase, normalizeTagValue, resolveAlias } from '../normalize/normalize.js';
@@ -14,7 +15,9 @@ import { rollupGrainColumns, rollupGrainDimensions } from '../rollup/grain.js';
 import { RESOURCE_ROLLUP_KEY_COLUMNS, resourceRollupDimensionColumns } from '../rollup/resource-rollup.js';
 import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
-import { optionalSourceColumns, providerColumnExprs, withNullableColumns } from './provider-projection.js';
+import { providerColumnExprs, USD_RATE_COLUMN, usableUsdRateSql, usdAmountExpr, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
+import { namesShortDescription, shortDescriptionSource } from './short-description.js';
+import { shortDescriptionLength } from '../config/short-description-length.js';
 import type { NullableColumn } from './provider-projection.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
@@ -383,6 +386,10 @@ export interface ProviderSourceBranch {
   readonly name: ProviderName;
   readonly type: ProviderType;
   readonly periods?: readonly string[] | undefined;
+  /** Convert the branch's amounts (`cost`, `list_cost`) to this currency
+   *  with the rate in its own files (`USD_RATE_COLUMN`). Carried over from
+   *  the provider's `ProviderSourceSpec`. */
+  readonly convertTo?: ConversionCurrency | undefined;
 }
 
 /** One provider's query-time context: its type and what's on disk for the
@@ -398,6 +405,17 @@ export interface ProviderSourceSpec {
    *  the months it touches. Without them a range reads the months it touches
    *  only (see `periodsForRange`). */
   readonly periodDays?: PeriodDays | undefined;
+  /** The billing currencies of the provider's daily files (ISO 4217 codes),
+   *  for `workspaceCurrencyOf`; not read for the hourly tier. */
+  readonly billingCurrencies?: readonly string[] | undefined;
+  /** The billing currencies, among `billingCurrencies`, of rows that carry
+   *  no usable exchange rate: amounts in them cannot be converted
+   *  (`currencyConversionPlan`). Not read where nothing asks for it. */
+  readonly ratelessCurrencies?: readonly string[] | undefined;
+  /** Set where the workspace mixes currencies and this provider's amounts
+   *  are converted for it to add up in one (`currencyConversionPlan`): every
+   *  raw read of the provider then converts them (`buildSource`). */
+  readonly convertTo?: ConversionCurrency | undefined;
 }
 
 export interface BuildSourceOptions {
@@ -414,9 +432,16 @@ export interface BuildSourceOptions {
    *  the missing-tags query to detect truly untagged resources. */
   readonly includeRawTags?: boolean | undefined;
   /** When true, omits columns only needed by Explorer/aggregated-table:
-   *  description, usage_amount, list_cost. Used by the materialized base
-   *  to keep the in-memory table small. */
+   *  description (and short_description with it), usage_amount, list_cost.
+   *  Used by the materialized base to keep the in-memory table small. */
   readonly slim?: boolean | undefined;
+  /** False leaves `short_description` out of the source, with the join
+   *  behind it. For a query that names no such column and that DuckDB keeps
+   *  the unread join under: one that lists rows, or aggregates over more than
+   *  a plain GROUP BY (see `shortDescriptionSource`). Ask
+   *  `namesShortDescription` with everything the query writes around the
+   *  source. */
+  readonly shortDescription?: boolean | undefined;
   /** Re-attributes empty-x_ServiceCode AWS Marketplace rows to a real
    *  service (and, on the `list` metric, swaps the $0 list price for billed
    *  cost). Omitted/disabled → raw FOCUS attribution. */
@@ -449,10 +474,13 @@ function chargePeriodEndUtcSql(prefix: string): string {
   return `CASE WHEN ${end} > ${CHARGE_PERIOD_START_UTC_SQL} THEN ${end} ELSE ${CHARGE_PERIOD_START_UTC_SQL} + INTERVAL 1 DAY END`;
 }
 
-function commitmentSelects(prefix: string): string {
+/** `amount` is how a branch states an amount in its own currency: converted
+ *  like `cost` on a branch that converts, so the commitment figures of a
+ *  workspace that mixes currencies add up in one. */
+function commitmentSelects(prefix: string, amount: (expr: string) => string): string {
   return `
-      COALESCE(${prefix}EffectiveCost, 0) AS effective_cost,
-      COALESCE(${prefix}ContractedCost, 0) AS contracted_cost,
+      ${amount(`COALESCE(${prefix}EffectiveCost, 0)`)} AS effective_cost,
+      ${amount(`COALESCE(${prefix}ContractedCost, 0)`)} AS contracted_cost,
       COALESCE(${prefix}CommitmentDiscountId, '') AS commitment_id,
       COALESCE(${prefix}CommitmentDiscountType, '') AS commitment_type,
       COALESCE(${prefix}PricingUnit, '') AS pricing_unit,
@@ -517,6 +545,19 @@ function buildRawTagSelects(dimensions: DimensionsConfig): string[] {
   return selects;
 }
 
+/** The column a branch that converts its amounts divides them by, or null
+ *  for one that doesn't. A branch told to convert without a rate to do it
+ *  with is a bug in the caller (`currencyConversionPlan` names no such
+ *  provider): its amounts would pass as converted. */
+function conversionRateColumn(branch: ProviderSourceBranch): string | null {
+  if (branch.convertTo === undefined) return null;
+  const column = USD_RATE_COLUMN[branch.type];
+  if (column === null) {
+    throw new Error(`Provider ${String(branch.name)} (${branch.type}) has no exchange rate to convert its amounts to ${branch.convertTo}`);
+  }
+  return column;
+}
+
 function buildParquetSource(
   dataDir: string,
   branch: ProviderSourceBranch,
@@ -551,8 +592,10 @@ function buildParquetSource(
     read = `read_parquet(${wildcard}, union_by_name=true)`;
   }
   // A column absent from EVERY file is still a binder error: the columns a
-  // provider's projection may find missing get their NULL fill here.
-  return withNullableColumns(read, [...optionalSourceColumns(branch.type), ...extraNullable]);
+  // provider's projection may find missing get their NULL fill here, and so
+  // do the rate a converting branch divides by and the columns one kind of
+  // query adds to the read.
+  return withOptionalSourceColumns(read, branch.type, conversionRateColumn(branch), extraNullable);
 }
 
 function buildFromClause(
@@ -583,7 +626,7 @@ function buildFromClause(
 }
 
 export function buildSource(opts: BuildSourceOptions): string {
-  const { dataDir, tier, dimensions, orgAccountsPath, providers, costMetric = DEFAULT_COST_METRIC, includeRawTags, slim } = opts;
+  const { dataDir, tier, dimensions, orgAccountsPath, providers, costMetric = DEFAULT_COST_METRIC, includeRawTags, slim, shortDescription } = opts;
   if (providers.length === 0) {
     throw new SecurityError('buildSource requires at least one provider branch');
   }
@@ -619,11 +662,18 @@ export function buildSource(opts: BuildSourceOptions): string {
     costExprFor('list', tablePrefix),
     mktMatch,
   );
-  const flexColumns = slim === true ? '' : `
+  // Per branch: one that converts its amounts divides them by its rate.
+  const inBranchCurrency = (amount: string, rateColumn: string | null): string =>
+    (rateColumn === null ? amount : usdAmountExpr(amount, rateColumn, tablePrefix));
+  const flexColumns = (rateColumn: string | null): string => {
+    if (slim === true) return '';
+    return `
       COALESCE(${tablePrefix}ChargeDescription, '') AS description,
       COALESCE(${tablePrefix}ConsumedQuantity, 0) AS usage_amount,
-      ${listCostExpr} AS list_cost,`;
-  const commitmentColumns = opts.commitmentColumns === true ? commitmentSelects(tablePrefix) : '';
+      ${inBranchCurrency(listCostExpr, rateColumn)} AS list_cost,`;
+  };
+  const commitmentColumns = (rateColumn: string | null): string =>
+    (opts.commitmentColumns === true ? commitmentSelects(tablePrefix, amount => inBranchCurrency(amount, rateColumn)) : '');
 
   // The rate-comparison metrics (`list` and `contracted`) report a rate applied
   // to usage that actually happened. Purchase/Tax/Credit rows have no retail
@@ -645,12 +695,14 @@ export function buildSource(opts: BuildSourceOptions): string {
   const costExpr = costMetric === 'list'
     ? marketplaceListFallback(tablePrefix, costExprFor(costMetric, tablePrefix), mktMatch)
     : costExprFor(costMetric, tablePrefix);
-  const branches = providers.map(branch => {
-    const parquetSource = buildParquetSource(dataDir, branch, tier, opts.commitmentColumns === true ? COMMITMENT_NULLABLE_COLUMNS : []);
+  const extraNullable = opts.commitmentColumns === true ? COMMITMENT_NULLABLE_COLUMNS : [];
+  const reads = providers.map(branch => ({ branch, parquetSource: buildParquetSource(dataDir, branch, tier, extraNullable) }));
+  const branches = reads.map(({ branch, parquetSource }) => {
     const fromClause = orgJoinPath !== undefined
       ? buildFromClause(parquetSource, dimensions, orgJoinPath)
       : parquetSource;
     const typed = providerColumnExprs(branch.type, tablePrefix);
+    const rateColumn = conversionRateColumn(branch);
 
     return `SELECT
       '${sqlEscapeString(String(branch.name))}' AS provider,
@@ -660,9 +712,9 @@ export function buildSource(opts: BuildSourceOptions): string {
       ${typed.region} AS region,
       ${serviceExpr} AS service,
       COALESCE(${tablePrefix}x_ServiceCode, '') AS service_code,
-      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns}${commitmentColumns}
+      COALESCE(${tablePrefix}ServiceCategory, '') AS service_category,${flexColumns(rateColumn)}${commitmentColumns(rateColumn)}
       COALESCE(${tablePrefix}ResourceId, '') AS resource_id,
-      ${costExpr} AS cost,
+      ${inBranchCurrency(costExpr, rateColumn)} AS cost,
       COALESCE(${tablePrefix}ChargeCategory, '') AS charge_category,
       ${typed.pricingCategory} AS pricing_category,
       COALESCE(${tablePrefix}CommitmentDiscountStatus, '') AS commitment_status,
@@ -671,9 +723,19 @@ export function buildSource(opts: BuildSourceOptions): string {
     FROM ${fromClause}${metricWhere}`;
   });
 
-  return `(
-    ${branches.join('\n    UNION ALL\n    ')}
+  const union = branches.join('\n    UNION ALL\n    ');
+  // A slim source has no description to shorten, and a caller can do without
+  // the column.
+  if (slim === true || shortDescription === false) {
+    return `(
+    ${union}
   )`;
+  }
+  return shortDescriptionSource(
+    union,
+    reads.map(({ branch, parquetSource }) => ({ name: String(branch.name), type: branch.type, read: parquetSource })),
+    { maxLength: shortDescriptionLength(dimensions) },
+  );
 }
 
 /** Resolve which providers contribute to a query and with which month globs.
@@ -695,7 +757,7 @@ function resolveProviderBranches(
     const periods = periodsForRange(p, dateRange);
     const onDisk = p.availablePeriods === undefined || p.availablePeriods.length > 0;
     return {
-      branch: { name: p.name, type: p.type, periods },
+      branch: { name: p.name, type: p.type, periods, convertTo: p.convertTo },
       hasData: onDisk && !(periods.length === 0 && periodDaysKnown(p)),
     };
   });
@@ -715,7 +777,7 @@ export function providerBranchesForRange(
   dateRange: { readonly start: string; readonly end: string },
 ): ProviderSourceBranch[] {
   return providers
-    .map(p => ({ name: p.name, type: p.type, periods: p.availablePeriods === undefined ? [] : periodsForRange(p, dateRange) }))
+    .map(p => ({ name: p.name, type: p.type, convertTo: p.convertTo, periods: p.availablePeriods === undefined ? [] : periodsForRange(p, dateRange) }))
     .filter(b => b.periods.length > 0);
 }
 
@@ -782,11 +844,16 @@ export interface QueryContextOptions {
   readonly materializedSource?: string | undefined;
 }
 
+/** `reads` is for a query DuckDB keeps the short-description join under (see
+ *  `BuildSourceOptions.shortDescription`): everything the caller writes around
+ *  the source besides the filter and exclusion clauses built here. The source
+ *  then has `short_description` only when one of them names it. */
 function setupQuery(
   params: CommonQueryArgs,
   tier: string,
   opts: QueryContextOptions,
   extraSourceOpts?: Partial<BuildSourceOptions>,
+  reads?: readonly string[],
 ): CommonQuerySetup {
   const { dataDir, dimensions, orgAccountsPath, providers, accountReverseMap, costScope, materializedSource } = opts;
   const qb = new QueryBuilder();
@@ -803,7 +870,8 @@ function setupQuery(
   const exclusionClauses = costScope === undefined ? [] : buildExclusionClauses(costScope.rules, dimensions, accountReverseMap, qb);
   const branches = resolveProviderBranches(providers, params.dateRange);
   const resolvedTier = effectiveTier(tier, params.dateRange);
-  const source = buildSource({ dataDir, tier: resolvedTier, dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution, ...extraSourceOpts });
+  const shortDescription = reads === undefined ? undefined : namesShortDescription([...reads, ...filterClauses, ...exclusionClauses]);
+  const source = buildSource({ dataDir, tier: resolvedTier, dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution, shortDescription, ...extraSourceOpts });
   return { qb, filterClauses, exclusionClauses, source, costMetric };
 }
 
@@ -890,7 +958,11 @@ export function buildTrendQuery(
     // period, so the source needs to cover the days of both spans. The previous
     // span ends the day before `startDate`: the two make one range.
     const branches = resolveProviderBranches(providers, { start: previousTrendPeriod(params.dateRange).start, end: endDate });
-    source = buildSource({ dataDir, tier: 'daily', dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution });
+    // The aggregate below reads a CTE's computed column, and DuckDB keeps the
+    // short-description join under that: the source has the column only when
+    // the group-by, a filter or a rule names it.
+    const shortDescription = namesShortDescription([groupByResolved.fieldExpr, ...filterClauses, ...exclusionClauses]);
+    source = buildSource({ dataDir, tier: 'daily', dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution, shortDescription });
   } else {
     source = materializedSource;
     exclusionClauses = [];
@@ -1225,7 +1297,9 @@ export function buildDimCardinalityQuery(
       throw new SecurityError(`Unsafe column "${f}" in cardinality probe.`);
     }
   }
-  const { qb, exclusionClauses, source } = setupQuery({ filters: {}, dateRange }, 'daily', opts);
+  // Several COUNT(DISTINCT)s: DuckDB keeps the short-description join under
+  // them, so the source has the column only when a field or a rule names it.
+  const { qb, exclusionClauses, source } = setupQuery({ filters: {}, dateRange }, 'daily', opts, undefined, fields);
   const where = [buildDateRangeWhere(qb, dateRange), ...exclusionClauses];
   const selects = fields.map((f) => `COUNT(DISTINCT ${f}) AS ${f}`);
   selects.push('COUNT(*) AS row_count');
@@ -1387,8 +1461,18 @@ export function buildRollupPartitionQuery(
  *  other months too (see period-days.ts), and a row dropped here for its date
  *  would be in no partition at all, since the partition of its own month is
  *  built from that month's files. A reader asks `periodsForRange` which
- *  partitions hold its days, and filters on `usage_date` itself. */
-function rollupPeriodScope(period: string, tier: string, opts: QueryContextOptions): { source: string; conditions: readonly string[] } {
+ *  partitions hold its days, and filters on `usage_date` itself.
+ *
+ *  `reads` is for a query DuckDB keeps the short-description join under (see
+ *  `BuildSourceOptions.shortDescription`): everything the caller writes around
+ *  the source besides the conditions. The source then has `short_description`
+ *  only when one of them names it. */
+function rollupPeriodScope(
+  period: string,
+  tier: string,
+  opts: QueryContextOptions,
+  reads?: readonly string[],
+): { source: string; conditions: readonly string[] } {
   // Same canonical period check the read_parquet glob applies downstream
   // (buildParquetSource → assertBillingPeriod); kept here to fail fast.
   assertBillingPeriod(period);
@@ -1399,15 +1483,17 @@ function rollupPeriodScope(period: string, tier: string, opts: QueryContextOptio
   // provider whose store is being (re)built, with the explicit period. Not slim:
   // the grain or an exclusion rule can read Description, and the SELECTs name
   // their columns, so DuckDB prunes the ones nothing reads.
+  const conditions = costScope === undefined ? [] : buildExclusionClauses(costScope.rules, dimensions, accountReverseMap);
   const source = buildSource({
     dataDir, tier, dimensions, orgAccountsPath,
     providers: providers.map(pr => ({ name: pr.name, type: pr.type, periods: [period] })),
     costMetric,
     marketplaceAttribution: costScope?.marketplaceAttribution,
     includeRawTags: false,
+    shortDescription: reads === undefined ? undefined : namesShortDescription([...reads, ...conditions]),
   });
 
-  return { source, conditions: costScope === undefined ? [] : buildExclusionClauses(costScope.rules, dimensions, accountReverseMap) };
+  return { source, conditions };
 }
 
 /** ` WHERE a AND b` for the conditions, or nothing when there are none. */
@@ -1510,10 +1596,13 @@ export function buildGrainProbeQuery(
 ): string {
   // The period is checked by rollupPeriodScope, before any SQL is assembled.
   for (const col of grainColumns) assertSafeColumnIdentifier(col, 'grain probe column');
-  // The rows the period's partition is built from, so the counts are the
-  // partition's.
-  const { source, conditions } = rollupPeriodScope(period, 'daily', opts);
   const { dimensions } = opts;
+  const grainDims = rollupGrainDimensions(dimensions);
+  // The rows the period's partition is built from, so the counts are the
+  // partition's. Several COUNT(DISTINCT)s: DuckDB keeps the short-description
+  // join under them, so the source has the column only when the grain, a
+  // dimension or a rule names it.
+  const { source, conditions } = rollupPeriodScope(period, 'daily', opts, [...grainColumns, ...grainDims.flatMap(d => [d.column, ...d.columns])]);
 
   // Distinct grain rows. We count distinct 64-bit HASHES of the grain tuple, not
   // the concatenated strings themselves: COUNT(DISTINCT) over a string key
@@ -1541,7 +1630,6 @@ export function buildGrainProbeQuery(
   // fullGrain ÷ loo_<i> into the marginal rollup size each dimension drives — a
   // correlation-aware impact, computed in this same single scan. loo uses the
   // identical hash trick so all N+1 distinct sets stay 8-byte-keyed.
-  const grainDims = rollupGrainDimensions(dimensions);
   const cardSelects = grainDims.map((dim, i) => `CAST(COUNT(DISTINCT ${dim.column}) AS BIGINT) AS card_${String(i)}`);
   const looSelects = grainDims.map((dim, i) => {
     const remove = new Set(dim.columns);
@@ -1575,4 +1663,47 @@ export function buildPeriodDaysQuery(
   const source = buildParquetSource(dataDir, { name: provider.name, type: provider.type, periods: [period] }, tier);
   return `SELECT DISTINCT CAST(${CHARGE_PERIOD_START_UTC_SQL}::DATE AS VARCHAR) AS day FROM ${source} ` +
     `WHERE ChargePeriodStart IS NOT NULL ORDER BY day`;
+}
+
+/** The billing currencies one billing period's files are in: one row per
+ *  distinct `BillingCurrency`, upper-cased, in a `currency` column. A scan of
+ *  one dictionary-encoded column, like the day list above.
+ *
+ *  FOCUS makes the column mandatory, but the app's contract
+ *  (`REQUIRED_FOCUS_COLUMNS`) never asked for it, so a narrowed export or a
+ *  file written before the column existed may lack it: it reads as NULL then,
+ *  and the period answers with no row. */
+export function buildPeriodCurrenciesQuery(
+  dataDir: string,
+  provider: { readonly name: ProviderName; readonly type: ProviderType },
+  tier: string,
+  period: string,
+): string {
+  const source = withNullableColumns(
+    buildParquetSource(dataDir, { name: provider.name, type: provider.type, periods: [period] }, tier),
+    [{ name: 'BillingCurrency', type: 'VARCHAR' }],
+  );
+  return `SELECT DISTINCT upper(trim(CAST(BillingCurrency AS VARCHAR))) AS currency FROM ${source} ` +
+    `WHERE BillingCurrency IS NOT NULL ORDER BY currency`;
+}
+
+/** The billing currencies of one billing period's rows that carry no usable
+ *  exchange rate (`usableUsdRateSql`), in the same shape as
+ *  `buildPeriodCurrenciesQuery`: the amounts in them cannot be converted.
+ *  Every currency of the period for a provider whose export has no rate
+ *  column, or whose files lack it. */
+export function buildPeriodRatelessCurrenciesQuery(
+  dataDir: string,
+  provider: { readonly name: ProviderName; readonly type: ProviderType },
+  tier: string,
+  period: string,
+): string {
+  const rateColumn = USD_RATE_COLUMN[provider.type];
+  if (rateColumn === null) return buildPeriodCurrenciesQuery(dataDir, provider, tier, period);
+  const source = withNullableColumns(
+    buildParquetSource(dataDir, { name: provider.name, type: provider.type, periods: [period] }, tier),
+    [{ name: 'BillingCurrency', type: 'VARCHAR' }, { name: rateColumn, type: 'DOUBLE' }],
+  );
+  return `SELECT DISTINCT upper(trim(CAST(BillingCurrency AS VARCHAR))) AS currency FROM ${source} ` +
+    `WHERE BillingCurrency IS NOT NULL AND ${usableUsdRateSql(rateColumn, '')} IS NOT TRUE ORDER BY currency`;
 }

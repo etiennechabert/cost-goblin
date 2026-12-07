@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sqlStringLiteral } from '@costgoblin/core';
 import { registerDimensionsHandlers } from '../main/handlers/dimensions.js';
 import { registerQueryHandlers } from '../main/handlers/query.js';
+import { billGcpInEuros } from './helpers/gcp-euros.js';
 import { addStrayRows, STRAY_SERVICE, strayCostByDay } from './helpers/stray-rows.js';
 import { at, configYaml, createHarness, FEBRUARY_READABLE_NOW_MS, FIXTURE_AWS_PROVIDER, FIXTURE_GCP_PROVIDER, gcpProviderYaml, list, num, queryStatements, setCostScopeLag, str, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
@@ -70,7 +71,86 @@ describe('query plumbing channels', () => {
   });
 });
 
+describe('query:workspace-currency', () => {
+  /** A file of `provider`'s February holding one line item billed in `currency`. */
+  async function addBilledIn(h: Harness, provider: string, currency: string): Promise<void> {
+    const file = join(h.ws.dataDir, provider, 'raw', 'daily-2026-02', `billed-in-${currency}.parquet`);
+    await h.db.runQuery(`COPY (SELECT TIMESTAMP '2026-02-10 00:00:00' AS ChargePeriodStart, '${currency}' AS BillingCurrency) TO ${sqlStringLiteral(file)} (FORMAT PARQUET)`);
+  }
+
+  it('is the currency the synced files bill in, whichever provider names one', async () => {
+    // The synthetic AWS files bill in USD.
+    const h = await queryApp();
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
+  });
+
+  it('is dollars once a GCP provider syncs files in another currency, which are converted', async () => {
+    const h = await queryApp({ config: 'multi', data: 'synthetic' });
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
+    await billGcpInEuros(h, 0.5);
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
+      kind: 'converted',
+      code: 'USD',
+      from: [{ provider: FIXTURE_GCP_PROVIDER, codes: ['EUR'] }],
+    });
+    // The hourly reads convert the same providers, decided from the daily files.
+    expect((await h.app.getQueryProviders('hourly')).map(p => [p.name, p.convertTo])).toEqual([
+      [FIXTURE_AWS_PROVIDER, undefined], [FIXTURE_GCP_PROVIDER, 'USD'],
+    ]);
+  });
+
+  it('stays mixed when some of the GCP amounts carry no exchange rate, rather than convert around them', async () => {
+    const h = await queryApp({ config: 'multi', data: 'synthetic' });
+    await billGcpInEuros(h, 0.5);
+    // One more file in euros, from an export without the rate column.
+    await addBilledIn(h, FIXTURE_GCP_PROVIDER, 'EUR');
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
+      kind: 'mixed',
+      codes: ['EUR', 'USD'],
+      providers: [{ provider: FIXTURE_AWS_PROVIDER, codes: ['USD'] }, { provider: FIXTURE_GCP_PROVIDER, codes: ['EUR'] }],
+    });
+    expect((await h.app.getQueryProviders('daily')).map(p => p.convertTo)).toEqual([undefined, undefined]);
+  });
+
+  it('is mixed, provider by provider, when a provider in another currency has no rate to convert it', async () => {
+    const h = await queryApp({ config: 'multi', data: 'synthetic' });
+    await addBilledIn(h, FIXTURE_AWS_PROVIDER, 'CNY');
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
+      kind: 'mixed',
+      codes: ['CNY', 'USD'],
+      // The synthetic GCP files name no currency.
+      providers: [{ provider: FIXTURE_AWS_PROVIDER, codes: ['CNY', 'USD'] }],
+    });
+    expect((await h.app.getQueryProviders('daily')).map(p => p.convertTo)).toEqual([undefined, undefined]);
+  });
+
+  it('is unknown before anything is synced', async () => {
+    const h = await queryApp({ data: 'none' });
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'unknown' });
+    expect(h.db.statements).toEqual([]);
+  });
+});
+
 describe('query:costs', () => {
+  it('adds a provider billed in another currency in dollars, by the rate in its files', async () => {
+    const total = async (h: Harness): Promise<number> =>
+      num(at(await h.ipc.invoke('query:costs', { groupBy: 'service', dateRange: FEBRUARY, filters: {} }), 'totalCost'));
+    // The synthetic GCP files name no currency: the total as billed.
+    const asBilled = await total(await queryApp({ config: 'multi', data: 'synthetic' }));
+
+    // The same GCP amounts read as euros: at 2 dollars to the euro they add
+    // twice as many dollars, at 4 four times. So the GCP share is what the
+    // first adds, and the second adds three of it.
+    const atHalf = await queryApp({ config: 'multi', data: 'synthetic' });
+    await billGcpInEuros(atHalf, 0.5);
+    const atQuarter = await queryApp({ config: 'multi', data: 'synthetic' });
+    await billGcpInEuros(atQuarter, 0.25);
+    const gcpShare = await total(atHalf) - asBilled;
+    expect(gcpShare).toBeGreaterThan(1);
+    expect(await total(atQuarter) - asBilled).toBeCloseTo(3 * gcpShare, 4);
+    expect(await atHalf.ipc.invoke('query:workspace-currency')).toMatchObject({ kind: 'converted', code: 'USD' });
+  });
+
   it('ranks entities by cost for the period', async () => {
     const h = await queryApp();
     const result = await h.ipc.invoke('query:costs', { groupBy: 'service', dateRange: FEBRUARY, filters: {} });
@@ -180,6 +260,68 @@ describe('query:daily-costs', () => {
   it('is empty when no provider has data in range', async () => {
     const h = await queryApp();
     expect(await h.ipc.invoke('query:daily-costs', { groupBy: 'service', dateRange: NO_DATA, filters: {} })).toEqual({ days: [], groups: [], totalCost: 0 });
+  });
+});
+
+describe('query:forecast', () => {
+  const MID_FEBRUARY_NOW_MS = Date.parse('2026-02-16T12:00:00Z'); // lag 2: data through February 14
+  const dayTotals = async (h: Harness, dateRange: { start: string; end: string }, filters: Record<string, string[]> = {}): Promise<number[]> =>
+    list(at(await h.ipc.invoke('query:daily-costs', { groupBy: 'service', dateRange, filters }), 'days')).map(d => num(at(d, 'total')));
+  const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
+  const median = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+
+  it('projects the month from the spend so far and the median day of the last week', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => MID_FEBRUARY_NOW_MS });
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: {} });
+    const soFar = await dayTotals(h, { start: '2026-02-01', end: '2026-02-14' });
+    const lastWeek = await dayTotals(h, { start: '2026-02-08', end: '2026-02-14' });
+    expect(soFar).toHaveLength(14);
+    expect(at(result, 'asOf')).toBe('2026-02-14');
+    const forecast = at(result, 'forecast');
+    expect(forecast).toMatchObject({ status: 'projected', elapsedDays: 14, remainingDays: 14, basisDays: 7 });
+    expect(num(at(forecast, 'actual'))).toBeCloseTo(sum(soFar), 6);
+    expect(num(at(forecast, 'dailyRate'))).toBeCloseTo(median(lastWeek), 6);
+    expect(num(at(forecast, 'total'))).toBeCloseTo(sum(soFar) + 14 * median(lastWeek), 6);
+    expect(num(at(forecast, 'low'))).toBeLessThanOrEqual(num(at(forecast, 'total')));
+    expect(num(at(forecast, 'high'))).toBeGreaterThanOrEqual(num(at(forecast, 'total')));
+  });
+
+  it('forecasts a filtered scope from its own days, as of the newest day of the whole workspace', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => MID_FEBRUARY_NOW_MS });
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: { service: [EC2] } });
+    const soFar = await dayTotals(h, { start: '2026-02-01', end: '2026-02-14' }, { service: [EC2] });
+    expect(at(result, 'asOf')).toBe('2026-02-14');
+    expect(num(at(at(result, 'forecast'), 'actual'))).toBeCloseTo(sum(soFar), 6);
+    expect(num(at(at(result, 'forecast'), 'actual'))).toBeLessThan(sum(await dayTotals(h, { start: '2026-02-01', end: '2026-02-14' })));
+  });
+
+  it('reports the total of a month that is over', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => FEBRUARY_READABLE_NOW_MS });
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: {} });
+    expect(at(result, 'asOf')).toBe('2026-02-28');
+    expect(at(at(result, 'forecast'), 'status')).toBe('complete');
+    expect(num(at(at(result, 'forecast'), 'actual'))).toBeCloseTo(sum(await dayTotals(h, FEBRUARY)), 6);
+  });
+
+  it('stops at the freshness lag', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => FEBRUARY_READABLE_NOW_MS });
+    await setCostScopeLag(h.ws, 7);
+    const result = await h.ipc.invoke('query:forecast', { dateRange: FEBRUARY, filters: {} });
+    expect(at(result, 'asOf')).toBe('2026-02-23');
+    expect(at(result, 'forecast')).toMatchObject({ status: 'projected', elapsedDays: 23, remainingDays: 5 });
+  });
+
+  it('has no forecast for a period with no data, or for a period that is not a day range', async () => {
+    const h = await queryApp({ data: 'synthetic', now: () => FEBRUARY_READABLE_NOW_MS });
+    expect(at(await h.ipc.invoke('query:forecast', { dateRange: NO_DATA, filters: {} }), 'forecast')).toEqual({ status: 'no-data' });
+    const before = queryStatements(h.db).length;
+    expect(await h.ipc.invoke('query:forecast', { dateRange: { start: '2026-02-01', end: "2026-02-28' OR 1=1" }, filters: {} }))
+      .toEqual({ asOf: null, forecast: { status: 'no-data' } });
+    // Nor for a payload that is not a forecast request at all.
+    for (const payload of [undefined, 'february', { dateRange: 'february' }, { dateRange: { start: 20260201, end: 20260228 } }, { dateRange: FEBRUARY, filters: { service: EC2 } }, { dateRange: FEBRUARY, filters: [EC2] }]) {
+      expect(await h.ipc.invoke('query:forecast', payload)).toEqual({ asOf: null, forecast: { status: 'no-data' } });
+    }
+    expect(queryStatements(h.db)).toHaveLength(before);
   });
 });
 
@@ -495,6 +637,6 @@ describe('query:missing-tags and query:savings', () => {
 
   it('savings are empty while no provider has cost-optimization data', async () => {
     const h = await queryApp({ data: 'none' });
-    expect(await h.ipc.invoke('query:savings')).toEqual({ recommendations: [], totalMonthlySavings: 0, snapshots: [], unreadSnapshots: [] });
+    expect(await h.ipc.invoke('query:savings')).toEqual({ recommendations: [], totalMonthlySavings: 0, snapshots: [], unreadSnapshots: [], currency: { kind: 'unknown' } });
   });
 });

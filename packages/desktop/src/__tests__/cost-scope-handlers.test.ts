@@ -198,6 +198,22 @@ describe('cost-scope:preview', () => {
     expect(list(at(result, 'sampleRows')).some(r => at(r, 'operation') === '')).toBe(true);
   });
 
+  // DuckDB keeps the short-description join under the sample's row listing,
+  // so the sample reads a source without it unless a rule names the column.
+  it('samples without the short-description join, unless a rule names the column', async () => {
+    const h = await scopeApp();
+    const sampleSql = (): string => h.db.statements.filter(sql => sql.includes('ROW_NUMBER() OVER')).at(-1) ?? '';
+    await h.ipc.invoke('cost-scope:preview', scope([EXCLUDE_EC2]), FEBRUARY);
+    expect(sampleSql()).toContain('FROM ranked');
+    expect(sampleSql()).not.toContain('short_description');
+
+    const byShortDescription = { ...EXCLUDE_EC2, id: 'short', conditions: [{ dimensionId: 'short_description', values: ['no such charge'] }] };
+    const result = await h.ipc.invoke('cost-scope:preview', scope([byShortDescription]), FEBRUARY);
+    expect(sampleSql()).toContain('AS short_descriptions');
+    expect(list(at(result, 'sampleRows')).length).toBeGreaterThan(0);
+    expect(at(result, 'combined')).toEqual({ excludedCost: 0, excludedRows: 0 });
+  });
+
   it('previews without tag columns when no tag dimension is configured', async () => {
     const h = await scopeApp();
     await writeFile(h.ws.dimensionsPath, 'builtIn:\n  - name: service\n    label: Service\n    field: service\ntags: []\n');
