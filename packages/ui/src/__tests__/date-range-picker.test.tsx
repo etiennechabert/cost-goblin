@@ -314,6 +314,19 @@ describe('DateRangePicker custom range that ends in the future', () => {
     expect(screen.getByText('This month')).toBeDefined();
   });
 
+  it('does not name a preset whose period is still running for the same days without the period', async () => {
+    // October 1 to 19 picked by hand, or left by a switch back from Monthly:
+    // no period comes with them, and the view paces them as picked.
+    const { user } = renderFuture({ value: toNewest('2026-10-01') });
+    expect(screen.queryByText('This month')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /2026-10-01 → 2026-10-19/ }));
+    expect(screen.getByRole('button', { name: 'This month' }).className).not.toContain('text-accent');
+    // A picker that projects nothing names the preset by its days alone.
+    cleanup();
+    renderFuture({ value: toNewest('2026-10-01'), allowFutureEnd: false });
+    expect(screen.getByText('This month')).toBeDefined();
+  });
+
   it('keeps the period across a switch between Hourly and Daily, which leaves the days as they are', async () => {
     const calendarPeriod = { period: period('2026-10-05', '2026-11-15'), previous: period('2026-08-24', '2026-10-04') };
     const { onChange, user } = renderFuture({ value: toNewest('2026-10-05'), granularity: 'hourly', hideHourly: false, calendarPeriod });
@@ -326,6 +339,17 @@ describe('DateRangePicker custom range that ends in the future', () => {
     const { onChange, user } = renderFuture({ value: toNewest('2026-10-05'), hideHourly: false, calendarPeriod });
     await user.click(screen.getByRole('button', { name: 'Weekly' }));
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ start: '2026-10-05', end: '2026-10-25' }, 'weekly');
+  });
+
+  it('drops the period on a switch to Weekly that leaves the days as they are', async () => {
+    // October 20: the newest day with data is Sunday the 18th, so October 5
+    // to 18 is two whole weeks already. Weekly shows no end but its own.
+    vi.setSystemTime(new Date('2026-10-20T12:00:00Z'));
+    const calendarPeriod = { period: period('2026-10-05', '2026-11-15'), previous: period('2026-08-24', '2026-10-04') };
+    const value = { start: asDateString('2026-10-05'), end: asDateString('2026-10-18') };
+    const { onChange, user } = renderFuture({ value, hideHourly: false, calendarPeriod });
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(value, 'weekly');
   });
 });
 

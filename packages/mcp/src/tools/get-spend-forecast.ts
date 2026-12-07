@@ -20,6 +20,7 @@ import {
   toDateRange,
   toFilterMap,
   toNum,
+  toolError,
   toStr,
 } from './tool-helpers.js';
 
@@ -37,6 +38,13 @@ function monthOf(day: DateString): DateRange {
     start: asDateString(`${day.slice(0, 7)}-01`),
     end: asDateString(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)),
   };
+}
+
+/** Whether a YYYY-MM-DD `day` is one its month has: Date reads February 30 as
+ *  March 2. */
+function isCalendarDay(day: string): boolean {
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === day;
 }
 
 /** Day totals for a range under filters, read as query_daily_costs reads them. */
@@ -70,6 +78,11 @@ export async function getSpendForecast(
   // month's first days the cutoff is still in the month before: the new month
   // has no readable day yet and is forecast from the days before it.
   const period = params.dateRange === undefined ? monthOf(asDateString(daysBefore(nowMs, 0))) : toDateRange(params.dateRange);
+  // The forecast reads a period that is not one as "no data", which here would
+  // send the caller to the coverage banner for a sync problem there is not.
+  if (!isCalendarDay(period.start) || !isCalendarDay(period.end) || period.end < period.start) {
+    return toolError(`dateRange ${period.start} to ${period.end} is not a period: both days must exist, and the end must not come before the start.`);
+  }
   const filters = toFilterMap(params.filters);
 
   const { asOf, forecast } = await computeForecast({ period, filters, cutoff }, (range, f) => readDailyTotals(ctx, range, f));

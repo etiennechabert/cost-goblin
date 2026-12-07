@@ -91,6 +91,7 @@ interface CostApi {
   // Cost queries
   queryCosts(params: CostQueryParams): Promise<CostResult>;
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult>;
+  queryForecast(params: ForecastParams): Promise<ForecastResult>;
   queryTrends(params: TrendQueryParams): Promise<TrendResult>;
   queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
   querySavings(): Promise<SavingsResult>;
@@ -824,7 +825,7 @@ Where a period's spend will end, from what it has cost so far.
 **As of:** the forecast counts from the newest day the workspace has billing data for, never past the cost scope's freshness lag. A filtered scope that stopped spending is forecast from its quiet days; a workspace that has not synced for a week is forecast from its last synced day. A filtered scope's days before its first spend count as days without spend too, as far back as the workspace is known to have data, so a scope whose only charge is a one-off (a fee on the 1st) is not forecast at that charge per day.
 
 **Where it shows:**
-- The burndown widget (Spend pacing dashboard), for any range that ends in the future. With "This month", "This quarter" or "This year" picked, the chart runs to the period's last day, draws the forecast and its range from the newest data day, and compares with the previous month, quarter or year. A custom range may end on any later day (pick the start, then the end): the chart runs to that day and compares with as many days just before the range. The date picker reports which period was picked: the range the queries read stops at the newest data day and does not say (in February, This quarter and This year are the same days). "Last month" is paced the same way while its last days are still within the freshness lag. Its optional budget is compared with the forecast. A period that is over shows its total.
+- The burndown widget (Spend pacing dashboard), for any range that ends in the future. With "This month", "This quarter" or "This year" picked, the chart runs to the period's last day, draws the forecast and its range from the newest data day, and compares with the previous month, quarter or year. A custom range may end on any later day (pick the start, then the end; only a dashboard with a burndown offers such an end): the chart runs to that day and compares with as many days just before the range. The date picker reports which period was picked: the range the queries read stops at the newest data day and does not say (in February, This quarter and This year are the same days). "Last month" is paced the same way while its last days are still within the freshness lag. Its optional budget is compared with the forecast. A period that is over shows its total.
 - The MCP tool `get_spend_forecast` (default: the month today is in, forecast from the days before it while none of its own is readable yet; takes filters).
 
 One implementation serves both: `forecastPeriod` / `computeForecast` in `packages/core/src/forecast/`, behind `CostApi.queryForecast`.

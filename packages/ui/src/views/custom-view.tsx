@@ -131,11 +131,18 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
   );
   const reRolling = rollupStatus?.state === 'computing' && !gate.blocked;
   const [granularity, setGranularity] = useState<Granularity>('daily');
+  // Only the burndown projects a period to its last day. A dashboard without
+  // one has nothing to show for a range that ends in the future, so its
+  // picker offers none and its range is the days it reads, as in other views.
+  const pacesPeriods = useMemo(
+    () => spec.rows.some(row => row.widgets.some(w => w.type === 'burndown')),
+    [spec],
+  );
   // The calendar period the picker reported with "This month" and the like,
   // with the range it came with: any other range (a zoom, a custom pick, a
   // granularity switch) no longer matches, and the period lapses with it.
   const [pickedCalendar, setPickedCalendar] = useState<{ readonly start: string; readonly end: string; readonly calendar: CalendarPeriod } | null>(null);
-  const calendarPeriod = pickedCalendar !== null
+  const calendarPeriod = pacesPeriods && pickedCalendar !== null
     && pickedCalendar.start === dateRange.start && pickedCalendar.end === dateRange.end && dateRange.startHour === undefined
     ? pickedCalendar.calendar
     : undefined;
@@ -336,7 +343,7 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
             lagDays={lagDays}
             compareEnabled={compareEnabled}
             onCompareChange={setCompareEnabled}
-            allowFutureEnd
+            allowFutureEnd={pacesPeriods}
             calendarPeriod={calendarPeriod}
           />
         </div>

@@ -404,6 +404,16 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
     expect(screen.getByRole('button', { name: /2026-03-02 → 2026-03-25/ })).toBeDefined();
   });
 
+  it('offers no end in the future on a dashboard with nothing to project it', async () => {
+    // A stacked bar reads the days there are: a later end would only relabel them.
+    const { user } = renderView(STACKED);
+    await user.click(await screen.findByRole('button', { name: /Last 30 days/ }));
+    await user.click(screen.getByText('Custom range…'));
+    await user.click(screen.getByRole('button', { name: /March 2nd, 2026/ }));
+    expect(screen.getByRole('button', { name: /March 25th, 2026/ })).toHaveProperty('disabled', true);
+    expect(screen.queryByText(/An end in the future/)).toBeNull();
+  });
+
   it('shows the dashboard as configured when the dimensions fail to load', async () => {
     class NoDimensionsApi extends ViewApi {
       override getDimensions(): Promise<Dimension[]> {

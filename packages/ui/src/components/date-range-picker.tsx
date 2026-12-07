@@ -195,7 +195,9 @@ interface DateRangePickerProps {
   /** Lets a Daily or Hourly custom range end after the newest day with data.
    *  The range reported still stops at that day, like the queries it runs,
    *  and `calendarPeriod` carries the days picked. For a view whose widgets
-   *  project a period to its last day; it passes `calendarPeriod` back. */
+   *  project a period to its last day; it passes `calendarPeriod` back, and
+   *  its range is named after a preset whose period is still running ("This
+   *  month") only while `calendarPeriod` is that period. */
   readonly allowFutureEnd?: boolean;
   /** The period `value` is the start of, as `onChange` last reported it for
    *  this value. With it the picker shows a custom range's own last day,
@@ -288,11 +290,16 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
 
   /** Whether `value` is this preset's range. A view that reports the period
    *  its range is the start of also tells a custom range that ends in the
-   *  future from the preset with the same days so far. */
+   *  future from the preset with the same days so far. A view that projects
+   *  periods (`allowFutureEnd`) names a preset whose period is still running
+   *  only while that period is the one reported: the same days picked by
+   *  hand, or left by a switch back from Monthly, carry none and are paced as
+   *  picked, so "This month" would promise a projection the view does not draw. */
   function isPresetRange(preset: Preset): boolean {
     const range = getPresetRange(preset);
     if (value.start !== range.start || value.end !== range.end || granularity !== resolveGranularity(range, preset.granularity)) return false;
-    return calendarPeriod === undefined || calendarPeriodOf(preset, range)?.period.end === calendarPeriod.period.end;
+    if (allowFutureEnd !== true && calendarPeriod === undefined) return true;
+    return calendarPeriodOf(preset, range)?.period.end === calendarPeriod?.period.end;
   }
 
   function isPresetAvailable(preset: Preset): boolean {
@@ -389,8 +396,11 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
     if (next === 'hourly' && !hourlyAvailable) return;
     const range = switchGranularity(value, granularity, next, { newestDay: latestDate, hourlyRetentionDays });
     // Daily to Hourly and back keeps the days, and with them the period they
-    // are the start of.
-    const samePeriod = calendarPeriod !== undefined && range.start === value.start && range.end === value.end && range.startHour === undefined;
+    // are the start of. Weekly and Monthly select whole periods and show no
+    // other end: the period lapses even when widening leaves the days as they
+    // are (a range of whole weeks that ends on the newest day).
+    const samePeriod = calendarPeriod !== undefined && !isPeriodGranularity(next)
+      && range.start === value.start && range.end === value.end && range.startHour === undefined;
     if (samePeriod) onChange(range, next, undefined, calendarPeriod);
     else onChange(range, next);
   }

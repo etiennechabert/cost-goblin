@@ -516,6 +516,18 @@ describe('get_spend_forecast', () => {
     expect(result.notes).toEqual(['*No billing data to forecast 2026-02-01 to 2026-02-28 from. See coverage banner above for what is available.*']);
     expect(prepared).toEqual([]);
   });
+
+  it.each([
+    ['ends before it starts', { start: '2026-02-28', end: '2026-02-01' }],
+    ['names a day its month does not have', { start: '2026-02-01', end: '2026-02-30' }],
+  ])('refuses a period that %s, rather than report no billing data', async (_case, dateRange) => {
+    const { ctx, prepared } = harness({ rows: () => flatRows(23) });
+    expect(await getSpendForecast(ctx, { dateRange })).toEqual({
+      content: [{ type: 'text', text: `Error: dateRange ${dateRange.start} to ${dateRange.end} is not a period: both days must exist, and the end must not come before the start.` }],
+      isError: true,
+    });
+    expect(prepared).toEqual([]);
+  });
 });
 
 describe('get_filter_values', () => {

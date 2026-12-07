@@ -72,9 +72,11 @@ export interface WidgetCommonProps {
   /** When true, widgets should query the previous period and render
    *  comparison overlays (delta %, ghost lines, etc.). */
   readonly compareEnabled: boolean;
-  /** Set while `dateRange` is "This month", "This quarter" or "This year" as
-   *  picked: the whole calendar period it is the start of, and the one before.
-   *  A widget that paces the period (burndown) runs to its last day. */
+  /** Set while `dateRange` stops short of the period that was picked: "This
+   *  month", "This quarter" or "This year", "Last month" while its last days
+   *  are within the freshness lag, or a custom range that ends in the future.
+   *  It holds the whole period and the one to compare it with. A widget that
+   *  paces the period (burndown) runs to its last day. */
   readonly calendarPeriod?: CalendarPeriod | undefined;
   readonly granularity: Granularity;
   readonly globalFilters: FilterMap;
