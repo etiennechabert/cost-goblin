@@ -15,6 +15,7 @@ export {
   buildResourceRowsQuery,
   buildGrainProbeQuery,
   buildPeriodDaysQuery,
+  buildPeriodCurrenciesQuery,
   buildExclusionClauses,
   buildFilterClauses,
   buildRuleMatchExpr,
@@ -34,6 +35,8 @@ export { namesShortDescription } from './short-description.js';
 
 export { periodDaysKnown, periodsForRange } from './period-days.js';
 export type { PeriodDays, PeriodSelection } from './period-days.js';
+
+export { currencyAmountPrefix, currencyCodes, isCurrencyCode, workspaceCurrencyOf } from './billing-currency.js';
 
 export { costExprFor } from './cost-metric.js';
 

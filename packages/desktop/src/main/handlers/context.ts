@@ -487,8 +487,13 @@ export function createAppContext(ctx: IpcContext): AppContext {
     if (config === null) return [];
     return Promise.all(config.providers.map(async provider => {
       const availablePeriods = await listLocalMonths(ctx.dataDir, provider.name, tier);
-      const periodDays = await periodDayIndex.daysFor(provider, tier, availablePeriods);
-      return { name: provider.name, type: provider.type, availablePeriods, periodDays };
+      // The currency is read from the daily files only: the hourly ones are
+      // the same billing account's, and far larger to read for it.
+      const [periodDays, billingCurrencies] = await Promise.all([
+        periodDayIndex.daysFor(provider, tier, availablePeriods),
+        tier === 'daily' ? periodDayIndex.currenciesFor(provider, tier, availablePeriods) : undefined,
+      ]);
+      return { name: provider.name, type: provider.type, availablePeriods, periodDays, billingCurrencies };
     }));
   }
 

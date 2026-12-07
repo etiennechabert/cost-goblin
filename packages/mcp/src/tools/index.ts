@@ -146,7 +146,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
         groupBy: z.string().describe('Dimension ID to group by'),
         dateRange: dateRangeSchema,
         filters: filtersSchema,
-        deltaThreshold: z.number().optional().describe('Min absolute delta to include (default $1)'),
+        deltaThreshold: z.number().optional().describe('Min absolute delta to include, in the billing currency (default 1)'),
         percentThreshold: z.number().optional().describe('Min % change to include (default 5%). An entity with no previous-period cost (new spend or a new credit) always passes, shown as +100% / -100%'),
         limit: z.number().optional().describe('Max rows per section (default 15)'),
         format: formatSchema,
@@ -190,7 +190,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
         tagDimension: z.string().describe('Tag dimension ID to check (e.g. "tag_team", "tag_environment")'),
         dateRange: dateRangeSchema,
         filters: filtersSchema,
-        minCost: z.number().optional().describe('Min cost per resource to include (default $10)'),
+        minCost: z.number().optional().describe('Min cost per resource to include, in the billing currency (default 10)'),
         limit: z.number().optional().describe('Max resources to show (default 20)'),
         placeholderPatterns: z.array(z.string()).optional().describe(
           'SQL LIKE patterns (case-insensitive) whose matching tag values are treated as missing in addition to NULL and empty string. ' +

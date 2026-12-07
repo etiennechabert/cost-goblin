@@ -5,6 +5,7 @@ import { WIDGET_CATALOG } from '../widgets/registry.js';
 import { DEFAULT_TOP_N, isTopNWidget, topNFor } from '../widgets/widget.js';
 import type { TopNWidgetType } from '../widgets/widget.js';
 import { buildAllColumns } from './data-table.js';
+import { amountLabel } from './format.js';
 
 interface WidgetInspectorProps {
   readonly widget: WidgetSpec;
@@ -301,7 +302,7 @@ export function WidgetInspector({
               </div>
             </label>
             <label className="flex items-center gap-2">
-              <span className="text-text-muted shrink-0 w-14">Min $</span>
+              <span className="text-text-muted shrink-0 min-w-14 whitespace-nowrap">{amountLabel('Min', 'Min amount')}</span>
               <input
                 type="number"
                 min={0}
@@ -349,7 +350,7 @@ export function WidgetInspector({
 
       {widget.type === 'burndown' && (
         <label className="flex items-center gap-2">
-          <span className="text-text-muted shrink-0 w-14">Budget $</span>
+          <span className="text-text-muted shrink-0 min-w-14 whitespace-nowrap">{amountLabel('Budget')}</span>
           <input
             type="number"
             min={0}

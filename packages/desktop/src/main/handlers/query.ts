@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron';
+import { workspaceCurrencyOf, type WorkspaceCurrency } from '@costgoblin/core';
 import type { AppContext } from './context.js';
 import { registerCostHandlers } from './query-costs.js';
 import { registerTrendHandlers } from './query-trends.js';
@@ -13,6 +14,10 @@ export function registerQueryHandlers(app: AppContext): void {
     const ms = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 90_000;
     return app.awaitWarmup(ms);
   });
+  // The currency the synced daily files bill in: what every amount the app
+  // shows is in, since no query converts one.
+  ipcMain.handle('query:workspace-currency', async (): Promise<WorkspaceCurrency> =>
+    workspaceCurrencyOf(await app.getQueryProviders('daily')));
   ipcMain.handle('cache:clear-all', async () => {
     await app.clearAllCaches();
   });

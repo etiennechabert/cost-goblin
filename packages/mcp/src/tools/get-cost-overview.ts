@@ -84,6 +84,8 @@ export async function getCostOverview(
   // the ten listed too.
   const services = totalsByName(serviceRows, entity => entity);
   const totalCost = services.reduce((sum, [, cost]) => sum + cost, 0);
+  // Read first: it names the currency the footers below are written in.
+  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const shownServices = truncateRows(services, 10, ([, cost]) => cost);
 
   const accountMap = await ctx.getAccountMap();
@@ -112,7 +114,7 @@ export async function getCostOverview(
       title: 'Top Services',
       columns: svcColumns,
       rows: svcRows,
-      footer: truncateFooter(shownServices.hiddenCount, shownServices.hiddenCost),
+      footer: truncateFooter(shownServices.hiddenCount, shownServices.hiddenCost, coverage.currency),
     },
   ];
 
@@ -124,11 +126,10 @@ export async function getCostOverview(
         { key: 'cost', header: 'Cost', type: 'currency' },
       ],
       rows: shownAccounts.visible.map(([name, cost]): Cell[] => [name, cost]),
-      footer: truncateFooter(shownAccounts.hiddenCount, shownAccounts.hiddenCost),
+      footer: truncateFooter(shownAccounts.hiddenCount, shownAccounts.hiddenCost, coverage.currency),
     });
   }
 
-  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const result: StructuredResult = {
     title: `Cost Overview (${dateRange.start} to ${dateRange.end})`,
     coverage,
