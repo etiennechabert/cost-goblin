@@ -112,8 +112,9 @@ export const SHORT_DESCRIPTION_ELLIPSIS = '…';
  *  written, and run, once: on AWS it is the whole rewrite. */
 export function cutShortDescriptionSql(value: string, maxLength: number): string {
   const length = parseShortDescriptionLength(maxLength) ?? DEFAULT_SHORT_DESCRIPTION_LENGTH;
-  const pattern = String.raw`(?s)^(.{${String(length)}}).+$`;
-  return `regexp_replace(${value}, ${sqlStringLiteral(pattern)}, ${sqlStringLiteral(String.raw`\1` + SHORT_DESCRIPTION_ELLIPSIS)})`;
+  const pattern = `(?s)^(.{${String(length)}}).+$`;
+  const replacement = String.raw`\1` + SHORT_DESCRIPTION_ELLIPSIS;
+  return `regexp_replace(${value}, ${sqlStringLiteral(pattern)}, ${sqlStringLiteral(replacement)})`;
 }
 
 /** A provider branch of the source, as the short description needs it: the
