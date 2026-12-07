@@ -185,6 +185,22 @@ export type {
 } from './budgets.js';
 
 export type {
+  DigestDayCost,
+  DigestDayRange,
+  DigestDimension,
+  DigestEvent,
+  DigestGranularity,
+  DigestMover,
+  DigestMoverKind,
+  DigestParams,
+  DigestPeriodTotal,
+  DigestResult,
+  DigestStatus,
+  DigestUnusualSpend,
+} from './digest.js';
+export { isDigestGranularity } from './digest.js';
+
+export type {
   ApplyConfigBundleParams,
   ApplyConfigBundleResult,
   BundleSectionId,

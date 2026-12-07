@@ -12,6 +12,7 @@ import type {
   BaselinesListResult,
   BaselineUpdatePatch,
 } from './baseline.js';
+import type { DigestEvent, DigestParams, DigestResult, DigestStatus } from './digest.js';
 import type { RollupGrainEstimate } from '../rollup/estimator.js';
 import type { ForecastParams, ForecastResult } from '../forecast/compute-forecast.js';
 import type { GcsFolderKind } from '../sync/gcs-export-layout.js';
@@ -700,6 +701,22 @@ export interface CostApi {
   getBaselinesConfig(): Promise<BaselinesConfigState>;
   setBaselinesConfig(config: BaselinesDiscoveryConfig): Promise<BaselinesConfigState>;
   resetBaselinesConfig(): Promise<BaselinesConfigState>;
+  // --- What changed digest ---
+  /** One week's or month's digest: the days on which a dimension value cost
+   *  far more or less than usual, and the values whose cost moved against
+   *  the previous period, for every enabled dimension. Computed from the
+   *  data as it is now, capped at the cost scope's freshness lag. */
+  getDigest(params: DigestParams): Promise<DigestResult>;
+  /** What the scan after the last syncs found that the user has not opened
+   *  the page for yet, and whether such a scan shows a desktop notification. */
+  getDigestStatus(): Promise<DigestStatus>;
+  /** Turn the desktop notification after a sync on or off (per workspace). */
+  setDigestNotifications(enabled: boolean): Promise<DigestStatus>;
+  /** The user is looking at the digest: clear the unseen count. */
+  markDigestSeen(): Promise<DigestStatus>;
+  /** Status changes, and requests to show a period (the user clicked a
+   *  notification). Returns an unsubscribe fn. Pushed via IPC. */
+  subscribeDigest(listener: (event: DigestEvent) => void): () => void;
   /** Whether the embedded MCP server is listening right now. */
   getMcpServerRunning(): Promise<boolean>;
   /** Enable or disable the embedded MCP server (opt-in, OFF by default). The

@@ -20,6 +20,10 @@ import type {
   DailyCostsResult,
   TrendQueryParams,
   TrendResult,
+  DigestEvent,
+  DigestParams,
+  DigestResult,
+  DigestStatus,
   MissingTagsParams,
   MissingTagsResult,
   EntityDetailParams,
@@ -501,6 +505,23 @@ const api: CostApi = {
   },
   awaitMaterializedBase(timeoutMs: number): Promise<boolean> {
     return invoke<boolean>('costs:await-base', timeoutMs);
+  },
+  getDigest(params: DigestParams): Promise<DigestResult> {
+    return invoke<DigestResult>('digest:get', params);
+  },
+  getDigestStatus(): Promise<DigestStatus> {
+    return invoke<DigestStatus>('digest:status');
+  },
+  setDigestNotifications(enabled: boolean): Promise<DigestStatus> {
+    return invoke<DigestStatus>('digest:set-notifications', enabled);
+  },
+  markDigestSeen(): Promise<DigestStatus> {
+    return invoke<DigestStatus>('digest:mark-seen');
+  },
+  subscribeDigest(listener: (event: DigestEvent) => void): () => void {
+    const handler = (_event: unknown, event: DigestEvent): void => { listener(event); };
+    ipcRenderer.on('digest:event', handler);
+    return () => { ipcRenderer.removeListener('digest:event', handler); };
   },
   getMcpServerRunning(): Promise<boolean> {
     return invoke<boolean>('mcp:get-running');

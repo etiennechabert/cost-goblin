@@ -15,7 +15,7 @@ import type {
   WorkspaceSummary,
   WorkspacesInfo,
 } from '@costgoblin/core/browser';
-import { asProviderName, GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
+import { asDateString, asProviderName, GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
 import { MockCostApi, setDisplayCurrency } from '@costgoblin/ui';
 import { App } from '../renderer/App.js';
 import { fakeDebug, fakeEngine, fakeUpdate } from './helpers/renderer-bridges.js';
@@ -291,6 +291,57 @@ describe('App shell — header actions', () => {
     await user.hover(explorer);
     expect(within(await screen.findByRole('tooltip')).getByText('Inspect the raw billing data')).toBeDefined();
     expect(headerButton('Trends').getAttribute('aria-current')).toBeNull();
+  });
+
+  it('marks the Digest when a scan found news, until the page is opened', async () => {
+    const api = new AppApi();
+    const user = await bootApp(api);
+    expect(screen.queryByTestId('digest-news')).toBeNull();
+    act(() => { api.emitDigestEvent({ type: 'status', status: { notificationsEnabled: true, unseen: 2 } }); });
+    const entry = await screen.findByRole('button', { name: 'Digest, new findings' });
+    expect(within(entry).getByTestId('digest-news')).toBeDefined();
+
+    await user.click(entry);
+    expect(await screen.findByRole('heading', { level: 1, name: 'W13 2026' })).toBeDefined();
+    // Opening the page tells the main process its findings were seen.
+    await waitFor(() => { expect(screen.queryByTestId('digest-news')).toBeNull(); });
+    expect(screen.getByRole('button', { name: 'Digest' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('keeps the Digest apart from the built-in "What changed" dashboard', async () => {
+    // The dashboard's id is `what-changed`: a page with the same id took its
+    // place when the dashboard was picked in the sidebar.
+    const api = new AppApi();
+    api.views = { views: [...VIEWS.views, { id: 'what-changed', name: 'What changed', builtIn: true, rows: [] }] };
+    const user = await bootApp(api);
+    await user.click(sidebarButton('What changed'));
+    expect(await screen.findByRole('heading', { name: 'What changed' })).toBeDefined();
+    expect(sidebarButton('What changed').getAttribute('aria-current')).toBe('page');
+    expect(headerButton('Digest').getAttribute('aria-current')).toBeNull();
+    expect(screen.queryByText(/^Unusual days and the biggest moves/)).toBeNull();
+
+    await user.click(headerButton('Digest'));
+    expect(await screen.findByText(/^Unusual days and the biggest moves/)).toBeDefined();
+    expect(dashboardsSidebar()).toBeNull();
+  });
+
+  it('starts with the news a scan left before this window opened', async () => {
+    const api = new AppApi();
+    vi.spyOn(api, 'getDigestStatus').mockResolvedValue({ notificationsEnabled: true, unseen: 1 });
+    await bootApp(api);
+    expect(await screen.findByRole('button', { name: 'Digest, new findings' })).toBeDefined();
+  });
+
+  it('opens the period a clicked notification names, from any page', async () => {
+    const api = new AppApi();
+    const user = await bootApp(api);
+    await openSettingsTab(user, 'General');
+    act(() => { api.emitDigestEvent({ type: 'open', granularity: 'weekly', day: asDateString('2026-03-04') }); });
+    expect(await screen.findByRole('heading', { level: 1, name: 'W10 2026' })).toBeDefined();
+    expect(screen.queryByRole('navigation', { name: 'Settings sections' })).toBeNull();
+    // A second notification moves the open page to its period.
+    act(() => { api.emitDigestEvent({ type: 'open', granularity: 'weekly', day: asDateString('2026-02-18') }); });
+    expect(await screen.findByRole('heading', { level: 1, name: 'W8 2026' })).toBeDefined();
   });
 
   it('opens the Commitments page from the header', async () => {
