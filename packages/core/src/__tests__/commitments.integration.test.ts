@@ -1,0 +1,496 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { DuckDBInstance } from '@duckdb/node-api';
+import type { DuckDBConnection } from '@duckdb/node-api';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  buildCommitmentCoverageQuery,
+  buildCommitmentListQuery,
+  buildCommitmentSeriesQuery,
+} from '../commitments/query.js';
+import type { CommitmentQueryOptions } from '../commitments/query.js';
+import { buildCommitmentCoverage, buildCommitmentList, buildCommitmentSeries } from '../commitments/result.js';
+import { commitmentMetrics } from '../commitments/metrics.js';
+import { sqlStringLiteral } from '../query/builder.js';
+import type { ProviderSourceSpec } from '../query/builder.js';
+import type { ParameterizedQuery } from '../query/parameterized.js';
+import { asDateString, asDimensionId, asProviderName, tagDimColumn } from '../types/branded.js';
+import type { DimensionsConfig, TagDimension } from '../types/config.js';
+import type { DateRange, Granularity } from '../types/query.js';
+import { runPrepared, sqlText } from './helpers/duckdb-rows.js';
+import type { Row } from './helpers/duckdb-rows.js';
+
+/**
+ * The commitment queries on real Parquet through real DuckDB: one AWS-shaped
+ * month holding a savings plan and two reservations, the on-demand usage
+ * around them, and the lines that must not count.
+ */
+
+const TEAM: TagDimension = { tagName: 'team', label: 'Team' };
+const TEAM_ID = asDimensionId(tagDimColumn(TEAM));
+const dimensions: DimensionsConfig = {
+  builtIn: [
+    { name: asDimensionId('account'), label: 'Account', field: 'account_id', displayField: 'account_name' },
+    { name: asDimensionId('service'), label: 'Service', field: 'service' },
+  ],
+  tags: [TEAM],
+};
+
+const SP = 'arn:aws:savingsplans::999:savingsplan/sp-1';
+const RI = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-1';
+const RI_NO_PURCHASE = 'arn:aws:rds:us-east-1:222:ri:ri-2';
+
+const EC2 = `'Amazon Elastic Compute Cloud', 'AmazonEC2'`;
+const SP_SERVICE = `'Savings Plans for AWS Compute usage', 'ComputeSavingsPlans'`;
+
+interface Line {
+  readonly day: string;
+  /** The time of day the charge period starts at. Midnight when omitted. */
+  readonly at?: string;
+  /** The charge period's end (`YYYY-MM-DD HH:MM:SS`). NULL when omitted,
+   *  which reads as a day-long line. */
+  readonly end?: string;
+  readonly account: '111' | '222' | '999';
+  readonly region?: string;
+  /** `'ServiceName', 'x_ServiceCode'`, quoted. */
+  readonly service: string;
+  readonly operation: string;
+  readonly unit: string;
+  readonly meter?: string;
+  readonly description?: string;
+  readonly category?: 'Usage' | 'Purchase' | 'Tax';
+  readonly pricing: 'Standard' | 'Committed' | 'Dynamic' | null;
+  readonly status?: 'Used' | 'Unused';
+  readonly commitment?: readonly [id: string, type: string];
+  readonly effective: number;
+  readonly contracted: number;
+  readonly billed?: number;
+  readonly team?: string;
+}
+
+const ACCOUNT_NAMES = { '111': 'Prod', '222': 'Dev', '999': 'Payer' } as const;
+
+const JANUARY: readonly Line[] = [
+  // Covered usage: a savings plan and a reservation on the same day, the
+  // reservation again a week later, and a second reservation on RDS.
+  { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [SP, 'Savings Plan'], effective: 60, contracted: 100, team: 'core' },
+  { day: '2026-01-05', account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [RI, 'Reservation'], effective: 30, contracted: 40, team: 'data' },
+  { day: '2026-01-12', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [RI, 'Reservation'], effective: 15, contracted: 20 },
+  { day: '2026-01-07', account: '222', region: 'us-east-1', service: `'Amazon Relational Database Service', 'AmazonRDS'`, operation: 'CreateDBInstance', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [RI_NO_PURCHASE, 'Reservation'], effective: 8, contracted: 12 },
+  // The plan's unused part, on the plan itself: AWS repeats the fee as its
+  // contracted cost, which is no on-demand value.
+  { day: '2026-01-06', account: '999', region: '', service: SP_SERVICE, operation: '', unit: '', meter: 'ComputeSP:1yrNoUpfront', description: `Unused commitment for ${SP}`, pricing: 'Committed', status: 'Unused', commitment: [SP, 'Savings Plan'], effective: 10, contracted: 10 },
+  // On demand, of a kind a commitment covered: eligible.
+  { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 50, contracted: 50, team: 'core' },
+  // On demand, of kinds no commitment covered: the same service by another
+  // unit, and the same operation-less unit on another service.
+  { day: '2026-01-05', account: '111', service: EC2, operation: 'CreateVolume', unit: 'GB-Mo', pricing: 'Standard', effective: 70, contracted: 70, team: 'core' },
+  { day: '2026-01-05', account: '111', service: `'Amazon ElastiCache', 'AmazonElastiCache'`, operation: 'CreateCacheCluster', unit: 'Hours', pricing: 'Standard', effective: 25, contracted: 25 },
+  // Usage on the day of the plan's unused line: unused commitment only counts
+  // on days the export has usage for.
+  { day: '2026-01-06', account: '111', service: `'Amazon ElastiCache', 'AmazonElastiCache'`, operation: 'CreateCacheCluster', unit: 'Hours', pricing: 'Standard', effective: 3, contracted: 3 },
+  // Spot is neither covered nor on demand.
+  { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Dynamic', effective: 5, contracted: 5 },
+  // The fees: the plan's on the payer, the reservation's on its holder.
+  { day: '2026-01-01', account: '999', region: '', service: SP_SERVICE, operation: '', unit: '', meter: 'ComputeSP:1yrNoUpfront', description: '1 year No Upfront Compute Savings Plan', category: 'Purchase', pricing: 'Committed', commitment: [SP, 'Savings Plan'], effective: 0, contracted: 70, billed: 70 },
+  { day: '2026-01-01', account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', meter: 'EU-HeavyUsage:m5.large', description: 'USD 0.04 hourly fee per Linux/UNIX, m5.large instance', category: 'Purchase', pricing: 'Committed', commitment: [RI, 'Reservation'], effective: 0, contracted: 45, billed: 45 },
+  { day: '2026-01-01', account: '999', region: '', service: `'Tax', 'AWSTax'`, operation: '', unit: '', category: 'Tax', pricing: null, effective: 19, contracted: 19, billed: 19 },
+];
+
+// A day of February, in February's file: outside a January range.
+const FEBRUARY: readonly Line[] = [
+  { day: '2026-02-03', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [SP, 'Savings Plan'], effective: 7, contracted: 9, team: 'core' },
+];
+
+// A closed month and a running one, as AWS dates unused commitment: a
+// reservation's as one line for the whole billing period, a plan's by the day.
+const RI_MARCH = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-march';
+const RI_LATE = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-late';
+const RI_APRIL = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-april';
+const SP_APRIL = 'arn:aws:savingsplans::999:savingsplan/sp-april';
+
+function dayOf(month: string, day: number): string {
+  return `${month}-${String(day).padStart(2, '0')}`;
+}
+
+function usedOn(day: string, commitment: readonly [string, string], effective: number, end?: string): Line {
+  return {
+    day, account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used',
+    commitment, effective, contracted: effective * 2, ...(end === undefined ? {} : { end }),
+  };
+}
+
+function unusedLine(day: string, commitment: readonly [string, string], effective: number, end?: string, at?: string): Line {
+  return {
+    day, account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Unused',
+    commitment, effective, contracted: effective, ...(end === undefined ? {} : { end }), ...(at === undefined ? {} : { at }),
+  };
+}
+
+// March, closed. ri-march costs 10 a day (310) and was half idle from the
+// 11th to the 20th: AWS writes one unused line of 50 on the 1st. ri-late
+// starts at noon on the 21st at 2 a day (21) and sat idle that first half
+// day: an unused line of 1 dated to its start.
+const MARCH: readonly Line[] = [
+  ...Array.from({ length: 31 }, (_, i) => usedOn(dayOf('2026-03', i + 1), [RI_MARCH, 'Reservation'], i >= 10 && i < 20 ? 5 : 10)),
+  unusedLine('2026-03-01', [RI_MARCH, 'Reservation'], 50, '2026-03-31 23:59:59'),
+  ...Array.from({ length: 10 }, (_, i) => usedOn(dayOf('2026-03', i + 22), [RI_LATE, 'Reservation'], 2)),
+  unusedLine('2026-03-21', [RI_LATE, 'Reservation'], 1, '2026-03-31 23:59:59', '12:00:00'),
+];
+
+// April, running: usage is in through the 12th, and six hours of the 13th.
+// ri-april costs 10 a day (300) and has paid 114 through the 12th (4 on the
+// 5th) and 2.5 on the 13th: its unused line holds the rest of the month's
+// fee, 183.5. sp-april costs 20 a day, paid 15 on the 3rd (a line of 5), and
+// has a whole-fee line for each day usage is not in for.
+const APRIL: readonly Line[] = [
+  ...Array.from({ length: 12 }, (_, i) => usedOn(dayOf('2026-04', i + 1), [RI_APRIL, 'Reservation'], i === 4 ? 4 : 10)),
+  usedOn('2026-04-13', [RI_APRIL, 'Reservation'], 2.5, '2026-04-13 06:00:00'),
+  unusedLine('2026-04-01', [RI_APRIL, 'Reservation'], 183.5, '2026-04-30 23:59:59'),
+  usedOn('2026-04-03', [SP_APRIL, 'Savings Plan'], 15),
+  unusedLine('2026-04-03', [SP_APRIL, 'Savings Plan'], 5, '2026-04-04 00:00:00'),
+  unusedLine('2026-04-13', [SP_APRIL, 'Savings Plan'], 20, '2026-04-14 00:00:00'),
+  unusedLine('2026-04-14', [SP_APRIL, 'Savings Plan'], 20, '2026-04-15 00:00:00'),
+];
+
+// A reservation that costs nothing and covers nothing, next to one that
+// costs 10 a day over the same three days and sat partly idle on the 2nd.
+const RI_PAID = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-paid';
+const RI_FREE = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-free';
+const FREE_MARCH: readonly Line[] = [
+  usedOn('2026-03-01', [RI_PAID, 'Reservation'], 10),
+  usedOn('2026-03-02', [RI_PAID, 'Reservation'], 4),
+  usedOn('2026-03-03', [RI_PAID, 'Reservation'], 10),
+  unusedLine('2026-03-01', [RI_PAID, 'Reservation'], 6, '2026-03-04 00:00:00'),
+  unusedLine('2026-03-01', [RI_FREE, 'Reservation'], 0, '2026-03-04 00:00:00'),
+];
+
+const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
+  ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
+  PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags`;
+
+function renderLine(l: Line): string {
+  const tags = l.team === undefined ? 'MAP {}::MAP(VARCHAR, VARCHAR)' : `MAP {'team': '${l.team}'}`;
+  return `(TIMESTAMP '${l.day} ${l.at ?? '00:00:00'}', ${l.end === undefined ? 'NULL::TIMESTAMP' : `TIMESTAMP '${l.end}'`}, '${l.account}', '${ACCOUNT_NAMES[l.account]}', ${sqlText(l.region ?? 'eu-west-1')}, ${l.service}, 'Compute',
+    ${sqlText(l.description ?? 'usage')}, 1.0, 'arn:res', ${String(l.billed ?? (l.pricing === 'Committed' ? 0 : l.effective))}::DOUBLE, ${String(l.effective)}::DOUBLE,
+    ${String(l.contracted * 1.2)}::DOUBLE, ${String(l.contracted)}::DOUBLE, '${l.category ?? 'Usage'}',
+    ${sqlText(l.pricing)}, ${sqlText(l.status)}, ${sqlText(l.commitment?.[0])}, ${sqlText(l.commitment?.[1])}, ${sqlText(l.unit)},
+    ${sqlText(l.operation)}, ${sqlText(l.meter ?? 'EU-BoxUsage:m5.large')}, ${tags})`;
+}
+
+async function writeLines(conn: DuckDBConnection, dir: string, lines: readonly Line[], exclude = '', extra = ''): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const select = `${exclude.length > 0 ? `* EXCLUDE (${exclude})` : '*'}${extra}`;
+  await conn.run(`
+    COPY (SELECT ${select} FROM (VALUES ${lines.map(renderLine).join(',\n')}) AS t(${COLUMNS}))
+    TO ${sqlStringLiteral(join(dir, 'data.parquet').replaceAll('\\', '/'))} (FORMAT PARQUET)
+  `);
+}
+
+const JAN: DateRange = { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') };
+
+function provider(name: string, periods: readonly string[]): ProviderSourceSpec {
+  return { name: asProviderName(name), type: 'aws', availablePeriods: periods };
+}
+const AWS = provider('aws', ['2026-01', '2026-02']);
+
+describe('commitment queries (DuckDB execution)', () => {
+  let db: DuckDBInstance;
+  let conn: DuckDBConnection;
+  let dataDir: string;
+
+  function opts(...providers: ProviderSourceSpec[]): CommitmentQueryOptions {
+    return { dataDir, dimensions, providers };
+  }
+
+  async function run(query: ParameterizedQuery | null): Promise<Row[]> {
+    if (query === null) throw new Error('expected a query');
+    return runPrepared(conn, query.sql, query.params);
+  }
+
+  async function series(range: DateRange, granularity?: Granularity, ...providers: ProviderSourceSpec[]) {
+    return buildCommitmentSeries(await run(buildCommitmentSeriesQuery({ dateRange: range, granularity }, opts(...(providers.length > 0 ? providers : [AWS])))));
+  }
+
+  beforeAll(async () => {
+    dataDir = (await mkdtemp(join(tmpdir(), 'cg-commitments-'))).replaceAll('\\', '/');
+    db = await DuckDBInstance.create();
+    conn = await db.connect();
+    await writeLines(conn, join(dataDir, 'aws', 'raw', 'daily-2026-01'), JANUARY);
+    await writeLines(conn, join(dataDir, 'aws', 'raw', 'daily-2026-02'), FEBRUARY);
+    // A second export with on-demand usage of the kind the first one's
+    // commitments cover, and none of its own.
+    await writeLines(conn, join(dataDir, 'twin', 'raw', 'daily-2026-01'), [
+      { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 1000, contracted: 1000 },
+    ]);
+    // An export from a provider that writes none of the optional columns.
+    await writeLines(conn, join(dataDir, 'bare', 'raw', 'daily-2026-01'), [
+      { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 500, contracted: 500 },
+    ], 'CommitmentDiscountId, CommitmentDiscountType, PricingUnit, ChargePeriodEnd');
+    // An export billed in another currency, with the rate to US dollars on
+    // every row: 2 of its currency to the dollar.
+    await writeLines(conn, join(dataDir, 'euro', 'raw', 'daily-2026-01'), [
+      { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [SP, 'Savings Plan'], effective: 60, contracted: 100 },
+      { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 50, contracted: 50 },
+      { day: '2026-01-05', account: '999', service: SP_SERVICE, operation: '', unit: '', pricing: 'Committed', status: 'Unused', commitment: [SP, 'Savings Plan'], effective: 10, contracted: 10 },
+    ], '', ', 2.0::DOUBLE AS x_CurrencyConversionRate');
+    await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-03'), MARCH);
+    await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-04'), APRIL);
+    await writeLines(conn, join(dataDir, 'free', 'raw', 'daily-2026-03'), FREE_MARCH);
+  });
+
+  afterAll(async () => {
+    conn.closeSync();
+    db.closeSync();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  it('sums used, unused, covered and eligible on-demand cost over the range', async () => {
+    const { totals } = await series(JAN);
+    expect(totals).toEqual({ usedCost: 113, unusedCost: 10, coveredOnDemandCost: 172, uncoveredOnDemandCost: 50 });
+    const metrics = commitmentMetrics(totals);
+    expect(metrics.netSavings).toBe(49);
+    expect(metrics.utilization).toBeCloseTo(113 / 123, 10);
+    expect(metrics.coverage).toBeCloseTo(172 / 222, 10);
+    expect(metrics.effectiveSavingsRate).toBeCloseTo(49 / 222, 10);
+  });
+
+  it('splits the totals by commitment type, the costliest first', async () => {
+    const { byType } = await series(JAN);
+    expect(byType).toEqual([
+      { type: 'Savings Plan', usedCost: 60, unusedCost: 10, coveredOnDemandCost: 100, uncoveredOnDemandCost: 0 },
+      { type: 'Reservation', usedCost: 53, unusedCost: 0, coveredOnDemandCost: 72, uncoveredOnDemandCost: 0 },
+    ]);
+  });
+
+  it('buckets the series by day, week or month', async () => {
+    const daily = await series(JAN);
+    expect(daily.series).toEqual([
+      { date: '2026-01-05', usedCost: 90, unusedCost: 0, coveredOnDemandCost: 140, uncoveredOnDemandCost: 50, coveredByType: { 'Savings Plan': 100, Reservation: 40 } },
+      { date: '2026-01-06', usedCost: 0, unusedCost: 10, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0, coveredByType: {} },
+      { date: '2026-01-07', usedCost: 8, unusedCost: 0, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0, coveredByType: { Reservation: 12 } },
+      { date: '2026-01-12', usedCost: 15, unusedCost: 0, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0, coveredByType: { Reservation: 20 } },
+    ]);
+    const weekly = await series(JAN, 'weekly');
+    expect(weekly.series.map(p => [p.date, p.usedCost, p.unusedCost])).toEqual([['2026-01-05', 98, 10], ['2026-01-12', 15, 0]]);
+    const monthly = await series(JAN, 'monthly');
+    expect(monthly.series.map(p => [p.date, p.usedCost])).toEqual([['2026-01-01', 113]]);
+    expect(monthly.totals).toEqual(daily.totals);
+  });
+
+  it('reads the days of the range only, from whichever file holds them', async () => {
+    const both = await series({ start: asDateString('2026-01-12'), end: asDateString('2026-02-28') });
+    expect(both.totals).toEqual({ usedCost: 22, unusedCost: 0, coveredOnDemandCost: 29, uncoveredOnDemandCost: 0 });
+  });
+
+  it('counts on-demand usage as eligible only where a commitment covered that kind in the range', async () => {
+    // The 6th has the unused line only: with no covered usage in the range,
+    // no on-demand usage is of a covered kind.
+    const oneDay = await series({ start: asDateString('2026-01-06'), end: asDateString('2026-01-06') });
+    expect(oneDay.totals).toEqual({ usedCost: 0, unusedCost: 10, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 });
+  });
+
+  it('keeps one provider\'s commitments from making another\'s usage eligible', async () => {
+    const twin = provider('twin', ['2026-01']);
+    const { totals } = await series(JAN, undefined, AWS, twin);
+    expect(totals.uncoveredOnDemandCost).toBe(50);
+  });
+
+  it('reads an export without the commitment columns as having no commitments', async () => {
+    const bare = provider('bare', ['2026-01']);
+    expect((await series(JAN, undefined, bare)).totals).toEqual({ usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 });
+    expect(buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(bare))), new Map())).toEqual({ commitments: [], commitmentCount: 0 });
+  });
+
+  it('converts the commitment amounts of a provider the workspace converts', async () => {
+    const euro: ProviderSourceSpec = { name: asProviderName('euro'), type: 'gcp', availablePeriods: ['2026-01'] };
+    const billed = { usedCost: 60, unusedCost: 10, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 };
+    expect((await series(JAN, undefined, euro)).totals).toEqual(billed);
+    const converted: ProviderSourceSpec = { ...euro, convertTo: 'USD' };
+    expect((await series(JAN, undefined, converted)).totals).toEqual({ usedCost: 30, unusedCost: 5, coveredOnDemandCost: 50, uncoveredOnDemandCost: 25 });
+    const { commitments } = buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(converted))), new Map());
+    expect(commitments.map(c => [c.usedCost, c.unusedCost, c.coveredOnDemandCost])).toEqual([[30, 5, 50]]);
+    const { rows } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service') }, opts(converted))));
+    expect(rows.map(r => [r.usedCost, r.coveredOnDemandCost, r.uncoveredOnDemandCost])).toEqual([[30, 50, 25]]);
+  });
+
+  it('builds no query when no provider holds a day of the range', () => {
+    const december: DateRange = { start: asDateString('2025-12-01'), end: asDateString('2025-12-31') };
+    const none = opts(provider('aws', []));
+    expect(buildCommitmentSeriesQuery({ dateRange: december }, none)).toBeNull();
+    expect(buildCommitmentListQuery({ dateRange: december }, none)).toBeNull();
+    expect(buildCommitmentCoverageQuery({ dateRange: december, groupBy: asDimensionId('service') }, none)).toBeNull();
+  });
+
+  it('lists each commitment, the most unused first, described by its purchase line', async () => {
+    const { commitments, commitmentCount } = buildCommitmentList(
+      await run(buildCommitmentListQuery({ dateRange: JAN }, opts(AWS))),
+      new Map([['222', 'Development']]),
+    );
+    expect(commitmentCount).toBe(3);
+    expect(commitments).toEqual([
+      {
+        provider: 'aws', id: SP, type: 'Savings Plan',
+        description: '1 year No Upfront Compute Savings Plan', skuMeter: 'ComputeSP:1yrNoUpfront',
+        service: 'Savings Plans for AWS Compute usage', region: '',
+        accountId: '999', accountName: 'Payer',
+        usedCost: 60, unusedCost: 10, coveredOnDemandCost: 100,
+      },
+      {
+        provider: 'aws', id: RI, type: 'Reservation',
+        description: 'USD 0.04 hourly fee per Linux/UNIX, m5.large instance', skuMeter: 'EU-HeavyUsage:m5.large',
+        service: 'Amazon Elastic Compute Cloud', region: 'eu-west-1',
+        accountId: '222', accountName: 'Development',
+        usedCost: 45, unusedCost: 0, coveredOnDemandCost: 60,
+      },
+      // No purchase or unused line: only what the covered usage says.
+      {
+        provider: 'aws', id: RI_NO_PURCHASE, type: 'Reservation',
+        description: '', skuMeter: '',
+        service: 'Amazon Relational Database Service', region: 'us-east-1',
+        accountId: '', accountName: '',
+        usedCost: 8, unusedCost: 0, coveredOnDemandCost: 12,
+      },
+    ]);
+  });
+
+  it('describes a commitment by its purchase line when the range starts after it', async () => {
+    // The reservation's fee is on the 1st; the range starts on the 10th.
+    const { commitments } = buildCommitmentList(
+      await run(buildCommitmentListQuery({ dateRange: { start: asDateString('2026-01-10'), end: asDateString('2026-01-31') } }, opts(AWS))),
+      new Map(),
+    );
+    expect(commitments.map(c => [c.id, c.description, c.usedCost])).toEqual([[RI, 'USD 0.04 hourly fee per Linux/UNIX, m5.large instance', 15]]);
+  });
+
+  describe('unused commitment over its charge period', () => {
+    const PERIODS = provider('periods', ['2026-03', '2026-04']);
+    const MAR: DateRange = { start: asDateString('2026-03-01'), end: asDateString('2026-03-31') };
+    const APR: DateRange = { start: asDateString('2026-04-01'), end: asDateString('2026-04-30') };
+
+    async function unusedByDay(range: DateRange): Promise<(readonly [string, number])[]> {
+      const { series: points } = await series(range, undefined, PERIODS);
+      return points.filter(p => p.unusedCost !== 0).map(p => [p.date, Math.round(p.unusedCost * 1e6) / 1e6] as const);
+    }
+
+    it('puts a reservation\'s monthly unused line on the days it sat idle', async () => {
+      expect(await unusedByDay(MAR)).toEqual([
+        ...Array.from({ length: 10 }, (_, i) => [dayOf('2026-03', i + 11), 5] as const),
+        // ri-late: the half day between its start and its first usage.
+        ['2026-03-21', 1],
+      ]);
+      // A closed period keeps the provider's own amounts, to the cent.
+      expect((await series(MAR, undefined, PERIODS)).totals.unusedCost).toBe(51);
+    });
+
+    it('counts the part of a monthly line that falls in the range, not the line dated in it', async () => {
+      // The line is dated the 1st, outside this range.
+      const mid = await series({ start: asDateString('2026-03-11'), end: asDateString('2026-03-15') }, undefined, PERIODS);
+      expect(mid.totals.unusedCost).toBeCloseTo(25, 9);
+      // The line is dated inside this range, and none of the idle days are.
+      const early = await series({ start: asDateString('2026-03-01'), end: asDateString('2026-03-10') }, undefined, PERIODS);
+      expect(early.totals.unusedCost).toBe(0);
+      expect(early.totals.usedCost).toBe(100);
+    });
+
+    it('does not call the rest of a running month unused', async () => {
+      const april = await series(APR, undefined, PERIODS);
+      // ri-april: 120 of fee accrued through the 12th, 114 paid for usage.
+      // sp-april: its line of the 3rd. Nothing from the 13th on, where usage
+      // is not in yet.
+      expect(await unusedByDay(APR)).toEqual([['2026-04-03', 5], ['2026-04-05', 6]]);
+      expect(april.totals.unusedCost).toBeCloseTo(11, 9);
+      expect(april.totals.usedCost).toBe(131.5);
+    });
+
+    it('gives the list the same unused cost per commitment, and no unused cost to a fully used one', async () => {
+      const listed = async (range: DateRange) => buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: range }, opts(PERIODS))), new Map())
+        .commitments.map(c => [c.id, c.usedCost, Math.round(c.unusedCost * 1e6) / 1e6]);
+      expect(await listed(MAR)).toEqual([[RI_MARCH, 260, 50], [RI_LATE, 20, 1]]);
+      expect(await listed(APR)).toEqual([[RI_APRIL, 116.5, 6], [SP_APRIL, 15, 5]]);
+      // A range before the line's idle days lists the reservation as used in full.
+      expect(await listed({ start: asDateString('2026-03-01'), end: asDateString('2026-03-10') })).toEqual([[RI_MARCH, 100, 0]]);
+    });
+
+    it('leaves the others their unused cost next to a commitment that cost nothing', async () => {
+      // ri-free's line is 0 and nothing drew on it: there is no fee to put on
+      // its days, and no share of one to work out.
+      const free = provider('free', ['2026-03']);
+      const range: DateRange = { start: asDateString('2026-03-01'), end: asDateString('2026-03-03') };
+      const { totals, series: points } = await series(range, undefined, free);
+      expect(points.map(p => [p.date, p.unusedCost])).toEqual([['2026-03-01', 0], ['2026-03-02', 6], ['2026-03-03', 0]]);
+      expect(totals.unusedCost).toBe(6);
+      const listRows = await run(buildCommitmentListQuery({ dateRange: range }, opts(free)));
+      expect(listRows.map(r => [r['commitment_id'], r['unused_cost']])).toEqual([[RI_PAID, 6], [RI_FREE, 0]]);
+    });
+  });
+
+  it('splits coverage by a built-in dimension, without the unused commitment', async () => {
+    const { rows, entityCount } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('account') }, opts(AWS))));
+    expect(entityCount).toBe(2);
+    expect(rows).toEqual([
+      { entity: '111', usedCost: 75, coveredOnDemandCost: 120, uncoveredOnDemandCost: 50 },
+      { entity: '222', usedCost: 38, coveredOnDemandCost: 52, uncoveredOnDemandCost: 0 },
+    ]);
+  });
+
+  it('splits coverage by a tag, untagged usage under the empty value', async () => {
+    const { rows } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: TEAM_ID }, opts(AWS))));
+    expect(rows).toEqual([
+      { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 },
+      { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 },
+      { entity: '', usedCost: 23, coveredOnDemandCost: 32, uncoveredOnDemandCost: 0 },
+    ]);
+  });
+
+  it('fills a tag from its account fallback when splitting by it, and joins the org accounts for nothing else', async () => {
+    const orgAccountsPath = join(dataDir, 'org-accounts.json');
+    await writeFile(orgAccountsPath, JSON.stringify([
+      { id: '111', ouPath: '/', tags: { team: 'platform' } },
+      { id: '222', ouPath: '/', tags: {} },
+    ]));
+    const withFallback: CommitmentQueryOptions = {
+      dataDir,
+      dimensions: { ...dimensions, tags: [{ ...TEAM, accountTagFallback: 'team' }] },
+      orgAccountsPath,
+      providers: [AWS],
+    };
+    const byTeam = buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: TEAM_ID }, withFallback);
+    // The untagged reservation hours of account 111 take its team; those of
+    // account 222, which has none, stay untagged.
+    expect(buildCommitmentCoverage(await run(byTeam)).rows).toEqual([
+      { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 },
+      { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 },
+      { entity: 'platform', usedCost: 15, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0 },
+      { entity: '', usedCost: 8, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0 },
+    ]);
+    // The join costs a hash probe per row: only the split by that tag pays it.
+    expect(byTeam?.sql).toContain('read_json');
+    expect(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('account') }, withFallback)?.sql).not.toContain('read_json');
+    expect(buildCommitmentSeriesQuery({ dateRange: JAN }, withFallback)?.sql).not.toContain('read_json');
+    expect(buildCommitmentListQuery({ dateRange: JAN }, withFallback)?.sql).not.toContain('read_json');
+    expect((await series(JAN)).totals).toEqual(buildCommitmentSeries(await run(buildCommitmentSeriesQuery({ dateRange: JAN }, withFallback))).totals);
+  });
+
+  it('joins the short descriptions only for a split by them', async () => {
+    const SHORT = asDimensionId('short_description');
+    const withShort: CommitmentQueryOptions = {
+      dataDir,
+      dimensions: { ...dimensions, builtIn: [...dimensions.builtIn, { name: SHORT, label: 'Short Description', field: 'short_description' }] },
+      providers: [AWS],
+    };
+    const byShort = buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: SHORT }, withShort);
+    expect(byShort?.sql).toContain('short_description');
+    const { rows } = buildCommitmentCoverage(await run(byShort));
+    // Every usage line of the fixture is described 'usage'.
+    expect(rows).toEqual([{ entity: 'usage', usedCost: 113, coveredOnDemandCost: 172, uncoveredOnDemandCost: 50 }]);
+    expect(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service') }, withShort)?.sql).not.toContain('short_description');
+    expect(buildCommitmentSeriesQuery({ dateRange: JAN }, withShort)?.sql).not.toContain('short_description');
+    expect(buildCommitmentListQuery({ dateRange: JAN }, withShort)?.sql).not.toContain('short_description');
+  });
+
+  it('refuses a group-by that is no configured dimension', () => {
+    expect(() => buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('x; DROP TABLE t') }, opts(AWS))).toThrow(/Unknown dimension/);
+  });
+});

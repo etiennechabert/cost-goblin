@@ -27,6 +27,10 @@ import type {
   SyncStatus,
   SyncLogLine,
   SavingsResult,
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentsParams,
+  CommitmentsResult,
   DataInventoryResult,
   DataTier,
   GcpIdentityResult,
@@ -166,6 +170,12 @@ const api: CostApi = {
   },
   querySavings(): Promise<SavingsResult> {
     return invoke<SavingsResult>('query:savings');
+  },
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult> {
+    return invoke<CommitmentsResult>('query:commitments', params);
+  },
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> {
+    return invoke<CommitmentCoverageResult>('query:commitment-coverage', params);
   },
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult> {
     return invoke<EntityDetailResult>('query:entity-detail', params);

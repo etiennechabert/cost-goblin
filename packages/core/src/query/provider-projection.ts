@@ -84,7 +84,7 @@ export function usableUsdRateSql(rateColumn: string, prefix: string): string {
 /** A column a read may lack, and the SQL type it reads as when it does. */
 export interface NullableColumn {
   readonly name: string;
-  readonly type: 'VARCHAR' | 'DOUBLE' | 'BOOLEAN';
+  readonly type: 'VARCHAR' | 'DOUBLE' | 'BOOLEAN' | 'TIMESTAMP';
 }
 
 /** `read` (a `read_parquet(...)` call) widened with `columns`: a union BY
@@ -97,11 +97,18 @@ export function withNullableColumns(read: string, columns: readonly NullableColu
   return `(SELECT * FROM ${read} UNION ALL BY NAME SELECT ${nulls} WHERE FALSE)`;
 }
 
-/** `read` widened with the provider's optional columns, and with
- *  `rateColumn` when the read converts its amounts. */
-export function withOptionalSourceColumns(read: string, type: ProviderType, rateColumn: string | null = null): string {
+/** `read` widened with the provider's optional columns, with `rateColumn`
+ *  when the read converts its amounts, and with the `extra` columns one kind
+ *  of query reads and the ingest contract does not ask for. */
+export function withOptionalSourceColumns(
+  read: string,
+  type: ProviderType,
+  rateColumn: string | null = null,
+  extra: readonly NullableColumn[] = [],
+): string {
   const columns = OPTIONAL_SOURCE_COLUMNS[type].map((name): NullableColumn => ({ name, type: 'VARCHAR' }));
-  return withNullableColumns(read, rateColumn === null ? columns : [...columns, { name: rateColumn, type: 'DOUBLE' }]);
+  const rate: readonly NullableColumn[] = rateColumn === null ? [] : [{ name: rateColumn, type: 'DOUBLE' }];
+  return withNullableColumns(read, [...columns, ...rate, ...extra]);
 }
 
 /** FOCUS's PricingCategory values, in the spec's casing. */

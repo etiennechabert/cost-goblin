@@ -7,6 +7,10 @@ import {
   asEntityRef,
   type AccountMappingStatus,
   type ColumnValuesPreview,
+  type CommitmentCoverageParams,
+  type CommitmentCoverageResult,
+  type CommitmentsParams,
+  type CommitmentsResult,
   type CostApi,
   type PerformanceInfo,
   type CostResult,
@@ -83,6 +87,7 @@ import {
 import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, DEFAULT_LAG_DAYS, SAVINGS_PREFERENCES_DEFAULTS, computeForecast, computeRollupEstimate, tagSqlColumn, validateCostScope } from '@costgoblin/core/browser';
 import { daysAgo, daysBetween } from '../lib/dates.js';
 import { commitmentPurchase, resourceAction } from './savings-recommendations.js';
+import { mockCommitmentCoverageResult, mockCommitmentsResult } from './commitments.js';
 
 const MOCK_PEER_HOST = 'mock-peer.local';
 
@@ -348,6 +353,12 @@ export class MockCostApi implements CostApi {
   }
   queryTrends(): Promise<TrendResult> { return Promise.resolve(trendResult); }
   queryMissingTags(): Promise<MissingTagsResult> { return Promise.resolve(missingTagsResult); }
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult> {
+    return Promise.resolve(mockCommitmentsResult(params.dateRange));
+  }
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> {
+    return Promise.resolve(mockCommitmentCoverageResult(params.dateRange, params.groupBy));
+  }
   querySavings(): Promise<SavingsResult> {
     return Promise.resolve({
       recommendations: [

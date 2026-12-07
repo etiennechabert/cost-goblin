@@ -218,6 +218,10 @@ interface DataTableProps<TData> {
   readonly error?: string | null | undefined;
   readonly emptyMessage?: string | undefined;
   readonly height?: number | undefined;
+  /** Makes `height` a cap instead of the table's size: a short list is as
+   *  tall as its rows, and grows with a row that is opened. At a fixed height
+   *  sized for the rows, an opened row's details scroll inside the box. */
+  readonly fitRows?: boolean | undefined;
   readonly rowHeight?: number | undefined;
   readonly overscan?: number | undefined;
   readonly totalRows?: number | undefined;
@@ -249,6 +253,7 @@ export function DataTable<TData extends RowData>({
   error,
   emptyMessage = 'No rows match the current filters.',
   height = 560,
+  fitRows = false,
   rowHeight = 32,
   overscan = 10,
   totalRows,
@@ -263,7 +268,9 @@ export function DataTable<TData extends RowData>({
   headerRight,
 }: DataTableProps<TData>) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  // The open row, by its row id (its place in `data`), not its place on
+  // screen: sorting moves rows, and the details must stay with theirs.
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
 
   const columnDefs = useMemo(() => toColumnDefs(columns), [columns]);
 
@@ -346,7 +353,7 @@ export function DataTable<TData extends RowData>({
     body = <div className="text-xs text-text-muted py-4 text-center">All columns are hidden — open <em>Columns</em> to show some again.</div>;
   } else {
     body = (
-      <div ref={scrollRef} className="border border-border rounded-md overflow-auto" style={{ height }}>
+      <div ref={scrollRef} className="border border-border rounded-md overflow-auto" style={fitRows ? { maxHeight: height } : { height }}>
         <table className="text-[11px] w-full border-collapse">
           <thead className="sticky top-0 z-10 bg-bg-tertiary/95 backdrop-blur-sm">
             {table.getHeaderGroups().map(headerGroup => (
@@ -395,8 +402,8 @@ export function DataTable<TData extends RowData>({
           <TableBody
             virtualizer={virtualizer}
             rows={rows}
-            expandedIdx={expandedIdx}
-            setExpandedIdx={setExpandedIdx}
+            expandedRowId={expandedRowId}
+            setExpandedRowId={setExpandedRowId}
             onCellClick={onCellClick}
             renderExpandedRow={renderExpandedRow}
           />
@@ -419,11 +426,11 @@ export function DataTable<TData extends RowData>({
 
 import type { Virtualizer } from '@tanstack/react-virtual';
 
-function TableBody<TData extends RowData>({ virtualizer, rows, expandedIdx, setExpandedIdx, onCellClick, renderExpandedRow }: Readonly<{
+function TableBody<TData extends RowData>({ virtualizer, rows, expandedRowId, setExpandedRowId, onCellClick, renderExpandedRow }: Readonly<{
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   rows: Row<DataTableFeatures, TData>[];
-  expandedIdx: number | null;
-  setExpandedIdx: (fn: (prev: number | null) => number | null) => void;
+  expandedRowId: string | null;
+  setExpandedRowId: (fn: (prev: string | null) => string | null) => void;
   onCellClick?: ((row: TData, columnId: string, value: unknown) => void) | undefined;
   renderExpandedRow?: ((row: TData) => React.ReactNode) | undefined;
 }>) {
@@ -452,14 +459,14 @@ function TableBody<TData extends RowData>({ virtualizer, rows, expandedIdx, setE
       {indices.map(index => {
         const row = rows[index];
         if (row === undefined) return null;
-        const isExpanded = expandedIdx === index;
+        const isExpanded = expandedRowId === row.id;
         return (
           <TableRow
             key={row.id}
             row={row}
             expanded={isExpanded}
             canExpand={canExpand}
-            onToggle={() => { setExpandedIdx(prev => prev === index ? null : index); }}
+            onToggle={() => { setExpandedRowId(prev => prev === row.id ? null : row.id); }}
             onCellClick={onCellClick}
             renderExpandedRow={renderExpandedRow}
           />

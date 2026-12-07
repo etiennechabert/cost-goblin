@@ -107,6 +107,10 @@ export {
   preferredCommitmentLabel,
 } from './savings/labels.js';
 export { SAVINGS_PREFERENCES_DEFAULTS } from './savings/preferences.js';
+// The Commitments view derives its rates from the totals a query returns.
+// Leaf module (type-only imports beyond the brands).
+export { EMPTY_COMMITMENT_TOTALS, commitmentMetrics } from './commitments/metrics.js';
+export type { CommitmentMetrics } from './commitments/metrics.js';
 // Weekly and Monthly modes: pure UTC whole-period math (ISO weeks, calendar
 // months). Leaf module with no imports beyond types.
 export {

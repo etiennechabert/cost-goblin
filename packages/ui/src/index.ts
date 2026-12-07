@@ -71,6 +71,7 @@ export { CostOverview } from './views/cost-overview.js';
 export { CostTrends } from './views/cost-trends.js';
 export { MissingTags } from './views/missing-tags.js';
 export { Savings } from './views/savings.js';
+export { Commitments } from './views/commitments.js';
 export { Baselines } from './views/baselines.js';
 export { EntityDetail } from './views/entity-detail.js';
 export { DataManagement } from './views/data-management.js';

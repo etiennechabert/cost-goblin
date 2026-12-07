@@ -293,6 +293,14 @@ describe('App shell — header actions', () => {
     expect(headerButton('Trends').getAttribute('aria-current')).toBeNull();
   });
 
+  it('opens the Commitments page from the header', async () => {
+    const user = await bootApp();
+    await user.click(headerButton('Commitments'));
+    expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeDefined();
+    expect(await screen.findByRole('group', { name: 'Effective savings rate' })).toBeDefined();
+    expect(headerButton('Commitments').getAttribute('aria-current')).toBe('page');
+  });
+
   it('falls back to the Cost Overview when the saved default no longer exists', async () => {
     const api = new AppApi();
     const asCostApi: CostApi = api;
@@ -434,6 +442,7 @@ describe('App shell — header tooltips', () => {
     { button: 'Dashboards', name: 'Dashboards', line: 'Open the last dashboard' },
     { button: 'Trends', name: 'Trends', line: 'Period-over-period changes' },
     { button: 'Findings', name: 'Findings', line: 'Savings recommendations' },
+    { button: 'Commitments', name: 'Commitments', line: 'Reservation and savings plan coverage' },
     { button: 'Baselines', name: 'Baselines', line: 'Track drift against a baseline' },
     { button: 'Tags', name: 'Tags', line: 'Find untagged spend' },
     { button: 'Explorer', name: 'Explorer', line: 'Inspect the raw billing data' },

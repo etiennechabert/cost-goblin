@@ -91,6 +91,19 @@ export type {
 export { DEFAULT_PLACEHOLDER_PATTERNS, toFilterMap } from './query.js';
 
 export type {
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentCoverageRow,
+  CommitmentRow,
+  CommitmentSeriesPoint,
+  CommitmentTotals,
+  CommitmentTypeTotals,
+  CommitmentsParams,
+  CommitmentsResult,
+} from './commitments.js';
+export { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT } from './commitments.js';
+
+export type {
   GcpAccountLookup,
   GcpAccountLookupFailure,
   GcpCredentialFile,

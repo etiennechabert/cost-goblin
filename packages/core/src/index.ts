@@ -11,6 +11,7 @@ export * from './rollup/index.js';
 export * from './baseline/index.js';
 export * from './forecast/index.js';
 export * from './savings/index.js';
+export * from './commitments/index.js';
 export * from './peer/index.js';
 export * from './sync/index.js';
 export * from './aws-setup/index.js';

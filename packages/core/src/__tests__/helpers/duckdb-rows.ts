@@ -42,6 +42,13 @@ export function substituteParams(sql: string, params: readonly unknown[]): strin
   return result;
 }
 
+/** A VARCHAR literal for a row a test writes with `VALUES`: quotes doubled,
+ *  and a typed NULL for null or undefined, which a bare NULL in the first
+ *  row would leave DuckDB to guess the column's type from. */
+export function sqlText(value: string | null | undefined): string {
+  return value === null || value === undefined ? 'CAST(NULL AS VARCHAR)' : `'${value.replaceAll("'", "''")}'`;
+}
+
 /** Positional `$1..$n` binding for the parameter types the query builders
  *  emit. Anything else is a test bug, so it throws instead of guessing. */
 function bindParams(stmt: DuckDBPreparedStatement, params: readonly unknown[]): void {

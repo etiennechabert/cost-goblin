@@ -404,6 +404,30 @@ describe('DateRangePicker monthly and weekly modes', () => {
     }
   });
 
+  // A view that buckets the daily tier keeps the toggle, less the mode it
+  // has no data for.
+  it('keeps Monthly, Weekly and Daily with withoutHourly, and its presets stay daily', async () => {
+    const onChange = vi.fn<OnChange>();
+    render(
+      <CostApiProvider value={new MockCostApi()}>
+        <DateRangePicker value={getDefaultDateRange(2)} granularity="daily" onChange={onChange} withoutHourly lagDays={2} />
+      </CostApiProvider>,
+    );
+    const user = userEvent.setup();
+    const order = screen.getAllByRole('button')
+      .map(b => b.textContent)
+      .filter(text => ['Monthly', 'Weekly', 'Daily', 'Hourly'].includes(text));
+    expect(order).toEqual(['Monthly', 'Weekly', 'Daily']);
+
+    await user.click(screen.getByText('Last 30 days'));
+    await user.click(screen.getByText('Last 7 days'));
+    expect(onChange).toHaveBeenLastCalledWith(lastNDaysRange(7, 2), 'daily', 7);
+
+    // 2026-09-19 to 2026-10-19, widened to the weeks that hold those days.
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2026-09-14', end: '2026-10-25' }, 'weekly');
+  });
+
   it('lists the seven monthly presets, and none are available before the inventory loads "All synced data"', async () => {
     const { user } = renderMode('monthly', MARCH_TO_OCT_2026);
     await user.click(screen.getByRole('button', { name: /Mar 2026/ }));

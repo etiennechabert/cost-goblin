@@ -78,6 +78,33 @@ describe('DataTable sorting', () => {
     expect(names()).toEqual(['gamma', 'beta', 'Alpha']);
   });
 
+  it('sortUndefined: -1 keeps rows without a value below a real 0, both ways', async () => {
+    interface Rated { readonly name: string; readonly rate: number | undefined }
+    const rated: readonly Rated[] = [{ name: 'none', rate: undefined }, { name: 'zero', rate: 0 }, { name: 'half', rate: 0.5 }];
+    const cols: readonly TableColumn<Rated>[] = [
+      { id: 'name', header: 'Name', accessorFn: r => r.name },
+      { id: 'rate', header: 'Rate', accessorFn: r => r.rate, sortUndefined: -1 },
+    ];
+    function RatedTable() {
+      const [sorting, setSorting] = useState<SortingState>([{ id: 'rate', desc: true }]);
+      return <DataTable<Rated> data={rated} columns={cols} sorting={sorting} onSortingChange={setSorting} />;
+    }
+    render(<RatedTable />);
+    expect(names()).toEqual(['half', 'zero', 'none']);
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Rate/ }));
+    expect(names()).toEqual(['none', 'zero', 'half']);
+  });
+
+  it('fitRows caps the height instead of fixing it', () => {
+    const { unmount } = render(<DataTable<R> data={DATA} columns={COLS} height={300} />);
+    expect(screen.getByRole('table').parentElement?.style.height).toBe('300px');
+    unmount();
+    render(<DataTable<R> data={DATA} columns={COLS} height={300} fitRows />);
+    const box = screen.getByRole('table').parentElement;
+    expect(box?.style.height).toBe('');
+    expect(box?.style.maxHeight).toBe('300px');
+  });
+
   it('shift-click adds a multi-sort entry', async () => {
     const onChange = vi.fn();
     render(<Harness initial={[{ id: 'name', desc: false }]} onChange={onChange} />);
