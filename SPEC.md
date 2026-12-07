@@ -200,8 +200,8 @@ schema:
 | AWS | FOCUS 1.2 Data Export (Parquet) | S3 | MVP |
 | AWS | Cost Optimization Hub recommendations (Parquet) | S3 | MVP |
 | GCP | BigQuery FOCUS 1.2 export → GCS (via `scripts/gcp-focus-exporter`) | GCS → Parquet | MVP (v0.7) |
-| Azure | Cost Management FOCUS export, downloaded (Parquet/CSV) | A folder on this computer (`type: focus`) | MVP (v0.9); sync from Blob Storage: Maybe Later |
-| Any FOCUS 1.2 vendor | FOCUS 1.2 files (Parquet, CSV, gzipped CSV) | A folder on this computer (`type: focus`) | MVP (v0.9) |
+| Azure | Cost Management FOCUS export, downloaded (Parquet/CSV) | A folder on this computer (`type: focus`) | MVP (v0.10); sync from Blob Storage: Maybe Later |
+| Any FOCUS 1.2 vendor | FOCUS 1.2 files (Parquet, CSV, gzipped CSV) | A folder on this computer (`type: focus`) | MVP (v0.10) |
 
 **Providers are first-class (#516).** A workspace configures N provider
 *instances* — including N of the same type, e.g. two AWS payer accounts. Each
