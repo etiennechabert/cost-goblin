@@ -250,6 +250,18 @@ describe('FilterBar', () => {
     expect(onFilterChange).not.toHaveBeenCalled();
   });
 
+  it("drops what was ticked when another dimension's picker is opened, unless a click outside applies", async () => {
+    // A dashboard's bar applies on Apply only (the budget editor's sets
+    // applyOnOutsideClick; see budgets-view.test.tsx).
+    const { onFilterChange } = renderFilterBar();
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Team'));
+    await user.click(await screen.findByRole('checkbox', { name: 'data' }));
+    await user.click(screen.getByText('Service'));
+    expect(await screen.findByPlaceholderText('Search Service…')).toBeDefined();
+    expect(onFilterChange).not.toHaveBeenCalled();
+  });
+
   it('with allTickedIsNoFilter, filters on the one value listed when "only" asked for it, not when it was left ticked', async () => {
     // One team is tagged: the rows with no team are not in the list, so a
     // filter on that team is not the whole dimension.

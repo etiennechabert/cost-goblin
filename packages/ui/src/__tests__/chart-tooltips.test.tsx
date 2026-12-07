@@ -256,6 +256,25 @@ describe('BurndownChart', () => {
       expect(strokes(overMarks(container))).toEqual(['var(--color-negative)']);
       expect(container.querySelector('svg > circle')?.getAttribute('fill')).toBe('var(--color-negative)');
     });
+
+    it('keeps the days a spend was over the line on the chart after a credit brought it back under', async () => {
+      // $1,200 on day 2, then a $300 credit: $900 on day 4, heading for $950.
+      const credited = [
+        { dayIndex: 0, date: '2026-09-15', cumulative: 100 },
+        { dayIndex: 1, date: '2026-09-16', cumulative: 1200 },
+        { dayIndex: 3, date: '2026-09-18', cumulative: 900 },
+      ];
+      const { container } = renderChart(
+        <BurndownChart current={credited} totalDays={10} projected={950} projectedRange={{ low: 900, high: 980 }} budget={1000} periodStart="2026-09-15" title="Pacing" />,
+      );
+      await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 1 * DAY_PX);
+      // The copy clipped to the zone above the line is drawn: without it the
+      // line would stop at the budget and start again under it. The period is
+      // not over (spend and projection fit), so that stretch is not red.
+      expect(strokes(overMarks(container))).toEqual(['var(--color-warning)', 'var(--color-warning)']);
+      // The axis reaches the peak, not just the last day's total.
+      expect(container.querySelector('svg > text')?.textContent).toBe('$1.2k');
+    });
   });
 
   it('draws no range without a projection', async () => {

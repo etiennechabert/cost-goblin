@@ -9,16 +9,21 @@ import { isQueryCancelled } from '../query/cancellation.js';
 import { budgetStanding, monthRange } from './standing.js';
 
 /** A reader that answers a repeated read from the first one: every filtered
- *  budget asks for the same unfiltered days to find the workspace's newest. */
+ *  budget asks for the same unfiltered days to find the workspace's newest.
+ *  A read that failed is not kept: the failure can be the query engine's and
+ *  not the read's (it stopped and is restarting), and kept, it would be the
+ *  answer to every budget after the one that met it. */
 function memoized(read: DailyTotalsReader): DailyTotalsReader {
   const reads = new Map<string, ReturnType<DailyTotalsReader>>();
   return (range: DateRange, filters: FilterMap) => {
     const key = JSON.stringify([range.start, range.end, filters]);
-    let pending = reads.get(key);
-    if (pending === undefined) {
-      pending = read(range, filters);
-      reads.set(key, pending);
-    }
+    const kept = reads.get(key);
+    if (kept !== undefined) return kept;
+    const pending = read(range, filters);
+    reads.set(key, pending);
+    pending.catch(() => {
+      if (reads.get(key) === pending) reads.delete(key);
+    });
     return pending;
   };
 }

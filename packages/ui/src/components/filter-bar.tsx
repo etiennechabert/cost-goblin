@@ -53,10 +53,13 @@ interface FilterBarProps {
    *  listed: the rows with no value, and the values the list is cut before,
    *  are not in it, so that filter is not the whole dimension. */
   allTickedIsNoFilter?: boolean | undefined;
-  /** A click outside the bar applies what is ticked in the open picker,
-   *  where it otherwise drops it. For a bar inside a form with its own Save
-   *  (the budget editor): the click on Save is such a click, and the values
-   *  just ticked would be left out of what is saved. Escape still drops them. */
+  /** Leaving the open picker applies what is ticked in it, where it is
+   *  otherwise dropped: a click outside the bar, the focus moving out of it,
+   *  or a click on another dimension of it. For a bar inside a form with its
+   *  own Save (the budget editor): the click on Save is such a click, and
+   *  the values just ticked would be left out of what is saved. Escape,
+   *  Cancel and a second click on the picker's own dimension still drop
+   *  them. */
   applyOnOutsideClick?: boolean | undefined;
 }
 
@@ -95,6 +98,15 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
     return () => { document.removeEventListener('mousedown', handleClickOutside); };
   }, []);
 
+  /** The focus moving from the bar to something outside it (Tab to the
+   *  form's Save) leaves the open picker as a click there does. A blur with
+   *  nowhere to go is not that: the window lost the focus, or the focused
+   *  element went away with the picker. */
+  function handleFocusLeft(e: React.FocusEvent<HTMLDivElement>) {
+    if (applyOnOutsideClick !== true || openDimId === null) return;
+    if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) leavePickerRef.current();
+  }
+
   // Escape closes the open picker from anywhere in the bar, not only from the
   // search box: a click on a value leaves the focus on its checkbox. In a
   // dialog (the budget editor) the key would otherwise close the dialog, and
@@ -111,15 +123,26 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
     return () => { document.removeEventListener('keydown', handleEscape); };
   }, [openDimId]);
 
-  function withoutFilter(dimId: DimensionId): FilterMap {
+  function withoutFilter(dimId: DimensionId, from: FilterMap = filters): FilterMap {
     const next: Partial<Record<DimensionId, readonly TagValue[]>> = {};
     for (const dim of dimensions) {
       const id = getDimensionId(dim);
       if (id === dimId) continue;
-      const val = filters[id];
+      const val = from[id];
       if (val !== undefined) next[id] = val;
     }
     return next;
+  }
+
+  /** The filters once what is ticked in `dimId`'s open picker is applied. */
+  function filtersWithDraft(dimId: DimensionId): FilterMap {
+    const unfiltered = (filters[dimId] ?? []).length === 0;
+    const everyValueTicked = dropdown.status === 'ready' && dropdown.values.length === draft.length
+      && dropdown.values.every(v => draft.includes(v.value));
+    if (draft.length === 0 || (allTickedIsNoFilter === true && unfiltered && everyValueTicked && !draftIsOnly)) {
+      return withoutFilter(dimId);
+    }
+    return { ...filters, [dimId]: draft.map(v => asTagValue(v)) };
   }
 
   function handleChipClick(dimId: DimensionId) {
@@ -130,16 +153,26 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
       return;
     }
 
+    // Another dimension's picker is still open. Where a click outside the
+    // bar applies it, so does moving on to the next dimension: in a form
+    // with its own Save, the values ticked for the first would otherwise be
+    // left out without a word. The next picker opens on the filters as they
+    // are once the first is applied.
+    const current = applyOnOutsideClick === true && openDimId !== null && dropdown.status === 'ready'
+      ? filtersWithDraft(openDimId)
+      : filters;
+    if (current !== filters) onFilterChange(current);
+
     setOpenDimId(dimId);
     setSearch('');
-    setDraft([...(filters[dimId] ?? [])]);
+    setDraft([...(current[dimId] ?? [])]);
     setDraftIsOnly(false);
     setDropdown({ status: 'loading' });
 
-    const filtersWithoutThis = withoutFilter(dimId);
+    const filtersWithoutThis = withoutFilter(dimId, current);
     const thisRequestId = ++requestIdRef.current;
 
-    const noActiveFilter = filters[dimId] === undefined || filters[dimId].length === 0;
+    const noActiveFilter = current[dimId] === undefined || current[dimId].length === 0;
     getFilterValues(dimId, filtersWithoutThis).then(
       (values) => {
         if (thisRequestId !== requestIdRef.current) return;
@@ -160,26 +193,29 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
     );
   }
 
+  /** Closes the open picker when the filter it edits was just cleared from
+   *  the bar (`cleared`: that dimension, or `all`), where leaving the picker
+   *  applies what is ticked in it: the ticks are the filter as it was, and
+   *  the next click outside would put the cleared filter back. */
+  function closePickerOfCleared(cleared: DimensionId | 'all') {
+    if (applyOnOutsideClick === true && openDimId !== null && (cleared === 'all' || cleared === openDimId)) handleClose();
+  }
+
   function handleClearFilter(dimId: DimensionId, e: React.MouseEvent) {
     e.stopPropagation();
     onFilterChange(withoutFilter(dimId));
+    closePickerOfCleared(dimId);
   }
 
   function handleClearFilterKey(dimId: DimensionId, e: React.KeyboardEvent) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.stopPropagation();
     onFilterChange(withoutFilter(dimId));
+    closePickerOfCleared(dimId);
   }
 
   function handleApply(dimId: DimensionId) {
-    const unfiltered = (filters[dimId] ?? []).length === 0;
-    const everyValueTicked = dropdown.status === 'ready' && dropdown.values.length === draft.length
-      && dropdown.values.every(v => draft.includes(v.value));
-    if (draft.length === 0 || (allTickedIsNoFilter === true && unfiltered && everyValueTicked && !draftIsOnly)) {
-      onFilterChange(withoutFilter(dimId));
-    } else {
-      onFilterChange({ ...filters, [dimId]: draft.map(v => asTagValue(v)) });
-    }
+    onFilterChange(filtersWithDraft(dimId));
     setOpenDimId(null);
     setDropdown({ status: 'closed' });
     setSearch('');
@@ -208,11 +244,13 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
 
   function handleClearAll() {
     onFilterChange({});
+    closePickerOfCleared('all');
   }
 
   function handleResetDefaults() {
     if (defaults === undefined) return;
     onFilterChange(defaults);
+    closePickerOfCleared('all');
   }
 
   function chipLabel(dim: Dimension, active: readonly TagValue[] | undefined): string {
@@ -226,7 +264,7 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
   }
 
   return (
-    <div ref={containerRef} className="relative flex flex-wrap items-center gap-2">
+    <div ref={containerRef} onBlur={handleFocusLeft} className="relative flex flex-wrap items-center gap-2">
       {dimensions.map((dim) => {
         const dimId = getDimensionId(dim);
         const activeValues = filters[dimId];

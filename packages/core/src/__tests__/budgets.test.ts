@@ -231,6 +231,22 @@ describe('computeBudgetStatuses', () => {
     expect(result.statuses[1]?.status.kind).toBe('forecast');
   });
 
+  it('asks again for a shared read that failed, so one failure is one budget\'s', async () => {
+    // The unfiltered days fail once (the query engine restarting, say): the
+    // budget that asked reports it, and the next one asks again.
+    let failed = false;
+    const { read, reads } = reader((filters) => {
+      if (Object.keys(filters).length > 0 || failed) return undefined;
+      failed = true;
+      return new Error('The query engine stopped unexpectedly');
+    });
+    const budgets = ['a', 'b'].map(id => budget({ id, filters: { [asDimensionId('tag_team')]: [asTagValue(id)] } }));
+    const result = await computeBudgetStatuses({ budgets, month: '2026-06', cutoff }, read);
+    expect(result.statuses[0]?.status).toEqual({ kind: 'error', message: 'The query engine stopped unexpectedly' });
+    expect(result.statuses[1]?.status.kind).toBe('forecast');
+    expect(reads.filter(r => !r.filtered)).toHaveLength(2);
+  });
+
   it('rejects as a whole when a read was cancelled', async () => {
     const { read } = reader(() => new Error(`Error invoking remote method 'query:daily-costs': Error: ${QUERY_CANCELLED_MESSAGE}`));
     await expect(computeBudgetStatuses({ budgets: [budget()], month: '2026-06', cutoff }, read)).rejects.toThrow(QUERY_CANCELLED_MESSAGE);

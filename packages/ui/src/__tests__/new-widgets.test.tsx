@@ -188,6 +188,17 @@ describe('burndown widget forecast', () => {
     return render(burndown(api, dateRange, previousDateRange, options));
   }
 
+  /** Days that differ: with 18 days left at the $100 median day, the low and
+   *  high days of the last four weeks put the month at $2.7k to $4.0k around
+   *  $3.1k. */
+  class UnevenDaysApi extends FlatDailyApi {
+    override async queryForecast(params: ForecastParams): Promise<ForecastResult> {
+      const result = await super.queryForecast(params);
+      if (result.forecast.status !== 'projected') return result;
+      return { ...result, forecast: { ...result.forecast, lowRate: asDollars(80), highRate: asDollars(150) } };
+    }
+  }
+
   it('paces This month over the whole month: projected to its last day, against last month', async () => {
     const api = new FlatDailyApi('2026-03-13');
     const { container } = renderBurndown(api, MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
@@ -205,14 +216,6 @@ describe('burndown widget forecast', () => {
   });
 
   it('writes the likely range beside the projection, and outlines it on the chart', async () => {
-    // Days that differ: the low and high days of the last four weeks.
-    class UnevenDaysApi extends FlatDailyApi {
-      override async queryForecast(params: ForecastParams): Promise<ForecastResult> {
-        const result = await super.queryForecast(params);
-        if (result.forecast.status !== 'projected') return result;
-        return { ...result, forecast: { ...result.forecast, lowRate: asDollars(80), highRate: asDollars(150) } };
-      }
-    }
     const { container } = renderBurndown(new UnevenDaysApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
     // $1,300 so far, then 18 days left at $80, $100 or $150.
     expect(await findBurndownSubtitle('Projected $3.1k · likely $2.7k to $4.0k · $100.00 over')).toBeDefined();
@@ -222,13 +225,6 @@ describe('burndown widget forecast', () => {
 
   it('says in the header how the period stands against its budget', async () => {
     // $1,300 so far, then 18 days left at $80, $100 or $150: $2.7k to $4.0k around $3.1k.
-    class UnevenDaysApi extends FlatDailyApi {
-      override async queryForecast(params: ForecastParams): Promise<ForecastResult> {
-        const result = await super.queryForecast(params);
-        if (result.forecast.status !== 'projected') return result;
-        return { ...result, forecast: { ...result.forecast, lowRate: asDollars(80), highRate: asDollars(150) } };
-      }
-    }
     const gap = (): HTMLElement => screen.getByTestId('burndown-budget-gap');
 
     // The projection fits, the high end of its range does not: at risk.

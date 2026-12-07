@@ -328,29 +328,43 @@ export function Budgets() {
     return null;
   }, [statuses]);
 
-  async function save(next: readonly Budget[]): Promise<void> {
-    const nextConfig: BudgetsConfig = { budgets: next };
-    await api.saveBudgets(nextConfig);
-    setSaved(nextConfig);
-    // A delete that failed earlier is not what the list shows any more.
-    setDeleteError(null);
+  // A delete is saved after its confirmation has closed, with the list still
+  // on screen as it was. A second change made before that save settled was
+  // worked out from that list, and its own save wrote the deleted budget
+  // back. So the saves run one after another, and each applies its change to
+  // what the save before it wrote, which the page may not have rendered yet.
+  const writtenRef = useRef<readonly Budget[] | null>(null);
+  const savesRef = useRef<Promise<void>>(Promise.resolve());
+
+  function save(change: (budgets: readonly Budget[]) => readonly Budget[]): Promise<void> {
+    const listed = config?.budgets ?? [];
+    const run = async (): Promise<void> => {
+      const nextConfig: BudgetsConfig = { budgets: change(writtenRef.current ?? listed) };
+      await api.saveBudgets(nextConfig);
+      writtenRef.current = nextConfig.budgets;
+      setSaved(nextConfig);
+      // A delete that failed earlier is not what the list shows any more.
+      setDeleteError(null);
+    };
+    const result = savesRef.current.then(run);
+    // A save that was refused does not hold back the one after it.
+    savesRef.current = result.catch(() => undefined);
+    return result;
   }
 
   async function saveEdited(budget: Budget): Promise<void> {
-    const budgets = config?.budgets ?? [];
-    const exists = budgets.some(b => b.id === budget.id);
-    await save(exists ? budgets.map(b => (b.id === budget.id ? budget : b)) : [...budgets, budget]);
+    await save(budgets => (budgets.some(b => b.id === budget.id) ? budgets.map(b => (b.id === budget.id ? budget : b)) : [...budgets, budget]));
     setEditing({ kind: 'none' });
   }
 
   async function saveSuggested(suggested: readonly Budget[]): Promise<void> {
-    await save([...(config?.budgets ?? []), ...suggested]);
+    await save(budgets => [...budgets, ...suggested]);
     setEditing({ kind: 'none' });
   }
 
   function confirmDelete(budget: Budget): void {
     setEditing({ kind: 'none' });
-    save((config?.budgets ?? []).filter(b => b.id !== budget.id)).catch((err: unknown) => {
+    save(budgets => budgets.filter(b => b.id !== budget.id)).catch((err: unknown) => {
       setDeleteError({ what: 'the budget', message: err instanceof Error ? err.message : String(err) });
     });
   }
@@ -358,7 +372,7 @@ export function Budgets() {
   /** One save for every ticked budget. A refused save leaves them ticked. */
   function confirmDeleteMany(ids: ReadonlySet<string>): void {
     setEditing({ kind: 'none' });
-    save((config?.budgets ?? []).filter(b => !ids.has(b.id))).then(
+    save(budgets => budgets.filter(b => !ids.has(b.id))).then(
       () => { setSelection(null); },
       (err: unknown) => { setDeleteError({ what: 'the budgets', message: err instanceof Error ? err.message : String(err) }); },
     );

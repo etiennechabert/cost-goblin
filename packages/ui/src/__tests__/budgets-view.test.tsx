@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { asDimensionId, asDollars, asTagValue } from '@costgoblin/core/browser';
@@ -306,8 +306,10 @@ describe('Budgets page', () => {
   describe('filter pickers in the dialog', () => {
     class TeamsApi extends FlatDailyApi {
       readonly filterRanges: ({ start: string; end: string } | undefined)[] = [];
-      override getFilterValues(_dimensionId?: string, _filters?: Record<string, readonly string[]>, dateRange?: { start: string; end: string }) {
+      readonly filterCalls: { dimensionId: string | undefined; filters: Record<string, readonly string[]> | undefined }[] = [];
+      override getFilterValues(dimensionId?: string, filters?: Record<string, readonly string[]>, dateRange?: { start: string; end: string }) {
         this.filterRanges.push(dateRange);
+        this.filterCalls.push({ dimensionId, filters });
         return Promise.resolve([{ value: 'payments', label: 'payments', count: 500 }, { value: 'search', label: 'search', count: 100 }]);
       }
     }
@@ -354,6 +356,62 @@ describe('Budgets page', () => {
       await user.click(dialog.getByRole('button', { name: 'Save' }));
       await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
       expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({ tag_team: ['payments'] });
+    });
+
+    it('saves the values ticked in a picker the focus left for Save, with no click', async () => {
+      const flat = new TeamsApi('2026-03-13');
+      const user = userEvent.setup();
+      const dialog = await completeDialog(flat, user);
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      const search = await dialog.findByRole('checkbox', { name: 'search' });
+      search.focus();
+      await user.keyboard(' ');
+      // From the keyboard there is no click outside the bar: Tab takes the
+      // focus on to Save, and Enter submits.
+      const save = dialog.getByRole('button', { name: 'Save' });
+      act(() => { save.focus(); });
+      expect(screen.queryByPlaceholderText('Search Team…')).toBeNull();
+      await user.keyboard('{Enter}');
+      await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+      expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({ tag_team: ['payments'] });
+    });
+
+    it("saves the values ticked in a picker left for another dimension's", async () => {
+      const flat = new TeamsApi('2026-03-13');
+      const user = userEvent.setup();
+      const dialog = await completeDialog(flat, user);
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      await user.click(await dialog.findByRole('checkbox', { name: 'search' }));
+      // On to the next dimension without the picker's own Apply: the click is
+      // inside the bar, and used to drop what was ticked for the team.
+      await user.click(dialog.getByRole('button', { name: 'Service' }));
+      expect(await dialog.findByPlaceholderText('Search Service…')).toBeDefined();
+      expect(dialog.getByRole('button', { name: 'Team: payments' })).toBeDefined();
+      // The next picker lists its values under the filter just applied.
+      await waitFor(() => { expect(flat.filterCalls.at(-1)).toEqual({ dimensionId: 'service', filters: { tag_team: ['payments'] } }); });
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+      // The service picker was left untouched, with every value ticked: no filter.
+      expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({ tag_team: ['payments'] });
+    });
+
+    it('keeps a filter cleared while its picker was open out of what Save writes', async () => {
+      const flat = new TeamsApi('2026-03-13');
+      flat.budgets = { budgets: [budget('pay', 'Payments', 700, 'payments')] };
+      const user = userEvent.setup();
+      renderBudgets(flat);
+      await user.click(await screen.findByRole('button', { name: 'Edit Payments' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Edit budget' }));
+      // The picker opens with the budget's team ticked. Clearing the filter
+      // from its chip leaves nothing of the picker to apply: the click on
+      // Save used to put the team back.
+      await user.click(dialog.getByRole('button', { name: 'Team: payments' }));
+      await dialog.findByRole('checkbox', { name: 'payments' });
+      await user.click(dialog.getByRole('button', { name: 'Clear Team filter' }));
+      expect(screen.queryByPlaceholderText('Search Team…')).toBeNull();
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+      expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({});
     });
 
     it('drops what was ticked in a picker left with Escape', async () => {
@@ -437,6 +495,34 @@ describe('Budgets page', () => {
     await user.click(within(await screen.findByRole('dialog', { name: 'Delete "Payments"?' })).getByRole('button', { name: 'Delete' }));
     await waitFor(() => { expect(flat.savedBudgets).toEqual([{ budgets: [budget('all', 'Whole company', 3000)] }]); });
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Payments' })).toBeNull(); });
+  });
+
+  it('works a delete out from what the delete before it left, when that one is still being saved', async () => {
+    /** A save that goes through when the test lets it. */
+    class SlowSaveApi extends FlatDailyApi {
+      readonly releases: (() => void)[] = [];
+      override saveBudgets(config: BudgetsConfig): Promise<void> {
+        return new Promise<void>((resolve) => { this.releases.push(resolve); }).then(() => super.saveBudgets(config));
+      }
+    }
+    const flat = new SlowSaveApi('2026-03-13');
+    flat.budgets = { budgets: [budget('all', 'Whole company', 3000), budget('pay', 'Payments', 700, 'payments'), budget('tight', 'Tight', 1000)] };
+    const user = userEvent.setup();
+    renderBudgets(flat);
+    await user.click(await screen.findByRole('button', { name: 'Delete Payments' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete "Payments"?' })).getByRole('button', { name: 'Delete' }));
+    // Payments is still listed while its delete is being saved. Worked out
+    // from that list, the next delete would write Payments back.
+    await user.click(screen.getByRole('button', { name: 'Delete Tight' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete "Tight"?' })).getByRole('button', { name: 'Delete' }));
+    // One save at a time: the second starts once the first went through.
+    await waitFor(() => { expect(flat.releases).toHaveLength(1); });
+    flat.releases[0]?.();
+    await waitFor(() => { expect(flat.releases).toHaveLength(2); });
+    flat.releases[1]?.();
+    await waitFor(() => { expect(flat.savedBudgets).toHaveLength(2); });
+    expect(flat.savedBudgets.map(saved => saved.budgets.map(b => b.id))).toEqual([['all', 'tight'], ['all']]);
+    await waitFor(() => { expect(screen.getAllByTestId('budget-card')).toHaveLength(1); });
   });
 
   it('reports a budgets.yaml that does not load, and loads it on retry', async () => {

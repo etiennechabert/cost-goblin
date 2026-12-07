@@ -66,6 +66,13 @@ interface BudgetView {
   readonly reachesOver: boolean;
 }
 
+/** The highest running total of a period, or 0 without one. A credit or a
+ *  refund lowers the running total, so the last day's is not always the
+ *  highest. */
+function peakOf(points: readonly CumulativePoint[] | null | undefined): number {
+  return (points ?? []).reduce((peak, p) => Math.max(peak, p.cumulative), 0);
+}
+
 function budgetView({ budget, current, projected, projectedRange }: BurndownChartProps): BudgetView | null {
   if (budget === undefined || budget <= 0) return null;
   const spent = current.at(-1)?.cumulative ?? 0;
@@ -75,7 +82,10 @@ function budgetView({ budget, current, projected, projectedRange }: BurndownChar
   return {
     line: budget,
     overColor: spent > budget || end > budget ? OVER_COLOR : AT_RISK_COLOR,
-    reachesOver: Math.max(spent, end, high) > budget,
+    // The spend's highest day counts too: a spend that went over the line
+    // before a credit brought it back is drawn only in the copy clipped to
+    // the zone above the line.
+    reachesOver: Math.max(peakOf(current), end, high) > budget,
   };
 }
 
@@ -198,10 +208,11 @@ function BurndownSvg(props: BurndownChartProps & { readonly width: number }) {
   const lastDay = Math.max(totalDays - 1, 1);
 
   const curMax = current.length > 0 ? (current.at(-1)?.cumulative ?? 0) : 0;
-  const prevMax = previous && previous.length > 0 ? (previous.at(-1)?.cumulative ?? 0) : 0;
   const hasProjection = projected !== null && projected !== undefined;
   const rangeHigh = hasProjection && projectedRange !== undefined ? projectedRange.high : 0;
-  const yMax = Math.max(curMax, prevMax, projected ?? 0, rangeHigh, view === null ? 0 : view.line * BUDGET_HEADROOM, 1);
+  // Each line's highest day, not its last: a line a credit brought down
+  // would otherwise run off the top of the plot.
+  const yMax = Math.max(peakOf(current), peakOf(previous), projected ?? 0, rangeHigh, view === null ? 0 : view.line * BUDGET_HEADROOM, 1);
 
   const xOf = (idx: number): number => PAD_LEFT + (idx / lastDay) * innerW;
   const yOf = (v: number): number => baseline - (v / yMax) * plotH;
