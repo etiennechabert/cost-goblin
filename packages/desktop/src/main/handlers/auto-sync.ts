@@ -139,6 +139,8 @@ export function registerAutoSyncHandlers(app: AppContext): void {
             } else {
               app.warmupBase();
             }
+            // After the re-roll above: what did the new days bring?
+            if (t === 'daily') app.scanDigest();
           }
           return result;
         } catch (err: unknown) {

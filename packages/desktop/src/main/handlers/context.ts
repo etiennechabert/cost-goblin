@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { stringify } from 'yaml';
 import type { DuckDBClient, RawRow } from '../duckdb-client.js';
 import type { SupervisedDuckDBClient } from '../duckdb-supervisor.js';
@@ -11,6 +12,7 @@ import { PeriodDayIndex } from '../period-day-index.js';
 import { isQueryEngineUnavailable } from '../query-engine-errors.js';
 import { traceRootSpan, traceSpan, SPAN_OP, type SpanOptions } from '../telemetry/tracing.js';
 import { BaselineStore, type BaselineEngineDeps } from '../baselines-store.js';
+import { DigestStore } from '../digest-store.js';
 import {
   applyRegionFriendlyNames,
   dimensionIdSet,
@@ -176,6 +178,12 @@ export interface AppContext {
   /** Re-discover + recompute all baselines (fire-and-forget). Hooked into the
    *  post-sync rollup-maintenance step. */
   readonly recomputeBaselines: () => void;
+  /** The "What changed" digest, and what its scans already announced. */
+  readonly digestStore: DigestStore;
+  /** Look for unusual spend in what a daily sync just pulled, once the
+   *  rollup re-roll that sync started has settled (fire-and-forget). The
+   *  store announces what is new to its `onFound` listeners. */
+  readonly scanDigest: () => void;
   readonly runQuery: (sql: string) => Promise<RawRow[]>;
   readonly runPreparedQuery: (sql: string, params: readonly unknown[], materialized?: boolean) => Promise<RawRow[]>;
   readonly invalidateConfig: () => void;
@@ -634,6 +642,13 @@ export function createAppContext(ctx: IpcContext): AppContext {
     });
   };
 
+  // The same query, never kept in the result cache: for the digest's scans.
+  // One returns a row per dimension value per day (tens of thousands of rows
+  // on a large workspace), and the cache is bounded by entries, not by size:
+  // stepping through a year of weeks would hold them all in this process.
+  const runUncachedPreparedQuery = (sql: string, params: readonly unknown[], materialized?: boolean): Promise<RawRow[]> =>
+    dedup(`${sql}\0${JSON.stringify(params)}`, () => traceSpan(PREPARED_QUERY_SPAN, () => wrappedRunPreparedQuery(sql, params, materialized)));
+
   // Full build-affecting shape signature for an arbitrary dimensions config.
   // The single source of truth for both the built rollup's signature (via
   // getRollupShape) and the what-if estimate's "does this grain match what's
@@ -821,6 +836,14 @@ export function createAppContext(ctx: IpcContext): AppContext {
     }
   }
 
+  // The re-rolls the syncs so far started, so a digest scan can wait for the
+  // partitions it is about to read. Never rejects: a re-roll logs its failure.
+  let rollupMaintenance: Promise<void> = Promise.resolve();
+  function maintainRollup(changedPeriods: readonly string[]): void {
+    const settled = Promise.all([rollupMaintenance, maintainRollupForPeriods(changedPeriods)]);
+    rollupMaintenance = settled.then(() => undefined, () => undefined);
+  }
+
   let warmupInFlight: Promise<void> = Promise.resolve();
   function triggerWarmup(): void {
     // This warmup is the one a failure on cost-scope.yaml was waiting for:
@@ -857,6 +880,25 @@ export function createAppContext(ctx: IpcContext): AppContext {
     runPreparedQuery,
     rollupStore,
   };
+
+  const digestStore = new DigestStore({
+    dataDir: ctx.dataDir,
+    statePath: join(ctx.stateDir, 'digest.json'),
+    now: ctx.now,
+    getQueryProviders,
+    getQueryDimensions,
+    getQueryCostScope,
+    getAccountMap,
+    getAccountReverseMap,
+    getOrgAccountsPath,
+    runPreparedQuery: runUncachedPreparedQuery,
+    rollupStore,
+  });
+  function scanDigest(): void {
+    void rollupMaintenance
+      .then(() => digestStore.scan())
+      .catch((err: unknown) => { logger.warn(`digest: scan failed: ${err instanceof Error ? err.message : String(err)}`); });
+  }
 
   return {
     ctx,
@@ -897,7 +939,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     // Both follow a sync that changed data, which is also when a `focus`
     // provider's account names change: read them again.
     warmupBase: () => { forgetAccountNames(); resultCache.clear(); triggerWarmup(); },
-    maintainRollup: (changedPeriods: readonly string[]) => { forgetAccountNames(); void maintainRollupForPeriods(changedPeriods); },
+    maintainRollup: (changedPeriods: readonly string[]) => { forgetAccountNames(); maintainRollup(changedPeriods); },
     pauseRollupBuilds: () => { rollupBuildsPaused = true; },
     resumeRollupBuilds: () => {
       rollupBuildsPaused = false;
@@ -908,6 +950,8 @@ export function createAppContext(ctx: IpcContext): AppContext {
     baselineStore,
     baselineEngineDeps,
     recomputeBaselines: () => { void baselineStore.recompute(baselineEngineDeps); },
+    digestStore,
+    scanDigest,
     awaitWarmup: async (timeoutMs: number): Promise<boolean> => {
       await awaitWithTimeout(warmupInFlight, timeoutMs);
       return rollupStore.isReady();

@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { CostTrends, MissingTags, Savings, Commitments, Baselines, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, ExplorerView, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
-import type { NavItem, SettingsTabId } from '@costgoblin/ui';
+import { CostTrends, WhatChanged, MissingTags, Savings, Commitments, Baselines, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, ExplorerView, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
+import type { DigestTarget, NavItem, SettingsTabId } from '@costgoblin/ui';
 import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn } from '@costgoblin/core/browser';
-import { Download, RefreshCw, TrendingUp, Lightbulb, BadgePercent, Tag, Search, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
+import { Activity, Download, RefreshCw, TrendingUp, Lightbulb, BadgePercent, Tag, Search, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
 import { DebugPanel, useDebugBadge } from './debug-panel.js';
 import { DashboardsSidebar, resolveLastDashboard } from './dashboards-sidebar.js';
 import { SyncStatusButton, type SyncActivity, type SyncTier } from './top-menu/sync-status-button.js';
@@ -72,6 +72,9 @@ type View =
   | { page: 'setup' }
   | { page: 'custom'; viewId: string; initialFilter?: FilterMap }
   | { page: 'trends' }
+  // `opened` re-keys the page when a clicked notification names a period
+  // while it is already open, so it moves there.
+  | { page: 'digest'; target?: DigestTarget; opened?: number }
   | { page: 'missing-tags' }
   | { page: 'savings' }
   | { page: 'commitments' }
@@ -87,6 +90,7 @@ interface AnalyticalNavItem {
 }
 
 const ANALYTICAL_NAV: readonly AnalyticalNavItem[] = [
+  { id: 'digest', label: 'Digest', description: 'Unusual days and the biggest moves', Icon: Activity },
   { id: 'trends', label: 'Trends', description: 'Period-over-period changes', Icon: TrendingUp },
   { id: 'savings', label: 'Findings', description: 'Savings recommendations', Icon: Lightbulb },
   { id: 'commitments', label: 'Commitments', description: 'Reservation and savings plan coverage', Icon: BadgePercent },
@@ -595,6 +599,7 @@ function AppShell(): React.JSX.Element {
   const [rollupStatus, setRollupStatus] = useState<RollupStatus>({ state: 'idle' });
   const [engineStatus, setEngineStatus] = useState<QueryEngineStatus>({ state: 'running', restartedAt: null, rollupBuildsPaused: false });
   const [baselineStatus, setBaselineStatus] = useState<BaselineRecomputeStatus>({ state: 'idle', lastRun: null });
+  const [digestUnseen, setDigestUnseen] = useState(0);
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
   const [appVersion, setAppVersion] = useState('');
   const [devBranch, setDevBranch] = useState<string | null>(null);
@@ -682,6 +687,23 @@ function AppShell(): React.JSX.Element {
     globalThis.costgoblinEngine.getStatus().then(setEngineStatus).catch(() => undefined);
     return unsubscribe;
   }, []);
+
+  // The scan after a sync leaves a count of unusual increases the user has
+  // not opened the page for; a clicked notification asks for a period.
+  useEffect(() => {
+    api.getDigestStatus().then(status => { setDigestUnseen(status.unseen); }).catch(() => undefined);
+    return api.subscribeDigest((event) => {
+      if (event.type === 'status') {
+        setDigestUnseen(event.status.unseen);
+        return;
+      }
+      confirmLeave(() => {
+        api.cancelPendingQueries().catch(() => undefined);
+        setSettingsTab(null);
+        setView({ page: 'digest', target: { granularity: event.granularity, day: event.day }, opened: Date.now() });
+      });
+    });
+  }, [api, confirmLeave]);
 
   useEffect(() => {
     const apply = (status: BaselineRecomputeStatus): void => { setBaselineStatus(status); };
@@ -1011,6 +1033,7 @@ function AppShell(): React.JSX.Element {
       setSettingsTab(null);
       switch (id) {
         case 'trends': setView({ page: 'trends' }); break;
+        case 'digest': setView({ page: 'digest' }); break;
         case 'missing-tags': setView({ page: 'missing-tags' }); break;
         case 'savings': setView({ page: 'savings' }); break;
         case 'commitments': setView({ page: 'commitments' }); break;
@@ -1180,6 +1203,7 @@ function AppShell(): React.JSX.Element {
     if (settingsTab !== null) return null;
     if (view.page === 'custom') return shownViewId(view.viewId);
     if (view.page === 'trends') return 'trends';
+    if (view.page === 'digest') return 'digest';
     if (view.page === 'missing-tags') return 'missing-tags';
     if (view.page === 'savings') return 'savings';
     if (view.page === 'commitments') return 'commitments';
@@ -1373,17 +1397,21 @@ function AppShell(): React.JSX.Element {
             {ANALYTICAL_NAV.map((item) => {
               const Icon = item.Icon;
               const isActive = active === item.id;
+              // New findings wait on the page until it is opened.
+              const hasNews = item.id === 'digest' && digestUnseen > 0 && !isActive;
+              const inactiveLabel = hasNews ? `${item.label}, new findings` : item.label;
               return (
                 <ButtonTooltip key={item.id} name={item.label} description={item.description}>
                   <button
                     type="button"
                     onClick={() => { handleNavClick(item.id); }}
-                    className={navButtonClass(isActive)}
+                    className={`relative ${navButtonClass(isActive)}`}
                     aria-current={isActive ? 'page' : undefined}
-                    aria-label={isActive ? undefined : item.label}
+                    aria-label={isActive ? undefined : inactiveLabel}
                   >
                     <Icon size={isActive ? 14 : 18} />
                     {isActive && item.label}
+                    {hasNews && <span data-testid="digest-news" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-accent" />}
                   </button>
                 </ButtonTooltip>
               );
@@ -1556,6 +1584,11 @@ function AppShell(): React.JSX.Element {
             {view.page === 'trends' && (
               <Profiler id="trends" onRender={onPerfRender}>
                 <CostTrends onEntityClick={handleEntityClick} rollupStatus={rollupStatus} />
+              </Profiler>
+            )}
+            {view.page === 'digest' && (
+              <Profiler id="digest" onRender={onPerfRender}>
+                <WhatChanged key={view.opened ?? 0} target={view.target} onEntityClick={handleEntityClick} rollupStatus={rollupStatus} />
               </Profiler>
             )}
             {view.page === 'missing-tags' && (

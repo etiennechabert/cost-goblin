@@ -1211,6 +1211,89 @@ export function buildDailyCostsQuery(
   return { sql, params: qb.build().params };
 }
 
+/** The most dimensions one digest scan groups by. Each adds a grouping set
+ *  to a single pass over the source. */
+export const MAX_DIGEST_SCAN_DIMENSIONS = 24;
+
+export interface DigestScanParams {
+  readonly dateRange: DateRange;
+  /** The dimensions to break each day down by, one after the other (not
+   *  crossed). */
+  readonly dimensionIds: readonly DimensionId[];
+  /** Keep a dimension value only when its costs over the range, sign
+   *  dropped, add up to at least this many dollars … */
+  readonly minEntityTotal: number;
+  /** … and to at least this share of the range's median day. A value that
+   *  cannot reach the smallest change the digest lists cannot move by it
+   *  either, so the floor drops nothing the digest would show while keeping
+   *  a dimension of many small values from flooding the result. */
+  readonly minEntityShare: number;
+}
+
+/** The output column holding dimension `index`'s value in a digest scan row. */
+export function digestScanColumn(index: number): string {
+  return `d${String(index)}`;
+}
+
+/** Per-day cost for every value of every listed dimension, plus the per-day
+ *  total, in ONE pass over the source (GROUPING SETS): N separate queries
+ *  would scan the raw files N times where no rollup serves the range.
+ *
+ *  A row carries a value in exactly one `d<i>` column (`digestScanColumn`),
+ *  the dimension it belongs to; the others are NULL. A row with every `d<i>`
+ *  NULL is the day's total. Values are read through `groupValueSql`, so a
+ *  missing value is '' and never NULL. */
+export function buildDigestScanQuery(
+  params: DigestScanParams,
+  opts: QueryContextOptions,
+): ParameterizedQuery {
+  if (params.dimensionIds.length > MAX_DIGEST_SCAN_DIMENSIONS) {
+    throw new SecurityError(`A digest scan groups by at most ${String(MAX_DIGEST_SCAN_DIMENSIONS)} dimensions.`);
+  }
+  assertFiniteNumber(params.minEntityTotal, 'minEntityTotal');
+  assertFiniteNumber(params.minEntityShare, 'minEntityShare');
+  const resolved = params.dimensionIds.map((id) => resolveField(id, opts.dimensions));
+  const columns = resolved.map((_, i) => digestScanColumn(i));
+  const projections = resolved.map((r, i) => `CAST(${groupValueSql(r)} AS VARCHAR) AS ${digestScanColumn(i)}`);
+  // Grouping sets are more than a plain GROUP BY: DuckDB keeps the
+  // short-description join under them, so the source has that column only
+  // when a dimension of the scan reads it.
+  const { qb, exclusionClauses, source } = setupQuery({ filters: {}, dateRange: params.dateRange }, 'daily', opts, undefined, projections);
+  const where = [buildDateRangeWhere(qb, params.dateRange), ...exclusionClauses];
+  const sets = ['(usage_day)', ...columns.map((c) => `(usage_day, ${c})`)];
+  const minTotal = qb.addParam(params.minEntityTotal);
+  const minShare = qb.addParam(params.minEntityShare);
+  const columnList = columns.map((c) => `, ${c}`).join('');
+  // The day's total is its own partition (every d<i> NULL) and is always
+  // kept: it marks the day as one that has data.
+  const isTotal = columns.length === 0 ? 'TRUE' : columns.map((c) => `${c} IS NULL`).join(' AND ');
+  const partition = columns.length === 0 ? '' : `PARTITION BY ${columns.join(', ')}`;
+
+  const sql = `
+    WITH base AS (
+      SELECT usage_date AS usage_day${projections.map((p) => `, ${p}`).join('')}, cost
+      FROM ${source}
+      WHERE ${where.join(' AND ')}
+    ),
+    per_day AS (
+      SELECT usage_day::VARCHAR AS date${columnList}, SUM(cost) AS cost
+      FROM base
+      GROUP BY GROUPING SETS (${sets.join(', ')})
+    ),
+    floor AS (
+      SELECT GREATEST(CAST(${minTotal} AS DOUBLE), CAST(${minShare} AS DOUBLE) * COALESCE(MEDIAN(ABS(cost)), 0)) AS min_total
+      FROM per_day
+      WHERE ${isTotal}
+    )
+    SELECT date${columnList}, cost
+    FROM per_day
+    QUALIFY (${isTotal}) OR SUM(ABS(cost)) OVER (${partition}) >= (SELECT min_total FROM floor)
+    ORDER BY date
+  `.trim();
+
+  return { sql, params: qb.build().params };
+}
+
 export interface BaselineDiscoveryParams {
   readonly dateRange: DateRange;
   readonly filters: FilterMap;

@@ -56,3 +56,17 @@ export function percentile(values: readonly number[], p: number, opts?: Percenti
 export function median(values: readonly number[]): number {
   return percentile(values, 50);
 }
+
+/** Median absolute deviation from the median: a spread that one outlier in
+ *  the series cannot move, unlike the standard deviation. 0 for an empty
+ *  series. Multiply by {@link MAD_TO_SIGMA} to compare it with a standard
+ *  deviation. */
+export function medianAbsoluteDeviation(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const m = median(values);
+  return median(values.map((v) => Math.abs(v - m)));
+}
+
+/** The factor that makes a MAD estimate a normal distribution's standard
+ *  deviation. */
+export const MAD_TO_SIGMA = 1.4826;

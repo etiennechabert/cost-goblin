@@ -5,6 +5,16 @@ import {
   asDollars,
   asDateString,
   asEntityRef,
+  formatPeriodLabel,
+  periodEnd,
+  periodStart,
+  shiftPeriodStart,
+  type DateString,
+  type DigestEvent,
+  type DigestParams,
+  type DigestPeriodTotal,
+  type DigestResult,
+  type DigestStatus,
   type AccountMappingStatus,
   type ColumnValuesPreview,
   type CommitmentCoverageParams,
@@ -309,6 +319,95 @@ const orgTree: OrgNode[] = [
   { name: 'growth', children: [{ name: 'acquisition' }, { name: 'retention' }] },
   { name: 'infra', children: [{ name: 'networking' }, { name: 'security' }] },
 ];
+
+/** The newest settled day of the mock workspace: a Friday, so its week is
+ *  still running. */
+export const MOCK_DIGEST_NEWEST_DAY = asDateString('2026-03-27');
+/** The first day the mock workspace has data for. */
+export const MOCK_DIGEST_OLDEST_DAY = asDateString('2025-10-01');
+
+function dayOfMonth(day: DateString): number {
+  return Number(day.slice(8, 10));
+}
+
+function shiftMockDay(day: DateString, days: number): DateString {
+  return asDateString(new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10));
+}
+
+/** A digest for the period `params.day` falls in. Its totals grow with the
+ *  period's start day, and its first finding is dated in the period. */
+export function mockDigest(params: DigestParams): DigestResult {
+  const g = params.granularity;
+  const start = periodStart(params.day ?? MOCK_DIGEST_NEWEST_DAY, g);
+  const end = periodEnd(start, g);
+  const comparedThrough = end < MOCK_DIGEST_NEWEST_DAY ? end : MOCK_DIGEST_NEWEST_DAY;
+  const previousStart = shiftPeriodStart(start, g, -1);
+  const hasPrevious = previousStart >= periodStart(MOCK_DIGEST_OLDEST_DAY, g);
+  const total = 10_000 + dayOfMonth(start) * 100;
+  const service = { id: asDimensionId('service'), label: 'Service' };
+  const account = { id: asDimensionId('account'), label: 'Account' };
+  const team = { id: asDimensionId('tag_team'), label: 'Team' };
+  const spikeDay = shiftMockDay(start, 2);
+  const newestStart = periodStart(MOCK_DIGEST_NEWEST_DAY, g);
+  const history: DigestPeriodTotal[] = [];
+  for (let back = 5; back >= 0; back--) {
+    const periodDay = shiftPeriodStart(newestStart, g, -back);
+    history.push({ start: periodDay, end: periodEnd(periodDay, g), label: formatPeriodLabel(periodDay, g), total: asDollars(10_000 + dayOfMonth(periodDay) * 100) });
+  }
+  return {
+    granularity: g,
+    period: { start, end, label: formatPeriodLabel(start, g) },
+    comparedThrough,
+    previous: hasPrevious ? { start: previousStart, end: periodEnd(previousStart, g) } : null,
+    total: asDollars(total),
+    previousTotal: hasPrevious ? asDollars(total - 800) : null,
+    unusual: [
+      {
+        dimension: service,
+        entity: asEntityRef('Amazon EC2'),
+        start: spikeDay,
+        end: spikeDay,
+        actual: asDollars(2140),
+        expected: asDollars(610),
+        excess: asDollars(1530),
+        series: Array.from({ length: 10 }, (_, i) => ({ date: shiftMockDay(spikeDay, i - 7), cost: asDollars(i === 7 ? 2140 : 610) })),
+      },
+      {
+        dimension: account,
+        entity: asEntityRef('prod-data'),
+        start: spikeDay,
+        end: spikeDay,
+        actual: asDollars(4900),
+        expected: asDollars(3400),
+        excess: asDollars(1500),
+        series: [],
+      },
+      {
+        dimension: team,
+        entity: asEntityRef(''),
+        start: shiftMockDay(start, 3),
+        end: shiftMockDay(start, 4),
+        actual: asDollars(120),
+        expected: asDollars(900),
+        excess: asDollars(-780),
+        series: [],
+      },
+    ],
+    movers: hasPrevious
+      ? [
+          { dimension: service, entity: asEntityRef('Amazon RDS'), kind: 'increase', current: asDollars(4200), previous: asDollars(3000), delta: asDollars(1200), percentChange: 40 },
+          { dimension: team, entity: asEntityRef('platform'), kind: 'decrease', current: asDollars(1500), previous: asDollars(2400), delta: asDollars(-900), percentChange: -37.5 },
+          { dimension: service, entity: asEntityRef('Amazon Bedrock'), kind: 'new', current: asDollars(420), previous: asDollars(0), delta: asDollars(420), percentChange: 100 },
+          { dimension: account, entity: asEntityRef('sandbox-old'), kind: 'gone', current: asDollars(0), previous: asDollars(310), delta: asDollars(-310), percentChange: -100 },
+        ]
+      : [],
+    dimensions: [service, account, team],
+    thresholds: { unusual: asDollars(15), mover: asDollars(100) },
+    history,
+    newestDay: MOCK_DIGEST_NEWEST_DAY,
+    oldestDay: periodStart(MOCK_DIGEST_OLDEST_DAY, g),
+  };
+}
 
 export class MockCostApi implements CostApi {
   queryCosts(): Promise<CostResult> { return Promise.resolve(costResult); }
@@ -777,6 +876,44 @@ export class MockCostApi implements CostApi {
   getPerformanceInfo(): Promise<PerformanceInfo> { return Promise.resolve({ defaultMemoryGB: 4, defaultThreads: 8, defaultRollupConcurrency: 2, totalMemoryGB: 16, maxThreads: 8, maxRollupConcurrency: 8, minMemoryGB: 1, maxMemoryGB: 4, current: { memoryLimitGB: null, threads: null, rollupConcurrency: null } }); }
   setPerformanceSettings(): Promise<void> { return Promise.resolve(); }
   awaitMaterializedBase(): Promise<boolean> { return Promise.resolve(true); }
+  // --- What changed digest ---
+  // A digest whose numbers follow from the period asked for, so a test that
+  // steps through periods sees each one change.
+  private digestStatus: DigestStatus = { notificationsEnabled: true, unseen: 0 };
+  private readonly digestListeners = new Set<(event: DigestEvent) => void>();
+  /** Every digest asked for, oldest first. */
+  readonly digestRequests: DigestParams[] = [];
+  /** Every notification choice saved, oldest first. */
+  readonly digestNotificationChoices: boolean[] = [];
+  /** How many times the page reported its findings seen. */
+  digestSeenCalls = 0;
+  getDigest(params: DigestParams): Promise<DigestResult> {
+    this.digestRequests.push(params);
+    return Promise.resolve(mockDigest(params));
+  }
+  getDigestStatus(): Promise<DigestStatus> { return Promise.resolve(this.digestStatus); }
+  setDigestNotifications(enabled: boolean): Promise<DigestStatus> {
+    this.digestNotificationChoices.push(enabled);
+    return Promise.resolve(this.setDigestStatus({ ...this.digestStatus, notificationsEnabled: enabled }));
+  }
+  markDigestSeen(): Promise<DigestStatus> {
+    this.digestSeenCalls += 1;
+    return Promise.resolve(this.setDigestStatus({ ...this.digestStatus, unseen: 0 }));
+  }
+  subscribeDigest(listener: (event: DigestEvent) => void): () => void {
+    this.digestListeners.add(listener);
+    return () => { this.digestListeners.delete(listener); };
+  }
+  /** Push an event as the main process would (a scan's status, a clicked
+   *  notification). */
+  emitDigestEvent(event: DigestEvent): void {
+    if (event.type === 'status') this.digestStatus = event.status;
+    for (const listener of this.digestListeners) listener(event);
+  }
+  private setDigestStatus(status: DigestStatus): DigestStatus {
+    this.emitDigestEvent({ type: 'status', status });
+    return status;
+  }
   // Stateful and OFF by default, like the real opt-in.
   private mcpRunning = false;
   getMcpServerRunning(): Promise<boolean> { return Promise.resolve(this.mcpRunning); }
