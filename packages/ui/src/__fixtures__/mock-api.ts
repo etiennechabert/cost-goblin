@@ -37,6 +37,7 @@ import {
   type DimensionsConfig,
   type ViewsConfig,
   type CostScopeConfig,
+  type WorkspaceCurrency,
   type CostScopePreviewRange,
   type CostScopePreviewResult,
   type ExplorerFilterValue,
@@ -350,6 +351,7 @@ export class MockCostApi implements CostApi {
       totalMonthlySavings: asDollars(3950),
       snapshots: [{ providerName: 'aws-main', date: '2026-06-14' }],
       unreadSnapshots: [],
+      currency: { kind: 'single', code: 'USD' },
     });
   }
   queryEntityDetail(): Promise<EntityDetailResult> { return Promise.resolve(entityDetailResult); }
@@ -597,6 +599,9 @@ export class MockCostApi implements CostApi {
   }
   resetViewsConfig(): Promise<ViewsConfig> { return Promise.resolve(MOCK_VIEWS_CONFIG); }
   revealViewsFolder(): Promise<void> { return Promise.resolve(); }
+  /** What `getWorkspaceCurrency` answers. A test sets it before rendering. */
+  workspaceCurrency: WorkspaceCurrency = { kind: 'single', code: 'USD' };
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency> { return Promise.resolve(this.workspaceCurrency); }
   getCostScope(): Promise<CostScopeConfig> { return Promise.resolve(DEFAULT_COST_SCOPE); }
   /** Every config `saveCostScope` was asked to persist, oldest first. */
   readonly savedCostScopes: CostScopeConfig[] = [];

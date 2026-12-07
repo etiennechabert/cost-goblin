@@ -117,6 +117,8 @@ export async function getFilterValues(
     { key: 'pct', header: '% Total', type: 'percent' },
   ];
 
+  // Read first: it names the currency the footers below are written in.
+  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const { visible, hiddenCount, hiddenCost } = truncateRows(items, limit, i => i.cost);
   const tableRows: Cell[][] = visible.map(i => [
     i.value,
@@ -124,7 +126,6 @@ export async function getFilterValues(
     totalCost > 0 ? (i.cost / totalCost) * 100 : 0,
   ]);
 
-  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const result: StructuredResult = {
     title: `${dimLabel} Values (${dateRange.start} to ${dateRange.end})`,
     coverage,
@@ -132,7 +133,7 @@ export async function getFilterValues(
       { label: 'Total', value: totalCost, type: 'currency' },
       { label: 'Distinct Values', value: items.length, type: 'number' },
     ],
-    tables: [{ columns, rows: tableRows, footer: truncateFooter(hiddenCount, hiddenCost) }],
+    tables: [{ columns, rows: tableRows, footer: truncateFooter(hiddenCount, hiddenCost, coverage.currency) }],
   };
   return structuredToolResult(result, format);
 }

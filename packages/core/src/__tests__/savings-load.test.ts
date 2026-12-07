@@ -100,7 +100,7 @@ describe('loadSavingsRecommendations', () => {
       providers(provider('aws-a', true, SHARED_EXPORT), provider('aws-b', true, SHARED_EXPORT)),
       runner({ 'aws-a': [row('done-1', 4)], 'aws-b': [] }, []),
     );
-    expect(allDone).toEqual({ recommendations: [], snapshots: [{ providerName: 'aws-b', date: '2026-10-13' }], unreadSnapshots: [] });
+    expect(allDone).toEqual({ recommendations: [], snapshots: [{ providerName: 'aws-b', date: '2026-10-13' }], unreadSnapshots: [], currency: { kind: 'unknown' } });
   });
 
   it('keeps a provider whose different export shares recommendations with a newer one, listing each once', async () => {
@@ -163,10 +163,34 @@ describe('loadSavingsRecommendations', () => {
     ]);
   });
 
+  it('names the currency of the snapshots it lists, from their currency_code', async () => {
+    const billed = (id: string, code: unknown): Row => ({ ...row(id, 5), currency_code: code });
+    const two = providers(provider('aws-a', true), provider('aws-b', true));
+
+    // Codes are read as the billing files' are: trimmed and upper-cased, and
+    // a value that is no code says nothing.
+    const single = await loadSavingsRecommendations(dataDir, two, runner({ 'aws-a': [billed('a', ' usd '), billed('b', null)], 'aws-b': [billed('c', 'USD')] }, []));
+    expect(single.currency).toEqual({ kind: 'single', code: 'USD' });
+
+    const mixed = await loadSavingsRecommendations(dataDir, two, runner({ 'aws-a': [billed('a', 'USD')], 'aws-b': [billed('c', 'CNY')] }, []));
+    expect(mixed.currency).toEqual({
+      kind: 'mixed', codes: ['CNY', 'USD'], providers: [{ provider: 'aws-b', codes: ['CNY'] }, { provider: 'aws-a', codes: ['USD'] }],
+    });
+
+    // An export without the column: the amounts keep the sign they always had.
+    const none = await loadSavingsRecommendations(dataDir, two, runner({ 'aws-a': [row('a', 5)], 'aws-b': [row('c', 5)] }, []));
+    expect(none.currency).toEqual({ kind: 'unknown' });
+
+    // A snapshot that isn't listed (the same export, older) doesn't count.
+    const shared = providers(provider('aws-a', true, SHARED_EXPORT), provider('aws-b', true, SHARED_EXPORT));
+    const superseded = await loadSavingsRecommendations(dataDir, shared, runner({ 'aws-a': [billed('a', 'EUR')], 'aws-b': [billed('c', 'USD')] }, []));
+    expect(superseded.currency).toEqual({ kind: 'single', code: 'USD' });
+  });
+
   it('is empty when no provider has synced a snapshot', async () => {
     const asked: string[] = [];
     const loaded = await loadSavingsRecommendations(dataDir, providers(provider('aws-z', true)), runner({}, asked));
-    expect(loaded).toEqual({ recommendations: [], snapshots: [], unreadSnapshots: [] });
+    expect(loaded).toEqual({ recommendations: [], snapshots: [], unreadSnapshots: [], currency: { kind: 'unknown' } });
     expect(asked).toEqual([]);
   });
 });

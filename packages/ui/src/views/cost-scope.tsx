@@ -41,7 +41,7 @@ const METRIC_LABELS: Record<CostMetric, MetricMeta> = {
     label: 'Billed',
     tag: { text: 'Recommended for reconciliation', tone: 'recommended' },
     description:
-      'The invoiced amount — matches your invoice line by line. Commitment purchases land as Purchase rows (one-day spikes in the month bought); covered usage shows $0. Use this when reconciling with finance, auditing a specific charge, or trying to answer "what was actually billed on day X?".',
+      'The invoiced amount — matches your invoice line by line. Commitment purchases land as Purchase rows (one-day spikes in the month bought); covered usage shows 0. Use this when reconciling with finance, auditing a specific charge, or trying to answer "what was actually billed on day X?".',
   },
   list: {
     label: 'List price',

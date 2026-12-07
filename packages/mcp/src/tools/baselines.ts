@@ -12,7 +12,7 @@ import {
 import type { BaselineDailyPoint, BaselineStatus, ManualBand } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import type { Cell, Column, MetaField, StructuredResult } from '../formatters/result.js';
-import { resolveFormat, structuredToolResult, toolResult } from './tool-helpers.js';
+import { getWorkspaceCurrency, resolveFormat, structuredToolResult, toolResult } from './tool-helpers.js';
 
 interface Spec {
   readonly id: string;
@@ -210,6 +210,7 @@ export async function listBaselines(
   const totalPot = rows.reduce((s, r) => s + r.potentialMonthly, 0);
   const result: StructuredResult = {
     title: `Cost baselines (${String(rows.length)})`,
+    currency: await getWorkspaceCurrency(ctx),
     meta: [{ label: 'Total potential', value: totalPot, type: 'currency' }],
     tables: [{ columns: LIST_COLUMNS, rows: rows.map(listRow) }],
   };
@@ -246,6 +247,7 @@ export async function getBaselineDrift(
   ];
   const result: StructuredResult = {
     title: `Baseline drift — ${r.name ?? r.scopeLabel}`,
+    currency: await getWorkspaceCurrency(ctx),
     meta,
     ...(snaps.length > 0
       ? {

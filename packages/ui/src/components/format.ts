@@ -1,18 +1,66 @@
+import { currencyAmountPrefix } from '@costgoblin/core/browser';
+import type { WorkspaceCurrency } from '@costgoblin/core/browser';
+
 // One formatter for the module. `toLocaleString` with options builds a new one
 // on every call, and a chart or a table formats a cost for each row it renders.
 const CENTS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function formatDollars(amount: number): string {
-  if (Math.abs(amount) >= 1_000_000) {
-    return `$${(amount / 1_000_000).toFixed(1)}M`;
-  }
-  if (Math.abs(amount) >= 1_000) {
-    return `$${(amount / 1_000).toFixed(1)}k`;
-  }
-  return `$${CENTS.format(amount)}`;
+/** What stands before an amount: the workspace currency's sign. Costs are
+ *  shown as the billing files give them, so the sign follows the files, and
+ *  the app shell sets it (`setDisplayCurrency`) before the views render. */
+let amountPrefix = currencyAmountPrefix({ kind: 'unknown' });
+
+/** Sets the currency every amount is shown in from here on. Module state
+ *  rather than context: amounts are formatted from tick formatters, tooltips
+ *  and table cells that are no components. What is already on screen keeps
+ *  its text, so the caller remounts it (`currencyDisplayKey`). */
+export function setDisplayCurrency(currency: WorkspaceCurrency): void {
+  amountPrefix = currencyAmountPrefix(currency);
 }
 
-/** Currency with an explicit leading sign, e.g. "+$1.2k". */
+/** Changes exactly when amounts would be written differently: the React key
+ *  of what has to render again after `setDisplayCurrency`. */
+export function currencyDisplayKey(currency: WorkspaceCurrency): string {
+  return currencyAmountPrefix(currency);
+}
+
+/** The current sign on its own, for a label beside a field that takes an
+ *  amount ("Min $"). Empty over mixed currencies. */
+export function currencySign(): string {
+  return amountPrefix.trim();
+}
+
+/** A label for a field that takes an amount: `text` with the currency sign
+ *  ("Min $"), or `bare` over mixed currencies, which have none. */
+export function amountLabel(text: string, bare: string = text): string {
+  const sign = currencySign();
+  return sign === '' ? bare : `${text} ${sign}`;
+}
+
+/** `amount` in the workspace currency. The name is from when every bill was
+ *  in dollars. */
+export function formatDollars(amount: number): string {
+  return formatWithPrefix(amountPrefix, amount);
+}
+
+function formatWithPrefix(prefix: string, amount: number): string {
+  if (Math.abs(amount) >= 1_000_000) {
+    return `${prefix}${(amount / 1_000_000).toFixed(1)}M`;
+  }
+  if (Math.abs(amount) >= 1_000) {
+    return `${prefix}${(amount / 1_000).toFixed(1)}k`;
+  }
+  return `${prefix}${CENTS.format(amount)}`;
+}
+
+/** `formatDollars` for amounts that are in `currency` whatever the workspace
+ *  bills in: Cost Optimization Hub's savings name their own currency. */
+export function amountFormatter(currency: WorkspaceCurrency): (amount: number) => string {
+  const prefix = currencyAmountPrefix(currency);
+  return amount => formatWithPrefix(prefix, amount);
+}
+
+/** An amount with an explicit leading sign, e.g. "+$1.2k". */
 export function signedDollars(amount: number): string {
   return `${amount >= 0 ? '+' : ''}${formatDollars(amount)}`;
 }

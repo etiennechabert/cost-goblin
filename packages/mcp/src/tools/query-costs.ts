@@ -96,6 +96,8 @@ export async function queryCosts(
     ...topServices.map((s): Column => ({ key: `svc_${s}`, header: s, type: 'currency' })),
   ];
 
+  // Read first: it names the currency the footers below are written in.
+  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const { visible, hiddenCount, hiddenCost } = truncateRows(costRows, limit, r => r.totalCost);
 
   const tableRows: Cell[][] = visible.map(r => [
@@ -105,12 +107,11 @@ export async function queryCosts(
     ...topServices.map((s): Cell => r.serviceCosts[s] ?? 0),
   ]);
 
-  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const result: StructuredResult = {
     title: `Costs by ${dimLabel} (${dateRange.start} to ${dateRange.end})`,
     coverage,
     meta: [{ label: 'Total', value: grandTotal, type: 'currency' }],
-    tables: [{ columns, rows: tableRows, footer: truncateFooter(hiddenCount, hiddenCost) }],
+    tables: [{ columns, rows: tableRows, footer: truncateFooter(hiddenCount, hiddenCost, coverage.currency) }],
   };
   return structuredToolResult(result, format);
 }

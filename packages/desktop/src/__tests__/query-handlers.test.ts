@@ -70,6 +70,37 @@ describe('query plumbing channels', () => {
   });
 });
 
+describe('query:workspace-currency', () => {
+  /** A file of `provider`'s February holding one line item billed in `currency`. */
+  async function addBilledIn(h: Harness, provider: string, currency: string): Promise<void> {
+    const file = join(h.ws.dataDir, provider, 'raw', 'daily-2026-02', `billed-in-${currency}.parquet`);
+    await h.db.runQuery(`COPY (SELECT TIMESTAMP '2026-02-10 00:00:00' AS ChargePeriodStart, '${currency}' AS BillingCurrency) TO ${sqlStringLiteral(file)} (FORMAT PARQUET)`);
+  }
+
+  it('is the currency the synced files bill in, whichever provider names one', async () => {
+    // The synthetic AWS files bill in USD.
+    const h = await queryApp();
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
+  });
+
+  it('is mixed, provider by provider, once a provider syncs files in another currency', async () => {
+    const h = await queryApp({ config: 'multi', data: 'synthetic' });
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
+    await addBilledIn(h, FIXTURE_GCP_PROVIDER, 'EUR');
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
+      kind: 'mixed',
+      codes: ['EUR', 'USD'],
+      providers: [{ provider: FIXTURE_AWS_PROVIDER, codes: ['USD'] }, { provider: FIXTURE_GCP_PROVIDER, codes: ['EUR'] }],
+    });
+  });
+
+  it('is unknown before anything is synced', async () => {
+    const h = await queryApp({ data: 'none' });
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'unknown' });
+    expect(h.db.statements).toEqual([]);
+  });
+});
+
 describe('query:costs', () => {
   it('ranks entities by cost for the period', async () => {
     const h = await queryApp();
@@ -557,6 +588,6 @@ describe('query:missing-tags and query:savings', () => {
 
   it('savings are empty while no provider has cost-optimization data', async () => {
     const h = await queryApp({ data: 'none' });
-    expect(await h.ipc.invoke('query:savings')).toEqual({ recommendations: [], totalMonthlySavings: 0, snapshots: [], unreadSnapshots: [] });
+    expect(await h.ipc.invoke('query:savings')).toEqual({ recommendations: [], totalMonthlySavings: 0, snapshots: [], unreadSnapshots: [], currency: { kind: 'unknown' } });
   });
 });

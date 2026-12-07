@@ -66,7 +66,7 @@ make dev
   - **AWS** — a FOCUS 1.2 Data Export delivered as Parquet to S3 (below)
   - **GCP** — the native FOCUS BigQuery export, copied into a GCS bucket by [the FOCUS exporter](scripts/gcp-focus-exporter/README.md)
 
-A workspace can configure several providers at once; totals sum across them and a `provider` dimension splits them apart.
+A workspace can configure several providers at once; totals sum across them and a `provider` dimension splits them apart. Amounts are shown in the currency your exports bill in. Nothing is converted: when two providers bill in different currencies, CostGoblin says so and drops the currency sign, since a total across them is not a real amount. Filter by provider to read exact figures.
 
 ### Setting Up AWS Data Exports
 

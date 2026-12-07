@@ -3,6 +3,7 @@ import { useCostApi } from '../hooks/use-cost-api.js';
 import { useQuery } from '../hooks/use-query.js';
 import { BubbleChart } from '../components/bubble-chart.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
+import { amountLabel } from '../components/format.js';
 import { asDollars } from '@costgoblin/core/browser';
 import type { DimensionId, TrendResult } from '@costgoblin/core/browser';
 import type { WidgetCommonProps } from './widget.js';
@@ -91,7 +92,7 @@ export function BubbleWidget({
       <div className="flex flex-col items-center justify-center h-[260px] text-xs text-text-muted gap-1">
         <span>No groups passed the trend thresholds.</span>
         {(deltaThreshold > 0 || percentThreshold > 0) && (
-          <span>Lower &ldquo;Min $&rdquo; / &ldquo;Min %&rdquo; in the widget settings to widen.</span>
+          <span>Lower &ldquo;{amountLabel('Min', 'Min amount')}&rdquo; / &ldquo;Min %&rdquo; in the widget settings to widen.</span>
         )}
       </div>
     </div>

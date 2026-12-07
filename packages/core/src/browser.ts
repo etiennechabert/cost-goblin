@@ -15,6 +15,9 @@ export { trendPercentChange } from './query/trend-change.js';
 // The burndown widget forecasts with the function main and the MCP server use.
 // No Node imports.
 export * from './forecast/index.js';
+// The sign amounts are written with, the same in the views and in the MCP
+// answers. No Node imports.
+export { currencyAmountPrefix } from './query/billing-currency.js';
 export { buildDuckDbSandboxStatements, isDuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export type { DuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export { validateViews } from './config/views-validator.js';

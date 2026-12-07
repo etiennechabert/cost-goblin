@@ -13,7 +13,7 @@ import { mkdtemp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildSource, NO_ACCOUNT_SENTINEL } from '../query/builder.js';
+import { buildPeriodCurrenciesQuery, buildSource, NO_ACCOUNT_SENTINEL } from '../query/builder.js';
 import type { DimensionsConfig, ProviderType } from '../types/config.js';
 import { asDimensionId, asProviderName, tagSqlColumn } from '../types/branded.js';
 
@@ -142,6 +142,27 @@ describe('FOCUS 1.2 samples — shape', () => {
       return row?.['c'];
     }));
     expect(currencies).toEqual(['USD', 'EUR', 'USD']);
+  });
+
+  it('names the billing currency of each export\'s period, and none for files without the column', async () => {
+    const currenciesOf = async (provider: SampleProvider, shape: 'native' | 'contract'): Promise<unknown[]> => {
+      const spec = { name: asProviderName(sample(provider, shape).providerName), type: sourceType(provider) };
+      return (await rowsOf(buildPeriodCurrenciesQuery(dataDir, spec, 'daily', SAMPLE_MONTH))).map(r => r['currency']);
+    };
+    // Each export as its provider delivers it.
+    expect(await Promise.all(SAMPLE_PROVIDERS.map(p => currenciesOf(p, 'native')))).toEqual([['USD'], ['EUR'], ['USD']]);
+    // The contract shape holds the query-contract columns only, which
+    // BillingCurrency is not one of: a missing column is no currency, not a
+    // binder error.
+    expect(await Promise.all(SAMPLE_PROVIDERS.map(p => currenciesOf(p, 'contract')))).toEqual([[], [], []]);
+  });
+
+  it('reads a period\'s currencies upper-cased and trimmed, each once, without the rows that have none', async () => {
+    const dir = join(dataDir, 'spelled', 'raw', `daily-${SAMPLE_MONTH}`);
+    await mkdir(dir, { recursive: true });
+    await conn.run(`COPY (SELECT * FROM (VALUES ('usd'), (' USD '), ('EUR'), (NULL), ('Eur')) AS t(BillingCurrency)) TO '${join(dir, 'data.parquet')}' (FORMAT PARQUET)`);
+    const rows = await rowsOf(buildPeriodCurrenciesQuery(dataDir, { name: asProviderName('spelled'), type: 'aws' }, 'daily', SAMPLE_MONTH));
+    expect(rows.map(r => r['currency'])).toEqual(['EUR', 'USD']);
   });
 });
 

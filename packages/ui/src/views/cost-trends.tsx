@@ -18,7 +18,7 @@ import { RollupBuildingOverlay } from '../components/rollup-building-overlay.js'
 import { DateRangePicker } from '../components/date-range-picker.js';
 import type { Granularity } from '../components/date-range-picker.js';
 import { DimensionSelector } from '../components/dimension-selector.js';
-import { formatDollars, formatPercent } from '../components/format.js';
+import { amountLabel, formatDollars, formatPercent } from '../components/format.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 
 type Direction = 'all' | 'increases' | 'savings';
@@ -253,7 +253,7 @@ export function CostTrends({ onEntityClick: onEntityClickProp, rollupStatus }: C
 
           <div className="flex items-center gap-3 text-xs text-text-secondary">
             <label className="flex items-center gap-1.5">
-              <span>Min $</span>
+              <span>{amountLabel('Min', 'Min amount')}</span>
               <input
                 type="number"
                 value={state.deltaThreshold}

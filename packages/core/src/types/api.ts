@@ -21,6 +21,7 @@ import type { AliasSuggestion } from '../normalize/similarity.js';
 import type { ViewsConfig } from './views.js';
 import type { GcpIdentityResult } from './gcp-identity.js';
 import type { CostScopeConfig, CostScopePreviewRange, CostScopePreviewResult } from './cost-scope.js';
+import type { WorkspaceCurrency } from './currency.js';
 import type { TelemetryPreferences, TelemetryStatus, TelemetryOutboxEntry } from '../telemetry/types.js';
 import type {
   ApplyConfigBundleParams,
@@ -439,6 +440,11 @@ export interface CostApi {
   resetViewsConfig(): Promise<ViewsConfig>;
   /** Reveal `views.yaml` in the OS file manager (Finder / Explorer). */
   revealViewsFolder(): Promise<void>;
+  /** The currency the workspace's amounts are in: the `BillingCurrency` of
+   *  the synced daily files, or `mixed` when they hold more than one. No
+   *  query converts an amount, so this is what every cost the app shows is
+   *  in. */
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency>;
   /** Writes the defaults only when cost-scope.yaml doesn't exist; one that
    *  fails to parse or validate is left as it is and the call rejects with
    *  why. Every cost query rejects the same way until it loads, rather than
