@@ -33,7 +33,8 @@ async function settle(page: Page): Promise<void> {
 }
 
 /** `height` cuts the shot below a page that leaves the rest of the window
- *  empty. The landing page's `<img>` for it carries the same height. */
+ *  empty. Only for a shot the landing page opens from a link: an `<img>`
+ *  there declares 1440 by 900. */
 async function shoot(page: Page, name: string, height = HEIGHT): Promise<void> {
   await page.screenshot({ path: join(OUTPUT_DIR, `${name}.png`), clip: { x: 0, y: 0, width: WIDTH, height } });
   console.log(`✓ ${name}.png`);
@@ -76,30 +77,40 @@ interface Session {
 
 async function openApp(env: Readonly<Record<string, string>> = {}): Promise<Session> {
   const configDir = screenshotConfigDir();
-  // launchApp copies the config and data dirs to a temp root, so nothing a
-  // shot clicks reaches the committed fixtures.
-  const app = await launchApp({
-    configDir,
-    env,
-    // Unpinned, the dashboards sidebar leaves the charts the whole width.
-    stateFiles: { 'ui-preferences.json': JSON.stringify({ dashboardsSidebarPinned: false }) },
-  });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
-  await page.getByText('CostGoblin', { exact: true }).waitFor({ timeout: 10_000 });
-  // An unpackaged build writes its git branch under the app's name, where a
-  // release shows its version.
-  await page.addStyleTag({ content: 'span[title^="Running from git branch"] { display: none !important; }' });
-  // Generous viewport so screenshots are crisp in the landing page.
-  await page.setViewportSize({ width: WIDTH, height: HEIGHT });
-  return {
-    app,
-    page,
-    async close() {
-      await closeApp(app);
-      rmSync(configDir, { recursive: true, force: true });
-    },
-  };
+  let launched: ElectronApplication | undefined;
+  try {
+    // launchApp copies the config and data dirs to a temp root, so nothing a
+    // shot clicks reaches the committed fixtures.
+    const app = await launchApp({
+      configDir,
+      env,
+      // Unpinned, the dashboards sidebar leaves the charts the whole width.
+      stateFiles: { 'ui-preferences.json': JSON.stringify({ dashboardsSidebarPinned: false }) },
+    });
+    launched = app;
+    const page = await app.firstWindow();
+    await page.waitForLoadState('domcontentloaded');
+    await page.getByText('CostGoblin', { exact: true }).waitFor({ timeout: 10_000 });
+    // An unpackaged build writes its git branch under the app's name, where a
+    // release shows its version.
+    await page.addStyleTag({ content: 'span[title^="Running from git branch"] { display: none !important; }' });
+    // Generous viewport so screenshots are crisp in the landing page.
+    await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+    return {
+      app,
+      page,
+      async close() {
+        await closeApp(app);
+        rmSync(configDir, { recursive: true, force: true });
+      },
+    };
+  } catch (err) {
+    // No session for withApp to close: a launch that never showed its window
+    // would stay open, and its copies of the fixtures would stay in $TMPDIR.
+    await closeApp(launched);
+    rmSync(configDir, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 async function shootViews(session: Session): Promise<void> {
@@ -133,11 +144,9 @@ async function shootViews(session: Session): Promise<void> {
   await selectPreset('Last month');
   await parkPointer(page);
   await shoot(page, 'cost-overview');
-  // The hero: one service picked out across the dashboard, as on hover.
-  await page.getByText('Amazon Relational Database Service', { exact: false }).last().hover();
-  await page.waitForTimeout(400);
+  // The hero is the same view. Not with a service hovered: its legend row
+  // grows by two lines and pushes the last row half out of the card.
   await shoot(page, 'hero-final-service');
-  await parkPointer(page);
 
   // --- Digest ---
   // The last whole week, against the one before: unusual days and movers.
@@ -244,7 +253,8 @@ async function shootBudgets(session: Session): Promise<void> {
 }
 
 /** One launch, closed whether its shots went through or not: a script that
- *  dies with the app open leaves a hidden Electron running. */
+ *  dies with the app open leaves a hidden Electron running. openApp closes a
+ *  launch that fails before it has a session to hand over. */
 async function withApp(env: Readonly<Record<string, string>>, shots: (session: Session) => Promise<void>): Promise<void> {
   const session = await openApp(env);
   try {

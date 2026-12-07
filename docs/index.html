@@ -20,7 +20,7 @@
   <meta name="twitter:description" content="Free desktop app for cloud cost analytics. Your data stays local.">
   <meta name="twitter:image" content="https://costgoblin.com/screenshots/og-image.png">
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="apple-touch-icon" href="goblin-320.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -1935,8 +1935,6 @@
       color: var(--emerald);
     }
 
-    /* Mirrors the in-app Azure tile: dimmed as a wash rather than desaturated,
-       so the brand colour still reads as the recognition cue. */
     .integration-other {
       margin-top: 20px;
       font-size: 13.5px;
@@ -1946,21 +1944,6 @@
     .integration-other strong {
       color: var(--text-dim);
       font-weight: 500;
-    }
-
-    .integration-card--soon {
-      cursor: default;
-      opacity: 0.45;
-    }
-
-    .integration-card--soon:hover {
-      border-color: var(--border);
-      transform: none;
-      box-shadow: none;
-    }
-
-    .integration-card-cta--soon {
-      color: var(--text-muted);
     }
 
     .provider-modal {
@@ -2190,7 +2173,7 @@
     </div>
     <div class="hero-screenshot">
       <div class="hero-screenshot-inner">
-        <a href="screenshots/hero-final-service.png" data-lightbox><img src="screenshots/hero-final-service.png" alt="CostGoblin cost overview dashboard with one service highlighted across the daily cost chart and the account, region and service breakdowns" width="1440" height="900" loading="eager"></a>
+        <a href="screenshots/hero-final-service.png" data-lightbox><img src="screenshots/hero-final-service.png" alt="CostGoblin cost overview dashboard: total cost for the month, daily spend stacked by service, and pie charts by account, region and service" width="1440" height="900" loading="eager"></a>
       </div>
     </div>
   </section>
@@ -2414,7 +2397,7 @@
               <div class="slide-badge slide-badge--new">New in v0.10</div>
               <div class="section-label">Commitments<a class="anchor-link" href="#feature-commitments" aria-label="Copy link to the Commitments feature"></a></div>
               <h3>Are your reservations and savings plans paying off?</h3>
-              <p>Findings tells you what to buy. This page tells you how what you already bought performs: coverage, utilization, unused commitment and effective savings rate over any date range. Split coverage by service, account or tag, and open each reservation or savings plan to see what it cost, what went unused and what it saved.</p>
+              <p>Cost Optimization tells you what to buy. This page tells you how what you already bought performs: coverage, utilization, unused commitment and effective savings rate over any date range. Split coverage by service, account or tag, and open each reservation or savings plan to see what it cost, what went unused and what it saved.</p>
             </div>
             <div class="showcase-img">
               <a href="screenshots/commitments.png" data-lightbox><img src="screenshots/commitments.png" alt="CostGoblin commitments page: effective savings rate, net savings, coverage, utilization and unused commitment, with charts of covered usage and of used against unused commitment cost" width="1440" height="900" loading="lazy"></a>
@@ -2501,7 +2484,7 @@
           <li><span class="dot"></span> S3 and Cloud Storage sync to local Parquet</li>
           <li><span class="dot"></span> Multi-account AWS org tree</li>
           <li><span class="dot"></span> Month-end forecast on any dashboard</li>
-          <li><span class="dot"></span> Mixed currencies totalled in US dollars</li>
+          <li><span class="dot"></span> AWS and Google Cloud totalled in US dollars</li>
           <li><span class="dot"></span> CSV export &amp; YAML dashboard sharing</li>
           <li><span class="dot"></span> Offline-first, zero servers</li>
         </ul>
@@ -3246,6 +3229,14 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
             tabs[current].focus();
           }
         });
+      });
+
+      // Opening a slide's screenshot is choosing that slide too. The lightbox
+      // covers the gallery, which the pointer then counts as having left, and
+      // the rotation would turn the slide behind it: gone by the time a
+      // reader comes back for the next screenshot its text links to.
+      gallery.addEventListener('click', (e) => {
+        if (e.target.closest?.('[data-lightbox]')) keep(current);
       });
 
       gallery.addEventListener('mouseenter', stopAuto);

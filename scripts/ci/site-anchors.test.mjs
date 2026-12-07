@@ -106,6 +106,18 @@ describe('costgoblin.com anchors', () => {
   });
 });
 
+describe('costgoblin.com icons', () => {
+  it('are square: Google shows no other favicon in its results, and a home screen stretches one that is not', () => {
+    const icons = [...page.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')];
+    expect(icons.map((icon) => icon.getAttribute('rel'))).toEqual(['icon', 'apple-touch-icon']);
+    for (const icon of icons) {
+      const png = readFileSync(join(repoRoot, 'docs', icon.getAttribute('href')));
+      // A PNG's header holds its width, then its height.
+      expect(png.readUInt32BE(16), icon.getAttribute('href')).toBe(png.readUInt32BE(20));
+    }
+  });
+});
+
 // ---------------------------------------------------------------- behaviour
 
 const loaded = [];
@@ -345,6 +357,20 @@ describe('costgoblin.com feature tabs follow the URL', () => {
       expect(document.getElementById('lightbox-img').getAttribute('alt')).toBe(link.title);
       expect(link.title).not.toBe('');
     }
+  });
+
+  it('stops the rotation when a slide\'s screenshot opens, so the slide is still there when it closes', () => {
+    const { window, document, intervals, reveal } = loadPage();
+    const gallery = document.querySelector('.showcase-gallery');
+    reveal(gallery);
+    expect(intervals).toContain(6000);
+
+    document.querySelector('.showcase-slide.is-active a[data-lightbox]').click();
+    expect(document.getElementById('lightbox').classList).toContain('open');
+    // The lightbox covers the gallery, so the pointer leaves it: that would restart a rotation that wasn't stopped.
+    intervals.length = 0;
+    gallery.dispatchEvent(new window.MouseEvent('mouseleave'));
+    expect(intervals).not.toContain(6000);
   });
 });
 
