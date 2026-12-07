@@ -1,6 +1,6 @@
 {
   "name": "@costgoblin/desktop",
-  "version": "0.9.11",
+  "version": "0.10.0",
   "type": "module",
   "main": "out/main/main.js",
   "scripts": {
