@@ -1,7 +1,7 @@
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { asDateString, asDimensionId, asDollars, asHourString } from '@costgoblin/core/browser';
-import type { DailyCostsResult, DateRange, ForecastResult, Granularity, ViewSpec } from '@costgoblin/core/browser';
+import type { DailyCostsResult, DateRange, ForecastParams, ForecastResult, Granularity, ViewSpec } from '@costgoblin/core/browser';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { BurndownWidget } from '../widgets/burndown-widget.js';
 import { HeatmapWidget } from '../widgets/heatmap-widget.js';
@@ -198,6 +198,22 @@ describe('burndown widget forecast', () => {
     expect(api.rangeOf('widget:burndown')).toEqual(MARCH_TO_DATE);
     expect(api.rangeOf('widget:burndown/prev')).toEqual(FEBRUARY);
     expect(api.forecastCalls).toEqual([{ dateRange: range('2026-03-01', '2026-03-31'), filters: {}, origin: 'widget:burndown/forecast' }]);
+  });
+
+  it('writes the likely range beside the projection, and outlines it on the chart', async () => {
+    // Days that differ: the low and high days of the last four weeks.
+    class UnevenDaysApi extends FlatDailyApi {
+      override async queryForecast(params: ForecastParams): Promise<ForecastResult> {
+        const result = await super.queryForecast(params);
+        if (result.forecast.status !== 'projected') return result;
+        return { ...result, forecast: { ...result.forecast, lowRate: asDollars(80), highRate: asDollars(150) } };
+      }
+    }
+    const { container } = renderBurndown(new UnevenDaysApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
+    // $1,300 so far, then 18 days left at $80, $100 or $150.
+    expect(await screen.findByText('Projected $3.1k · likely $2.7k to $4.0k · $100.00 over')).toBeDefined();
+    // On a long axis the range is a few pixels tall: its outline keeps it in sight.
+    await waitFor(() => { expect(container.querySelector('[data-testid="burndown-projection-range"]')?.getAttribute('stroke')).toContain('/ 0.4'); });
   });
 
   it('paces the period the picker reported, whichever the range could be read as', async () => {

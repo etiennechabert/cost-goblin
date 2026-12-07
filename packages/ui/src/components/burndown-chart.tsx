@@ -202,12 +202,16 @@ function BurndownSvg(props: BurndownChartProps & { readonly width: number }) {
         )}
 
         {/* projection: its likely range, then the line. The axis starts at $0,
-            so a range below it (a scope that nets to a credit) is held there. */}
+            so a range below it (a scope that nets to a credit) is held there.
+            The outline keeps a range of a few pixels readable as a wedge. */}
         {lastCur !== undefined && hasProjection && projectedRange !== undefined && todayIdx < lastDay && (
           <polygon
             data-testid="burndown-projection-range"
             points={`${String(lastCur.x)},${String(lastCur.y)} ${String(xOf(lastDay))},${String(yOf(Math.max(projectedRange.high, 0)))} ${String(xOf(lastDay))},${String(yOf(Math.max(projectedRange.low, 0)))}`}
             fill={`rgb(from ${CURRENT_COLOR} r g b / 0.12)`}
+            stroke={`rgb(from ${CURRENT_COLOR} r g b / 0.4)`}
+            strokeWidth={1}
+            strokeLinejoin="round"
           />
         )}
         {lastCur !== undefined && projected !== null && projected !== undefined && (
