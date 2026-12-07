@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronUp, ChevronDown, GripVertical, Lock, Database, AlertTriangle, EyeOff } from 'lucide-react';
 import type { BuiltInDimension, ColumnValuesPreview, DimensionsConfig, TagDimension, ConceptType, NormalizationRule, RollupGrainEstimate, RollupSizeBand, StripPatternIssues } from '@costgoblin/core/browser';
-import { asDimensionId, describeTagSource, findTagIdCollisions, hasTagSource, nameStripPatternViolations, OU_PATH_SOURCE_KEY, tagDimColumn, tagSqlColumn } from '@costgoblin/core/browser';
+import { asDimensionId, DEFAULT_SHORT_DESCRIPTION_LENGTH, describeTagSource, findTagIdCollisions, hasTagSource, MAX_SHORT_DESCRIPTION_LENGTH, MIN_SHORT_DESCRIPTION_LENGTH, nameStripPatternViolations, OU_PATH_SOURCE_KEY, parseShortDescriptionLength, SHORT_DESCRIPTION_COLUMN, shortDescriptionLength, tagDimColumn, tagSqlColumn } from '@costgoblin/core/browser';
 import { formatBytes } from '../components/format.js';
 
 const OU_PATH_LABEL = 'OU Path';
@@ -395,7 +395,33 @@ interface EditingBuiltIn {
   accountNameFromTag: string;
   nameStripPatterns: string;
   useRegionNames: boolean;
+  /** Short Description only: the field's text. Empty = the default length. */
+  maxLength: string;
   defaultFilterValues: readonly string[];
+}
+
+/** What the Short Description editor's length field holds: nothing (the
+ *  default applies), a length within the bounds, or text that is neither. */
+type TypedLength =
+  | { readonly kind: 'default' }
+  | { readonly kind: 'valid'; readonly length: number }
+  | { readonly kind: 'invalid' };
+
+function readTypedLength(text: string): TypedLength {
+  const trimmed = text.trim();
+  if (trimmed === '') return { kind: 'default' };
+  const length = /^\d+$/.test(trimmed) ? parseShortDescriptionLength(Number(trimmed)) : undefined;
+  return length === undefined ? { kind: 'invalid' } : { kind: 'valid', length };
+}
+
+/** The length a preview of the field's text is cut at: the one typed, the
+ *  default for an empty field, and none for text that is no length. */
+function previewLengthOf(typed: TypedLength): number | undefined {
+  switch (typed.kind) {
+    case 'valid': return typed.length;
+    case 'default': return DEFAULT_SHORT_DESCRIPTION_LENGTH;
+    case 'invalid': return undefined;
+  }
 }
 
 const TRANSFORM_FREE_FIELDS = new Set(['service', 'service_category']);
@@ -458,6 +484,10 @@ function buildDiscoverOptions(
   };
 }
 
+/** How long the length field's text has to rest before the preview is asked
+ *  again: each ask is a query over a month of line items. */
+const LENGTH_PREVIEW_DEBOUNCE_MS = 400;
+
 function computeEnrichmentWarnings(
   dim: { name: string; field: string },
   state: EditingBuiltIn,
@@ -476,6 +506,13 @@ function computeEnrichmentWarnings(
   }
   const accountWarning = isAccountDim && orgQuery.status === 'success' && orgQuery.data === null;
   return { regionWarning, accountWarning };
+}
+
+/** Why the built-in editor's Save is off, for its tooltip. */
+function saveBlockedTitle(stripPatternsOverLimit: boolean, lengthInvalid: boolean): string | undefined {
+  if (stripPatternsOverLimit) return 'Fix the name strip patterns first';
+  if (lengthInvalid) return 'Fix the maximum length first';
+  return undefined;
 }
 
 function BuiltInEditor({ dim, onSave, onCancel, onDisable, revealSeq, accountTagKeys }: Readonly<{
@@ -520,10 +557,26 @@ function BuiltInEditor({ dim, onSave, onCancel, onDisable, revealSeq, accountTag
   const previewBlocked = isAccountDim && nameStripPatternViolations(previewStripPatternList).length > 0;
   const stripPatternsKey = previewStripPatternList.join('\u0001');
   const normalize: NormalizationRule | undefined = state.normalize.length > 0 ? state.normalize as NormalizationRule : undefined;
-  const discoverOptions = buildDiscoverOptions(dim, state, normalize, previewStripPatternList);
+  // The length is checked on the live text (so Save disables at once); the
+  // preview follows the rested text, and keeps its last answer while that is
+  // no length. It is always asked at a length, the default for an empty
+  // field: asked without one, the main process cuts at the length
+  // dimensions.yaml holds, which is not the one in the field once it changed.
+  const isShortDescriptionDim = dim.field === SHORT_DESCRIPTION_COLUMN;
+  const typedLength = readTypedLength(state.maxLength);
+  const lengthInvalid = isShortDescriptionDim && typedLength.kind === 'invalid';
+  const restedLength = previewLengthOf(readTypedLength(useDebouncedValue(state.maxLength, LENGTH_PREVIEW_DEBOUNCE_MS)));
+  // The last length the rested text held, adjusted during render.
+  const [lastRestedLength, setLastRestedLength] = useState(restedLength ?? DEFAULT_SHORT_DESCRIPTION_LENGTH);
+  if (restedLength !== undefined && restedLength !== lastRestedLength) setLastRestedLength(restedLength);
+  const previewLength = isShortDescriptionDim ? restedLength ?? lastRestedLength : undefined;
+  const discoverOptions = {
+    ...buildDiscoverOptions(dim, state, normalize, previewStripPatternList),
+    ...(previewLength === undefined ? {} : { maxLength: previewLength }),
+  };
   const valuesQuery = useQuery(
     (): Promise<ColumnValuesPreview | null> => previewBlocked ? Promise.resolve(null) : api.discoverColumnValues(dim.field, discoverOptions),
-    [dim.field, dim.name, isAccountDim, isAnyRegionDim, state.useOrgAccounts, state.useRegionNames, state.accountNameFromTag, stripPatternsKey, previewBlocked, normalize],
+    [dim.field, dim.name, isAccountDim, isAnyRegionDim, state.useOrgAccounts, state.useRegionNames, state.accountNameFromTag, stripPatternsKey, previewBlocked, normalize, previewLength],
   );
 
   useClickOutsideDismiss(containerRef, onCancel, isDirty, discardConfirm, setDiscardConfirm);
@@ -627,6 +680,31 @@ function BuiltInEditor({ dim, onSave, onCancel, onDisable, revealSeq, accountTag
       />
     </label>
   );
+  const lengthField = (
+    <div className="flex flex-col gap-1">
+      <label className="flex flex-col gap-1">
+        <span className="text-xs text-text-muted">Maximum length (characters)</span>
+        <input
+          type="text"
+          inputMode="numeric"
+          value={state.maxLength}
+          onChange={e => { setState(s => ({ ...s, maxLength: e.target.value })); }}
+          placeholder={String(DEFAULT_SHORT_DESCRIPTION_LENGTH)}
+          aria-invalid={lengthInvalid}
+          className="rounded border border-border bg-bg-primary px-3 py-1.5 text-sm text-text-primary outline-none focus:border-accent"
+        />
+      </label>
+      {lengthInvalid ? (
+        <p role="alert" className="text-[11px] text-negative">
+          Can't save: a whole number from {String(MIN_SHORT_DESCRIPTION_LENGTH)} to {String(MAX_SHORT_DESCRIPTION_LENGTH)}, or empty for {String(DEFAULT_SHORT_DESCRIPTION_LENGTH)}.
+        </p>
+      ) : (
+        <p className="text-[11px] text-text-muted leading-tight">
+          A longer description is cut here and ends in …. Descriptions that differ only past the cut become one value: a shorter length gives fewer, broader values. A filter, view or cost-scope rule that names a cut value has to be set again after the length changes.
+        </p>
+      )}
+    </div>
+  );
   const normalizationField = (
     <label className="flex flex-col gap-1">
       <span className="text-xs text-text-muted">Normalization</span>
@@ -715,7 +793,7 @@ function BuiltInEditor({ dim, onSave, onCancel, onDisable, revealSeq, accountTag
       )}
       {showTransforms && (
         <div className="grid grid-cols-2 gap-4 items-stretch">
-          {(() => { if (isAccountDim) { return nameSourceField; } if (isRegionDim) { return regionToggleField; } return <div />; })()}
+          {(() => { if (isAccountDim) { return nameSourceField; } if (isRegionDim) { return regionToggleField; } if (isShortDescriptionDim) { return lengthField; } return <div />; })()}
           {normalizationField}
         </div>
       )}
@@ -770,8 +848,8 @@ function BuiltInEditor({ dim, onSave, onCancel, onDisable, revealSeq, accountTag
           <button
             type="button"
             onClick={() => { onSave(state); }}
-            disabled={stripPatternViolations.length > 0}
-            title={stripPatternViolations.length > 0 ? 'Fix the name strip patterns first' : undefined}
+            disabled={stripPatternViolations.length > 0 || lengthInvalid}
+            title={saveBlockedTitle(stripPatternViolations.length > 0, lengthInvalid)}
             className="rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-bg-primary hover:bg-accent/90 transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-accent"
           >
             Save
@@ -1815,7 +1893,9 @@ export function withoutSourcelessTags(config: DimensionsConfig): DimensionsConfi
 
 /** A digest of the ENABLED grain columns. Drives the estimate refetch: it
  *  changes when a dim is toggled (the grain changes) but not when a dim is
- *  reordered or relabelled (those never touch stored bytes). */
+ *  reordered or relabelled (those never touch stored bytes). The length the
+ *  Short Description is cut to is part of it while that column is in the
+ *  grain: a shorter cut stores fewer values. */
 function grainSignature(config: DimensionsConfig): string {
   const cols: string[] = [];
   for (const d of config.builtIn) {
@@ -1824,7 +1904,8 @@ function grainSignature(config: DimensionsConfig): string {
     if (d.displayField !== undefined && d.displayField.length > 0) cols.push(d.displayField);
   }
   for (const t of config.tags) if (t.enabled !== false) cols.push(tagSqlColumn(t));
-  return [...new Set(cols)].sort((a, b) => a.localeCompare(b)).join(',');
+  const columns = [...new Set(cols)].sort((a, b) => a.localeCompare(b)).join(',');
+  return cols.includes(SHORT_DESCRIPTION_COLUMN) ? `${columns}|${String(shortDescriptionLength(config))}` : columns;
 }
 
 const SIZE_BAND_LABEL: Record<RollupSizeBand, string> = {
@@ -2423,6 +2504,7 @@ export function DimensionsView(): React.JSX.Element {
         .split('\n')
         .map(l => l.trim())
         .filter(l => l.length > 0);
+      const typedLength = readTypedLength(edited.maxLength);
       return {
         name: d.name,
         label: edited.label.length > 0 ? edited.label : d.label,
@@ -2442,6 +2524,9 @@ export function DimensionsView(): React.JSX.Element {
         // explicitly (both true AND false) so toggling off sticks past the
         // mergeDefaultBuiltIns backfill that would otherwise re-enable it.
         ...(d.name === 'region' ? { useRegionNames: edited.useRegionNames } : {}),
+        // The default is left unset: written out, it would read as a change
+        // to the rollup that stores these values.
+        ...(d.field === SHORT_DESCRIPTION_COLUMN && typedLength.kind === 'valid' && typedLength.length !== DEFAULT_SHORT_DESCRIPTION_LENGTH ? { maxLength: typedLength.length } : {}),
         ...(edited.defaultFilterValues.length > 0 ? { defaultFilterValues: [...edited.defaultFilterValues] } : {}),
       };
     });
@@ -2844,6 +2929,7 @@ export function DimensionsView(): React.JSX.Element {
                         accountNameFromTag: d.accountNameFromTag ?? '',
                         nameStripPatterns: d.nameStripPatterns?.join('\n') ?? '',
                         useRegionNames: d.useRegionNames === true,
+                        maxLength: d.maxLength === undefined ? '' : String(d.maxLength),
                         defaultFilterValues: d.defaultFilterValues ?? [],
                       },
                     }}

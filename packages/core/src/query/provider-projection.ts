@@ -9,13 +9,25 @@ import type { ProviderType } from '../types/config.js';
  *  partition stores. The rollup shape signature records it, so that
  *  provider's rollups rebuild and no other provider's do. 0 adds nothing to
  *  the signature: a provider still at 0 keeps the one it had before revisions
- *  existed.
+ *  existed. The rules that rewrite a type's description into
+ *  `short_description` (short-description.ts) are part of its projection.
  *  gcp 1: region falls back to x_Location; pricing_category takes FOCUS's
  *  casing. */
 export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> = {
   aws: 0,
   gcp: 1,
 };
+
+/** Whether a provider type's `short_description` is its ChargeDescription
+ *  rewritten (short-description.ts) or the description as it is. AWS writes a
+ *  sentence per price, region and reservation; Google's is the SKU's name,
+ *  with nothing to remove. */
+export function rewritesChargeDescription(type: ProviderType): boolean {
+  switch (type) {
+    case 'aws': return true;
+    case 'gcp': return false;
+  }
+}
 
 /** Columns the projection reads that a provider's files may lack. A column
  *  absent from every file of a glob is a binder error, not a NULL fill, and

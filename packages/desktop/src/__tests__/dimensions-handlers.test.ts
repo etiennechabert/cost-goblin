@@ -231,6 +231,28 @@ describe('dimensions:discover-column-values', () => {
       .toEqual(expect.arrayContaining(['Europe (Frankfurt)', 'US West (Oregon)', 'ap-southeast-1']));
   });
 
+  // The editor previews a length before it is saved: the values must be cut
+  // at the length typed, not at the one dimensions.yaml holds.
+  it('cuts the short descriptions it previews at the length asked, when it is one', async () => {
+    const h = await dimsApp();
+    const longest = (preview: unknown): number => Math.max(...values(preview).map(v => v.length));
+    const saved = await h.ipc.invoke('dimensions:discover-column-values', 'short_description');
+    expect(longest(saved)).toBeGreaterThan(13);
+
+    const at12 = await h.ipc.invoke('dimensions:discover-column-values', 'short_description', { maxLength: 12 });
+    expect(longest(at12)).toBe(13);
+    expect(values(at12).filter(v => v.length === 13).every(v => v.endsWith('…'))).toBe(true);
+    expect(num(at(at12, 'distinctCount'))).toBeLessThanOrEqual(num(at(saved, 'distinctCount')));
+
+    // No length at all, or one outside 10 to 200, reads as none asked.
+    for (const maxLength of [5, 12.5, 'twelve']) {
+      expect(await h.ipc.invoke('dimensions:discover-column-values', 'short_description', { maxLength })).toEqual(saved);
+    }
+    // Another column's preview takes no length.
+    expect(await h.ipc.invoke('dimensions:discover-column-values', 'description', { maxLength: 12 }))
+      .toEqual(await h.ipc.invoke('dimensions:discover-column-values', 'description'));
+  });
+
   // Without it the preview would run on the defaults, not the user's scope.
   it('refuses to preview through a cost-scope.yaml that does not load, naming it', async () => {
     const h = await dimsApp();

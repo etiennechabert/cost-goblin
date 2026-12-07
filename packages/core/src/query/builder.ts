@@ -15,6 +15,8 @@ import { RESOURCE_ROLLUP_KEY_COLUMNS, resourceRollupDimensionColumns } from '../
 import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
 import { providerColumnExprs, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
+import { namesShortDescription, shortDescriptionSource } from './short-description.js';
+import { shortDescriptionLength } from '../config/short-description-length.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -417,9 +419,16 @@ export interface BuildSourceOptions {
    *  the missing-tags query to detect truly untagged resources. */
   readonly includeRawTags?: boolean | undefined;
   /** When true, omits columns only needed by Explorer/aggregated-table:
-   *  description, usage_amount, list_cost. Used by the materialized base
-   *  to keep the in-memory table small. */
+   *  description (and short_description with it), usage_amount, list_cost.
+   *  Used by the materialized base to keep the in-memory table small. */
   readonly slim?: boolean | undefined;
+  /** False leaves `short_description` out of the source, with the join
+   *  behind it. For a query that names no such column and that DuckDB keeps
+   *  the unread join under: one that lists rows, or aggregates over more than
+   *  a plain GROUP BY (see `shortDescriptionSource`). Ask
+   *  `namesShortDescription` with everything the query writes around the
+   *  source. */
+  readonly shortDescription?: boolean | undefined;
   /** Re-attributes empty-x_ServiceCode AWS Marketplace rows to a real
    *  service (and, on the `list` metric, swaps the $0 list price for billed
    *  cost). Omitted/disabled → raw FOCUS attribution. */
@@ -544,7 +553,7 @@ function buildFromClause(
 }
 
 export function buildSource(opts: BuildSourceOptions): string {
-  const { dataDir, tier, dimensions, orgAccountsPath, providers, costMetric = DEFAULT_COST_METRIC, includeRawTags, slim } = opts;
+  const { dataDir, tier, dimensions, orgAccountsPath, providers, costMetric = DEFAULT_COST_METRIC, includeRawTags, slim, shortDescription } = opts;
   if (providers.length === 0) {
     throw new SecurityError('buildSource requires at least one provider branch');
   }
@@ -605,8 +614,8 @@ export function buildSource(opts: BuildSourceOptions): string {
   const costExpr = costMetric === 'list'
     ? marketplaceListFallback(tablePrefix, costExprFor(costMetric, tablePrefix), mktMatch)
     : costExprFor(costMetric, tablePrefix);
-  const branches = providers.map(branch => {
-    const parquetSource = buildParquetSource(dataDir, branch, tier);
+  const reads = providers.map(branch => ({ branch, parquetSource: buildParquetSource(dataDir, branch, tier) }));
+  const branches = reads.map(({ branch, parquetSource }) => {
     const fromClause = orgJoinPath !== undefined
       ? buildFromClause(parquetSource, dimensions, orgJoinPath)
       : parquetSource;
@@ -631,9 +640,19 @@ export function buildSource(opts: BuildSourceOptions): string {
     FROM ${fromClause}${metricWhere}`;
   });
 
-  return `(
-    ${branches.join('\n    UNION ALL\n    ')}
+  const union = branches.join('\n    UNION ALL\n    ');
+  // A slim source has no description to shorten, and a caller can do without
+  // the column.
+  if (slim === true || shortDescription === false) {
+    return `(
+    ${union}
   )`;
+  }
+  return shortDescriptionSource(
+    union,
+    reads.map(({ branch, parquetSource }) => ({ name: String(branch.name), type: branch.type, read: parquetSource })),
+    { maxLength: shortDescriptionLength(dimensions) },
+  );
 }
 
 /** Resolve which providers contribute to a query and with which month globs.
@@ -742,11 +761,16 @@ export interface QueryContextOptions {
   readonly materializedSource?: string | undefined;
 }
 
+/** `reads` is for a query DuckDB keeps the short-description join under (see
+ *  `BuildSourceOptions.shortDescription`): everything the caller writes around
+ *  the source besides the filter and exclusion clauses built here. The source
+ *  then has `short_description` only when one of them names it. */
 function setupQuery(
   params: CommonQueryArgs,
   tier: string,
   opts: QueryContextOptions,
   extraSourceOpts?: Partial<BuildSourceOptions>,
+  reads?: readonly string[],
 ): CommonQuerySetup {
   const { dataDir, dimensions, orgAccountsPath, providers, accountReverseMap, costScope, materializedSource } = opts;
   const qb = new QueryBuilder();
@@ -763,7 +787,8 @@ function setupQuery(
   const exclusionClauses = costScope === undefined ? [] : buildExclusionClauses(costScope.rules, dimensions, accountReverseMap, qb);
   const branches = resolveProviderBranches(providers, params.dateRange);
   const resolvedTier = effectiveTier(tier, params.dateRange);
-  const source = buildSource({ dataDir, tier: resolvedTier, dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution, ...extraSourceOpts });
+  const shortDescription = reads === undefined ? undefined : namesShortDescription([...reads, ...filterClauses, ...exclusionClauses]);
+  const source = buildSource({ dataDir, tier: resolvedTier, dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution, shortDescription, ...extraSourceOpts });
   return { qb, filterClauses, exclusionClauses, source, costMetric };
 }
 
@@ -850,7 +875,11 @@ export function buildTrendQuery(
     // period, so the source needs to cover the days of both spans. The previous
     // span ends the day before `startDate`: the two make one range.
     const branches = resolveProviderBranches(providers, { start: previousTrendPeriod(params.dateRange).start, end: endDate });
-    source = buildSource({ dataDir, tier: 'daily', dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution });
+    // The aggregate below reads a CTE's computed column, and DuckDB keeps the
+    // short-description join under that: the source has the column only when
+    // the group-by, a filter or a rule names it.
+    const shortDescription = namesShortDescription([groupByResolved.fieldExpr, ...filterClauses, ...exclusionClauses]);
+    source = buildSource({ dataDir, tier: 'daily', dimensions, orgAccountsPath, providers: branches, costMetric, marketplaceAttribution: costScope?.marketplaceAttribution, shortDescription });
   } else {
     source = materializedSource;
     exclusionClauses = [];
@@ -1185,7 +1214,9 @@ export function buildDimCardinalityQuery(
       throw new SecurityError(`Unsafe column "${f}" in cardinality probe.`);
     }
   }
-  const { qb, exclusionClauses, source } = setupQuery({ filters: {}, dateRange }, 'daily', opts);
+  // Several COUNT(DISTINCT)s: DuckDB keeps the short-description join under
+  // them, so the source has the column only when a field or a rule names it.
+  const { qb, exclusionClauses, source } = setupQuery({ filters: {}, dateRange }, 'daily', opts, undefined, fields);
   const where = [buildDateRangeWhere(qb, dateRange), ...exclusionClauses];
   const selects = fields.map((f) => `COUNT(DISTINCT ${f}) AS ${f}`);
   selects.push('COUNT(*) AS row_count');
@@ -1347,8 +1378,18 @@ export function buildRollupPartitionQuery(
  *  other months too (see period-days.ts), and a row dropped here for its date
  *  would be in no partition at all, since the partition of its own month is
  *  built from that month's files. A reader asks `periodsForRange` which
- *  partitions hold its days, and filters on `usage_date` itself. */
-function rollupPeriodScope(period: string, tier: string, opts: QueryContextOptions): { source: string; conditions: readonly string[] } {
+ *  partitions hold its days, and filters on `usage_date` itself.
+ *
+ *  `reads` is for a query DuckDB keeps the short-description join under (see
+ *  `BuildSourceOptions.shortDescription`): everything the caller writes around
+ *  the source besides the conditions. The source then has `short_description`
+ *  only when one of them names it. */
+function rollupPeriodScope(
+  period: string,
+  tier: string,
+  opts: QueryContextOptions,
+  reads?: readonly string[],
+): { source: string; conditions: readonly string[] } {
   // Same canonical period check the read_parquet glob applies downstream
   // (buildParquetSource → assertBillingPeriod); kept here to fail fast.
   assertBillingPeriod(period);
@@ -1359,15 +1400,17 @@ function rollupPeriodScope(period: string, tier: string, opts: QueryContextOptio
   // provider whose store is being (re)built, with the explicit period. Not slim:
   // the grain or an exclusion rule can read Description, and the SELECTs name
   // their columns, so DuckDB prunes the ones nothing reads.
+  const conditions = costScope === undefined ? [] : buildExclusionClauses(costScope.rules, dimensions, accountReverseMap);
   const source = buildSource({
     dataDir, tier, dimensions, orgAccountsPath,
     providers: providers.map(pr => ({ name: pr.name, type: pr.type, periods: [period] })),
     costMetric,
     marketplaceAttribution: costScope?.marketplaceAttribution,
     includeRawTags: false,
+    shortDescription: reads === undefined ? undefined : namesShortDescription([...reads, ...conditions]),
   });
 
-  return { source, conditions: costScope === undefined ? [] : buildExclusionClauses(costScope.rules, dimensions, accountReverseMap) };
+  return { source, conditions };
 }
 
 /** ` WHERE a AND b` for the conditions, or nothing when there are none. */
@@ -1470,10 +1513,13 @@ export function buildGrainProbeQuery(
 ): string {
   // The period is checked by rollupPeriodScope, before any SQL is assembled.
   for (const col of grainColumns) assertSafeColumnIdentifier(col, 'grain probe column');
-  // The rows the period's partition is built from, so the counts are the
-  // partition's.
-  const { source, conditions } = rollupPeriodScope(period, 'daily', opts);
   const { dimensions } = opts;
+  const grainDims = rollupGrainDimensions(dimensions);
+  // The rows the period's partition is built from, so the counts are the
+  // partition's. Several COUNT(DISTINCT)s: DuckDB keeps the short-description
+  // join under them, so the source has the column only when the grain, a
+  // dimension or a rule names it.
+  const { source, conditions } = rollupPeriodScope(period, 'daily', opts, [...grainColumns, ...grainDims.flatMap(d => [d.column, ...d.columns])]);
 
   // Distinct grain rows. We count distinct 64-bit HASHES of the grain tuple, not
   // the concatenated strings themselves: COUNT(DISTINCT) over a string key
@@ -1501,7 +1547,6 @@ export function buildGrainProbeQuery(
   // fullGrain ÷ loo_<i> into the marginal rollup size each dimension drives — a
   // correlation-aware impact, computed in this same single scan. loo uses the
   // identical hash trick so all N+1 distinct sets stay 8-byte-keyed.
-  const grainDims = rollupGrainDimensions(dimensions);
   const cardSelects = grainDims.map((dim, i) => `CAST(COUNT(DISTINCT ${dim.column}) AS BIGINT) AS card_${String(i)}`);
   const looSelects = grainDims.map((dim, i) => {
     const remove = new Set(dim.columns);

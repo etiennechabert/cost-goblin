@@ -56,6 +56,44 @@ describe('computeShapeSignature', () => {
     expect(sig({ dimensions: d })).not.toBe(sig());
   });
 
+  // The source cuts short descriptions where it reads them, so the length is
+  // in the values a partition stores.
+  it('CHANGES with the Short Description length, once that dimension is on and the length is not the default', () => {
+    const withShort = (extra: { enabled?: false; maxLength?: number }): DimensionsConfig => ({
+      ...baseDims(),
+      builtIn: [...baseDims().builtIn, { name: asDimensionId('short_description'), label: 'Short Description', field: 'short_description', ...extra }],
+    });
+    const on = sig({ dimensions: withShort({}) });
+    expect(on).not.toBe(sig());
+    expect(sig({ dimensions: withShort({ maxLength: 30 }) })).not.toBe(on);
+    expect(sig({ dimensions: withShort({ maxLength: 30 }) })).not.toBe(sig({ dimensions: withShort({ maxLength: 31 }) }));
+    // The default written out stores what leaving it unset stores.
+    expect(sig({ dimensions: withShort({ maxLength: 50 }) })).toBe(on);
+    // Off: the column is not in the grain, whatever its length.
+    expect(sig({ dimensions: withShort({ enabled: false, maxLength: 30 }) })).toBe(sig());
+  });
+
+  // A rule on the column drops rows at build time by the cut values, so the
+  // length decides which ones, also while the dimension is off.
+  it('CHANGES with the Short Description length while an enabled rule reads the column, the dimension off', () => {
+    const off = (maxLength?: number): DimensionsConfig => ({
+      ...baseDims(),
+      builtIn: [...baseDims().builtIn, {
+        name: asDimensionId('short_description'), label: 'Short Description', field: 'short_description', enabled: false,
+        ...(maxLength === undefined ? {} : { maxLength }),
+      }],
+    });
+    const onShort = (enabled: boolean): ExclusionRule[] => [{
+      id: 'nat', name: 'NAT', enabled, builtIn: false,
+      conditions: [{ dimensionId: asDimensionId('short_description'), values: ['GB Data Processed by NAT Gateways'] }],
+    }];
+    const atDefault = sig({ dimensions: off(), rules: onShort(true) });
+    expect(sig({ dimensions: off(30), rules: onShort(true) })).not.toBe(atDefault);
+    expect(sig({ dimensions: off(50), rules: onShort(true) })).toBe(atDefault);
+    // A rule that is off drops nothing: the length stays out.
+    expect(sig({ dimensions: off(30), rules: onShort(false) })).toBe(sig({ dimensions: off(), rules: onShort(false) }));
+  });
+
   it('CHANGES on metric, org-accounts, and added enabled rule', () => {
     expect(sig({ costMetric: 'effective' })).not.toBe(sig());
     expect(sig({ orgAccountsDigest: 'orgY' })).not.toBe(sig());
