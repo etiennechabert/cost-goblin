@@ -32,7 +32,7 @@ const METHOD_NOTE = `*Forecast = spend so far + the median day of the last ${Str
   + 'A one-off charge that has not landed yet (a commitment purchase, a credit) is not predicted.*';
 
 /** The calendar month holding `day`. */
-function monthOf(day: DateString): DateRange {
+export function monthOf(day: DateString): DateRange {
   const [year, month] = [Number(day.slice(0, 4)), Number(day.slice(5, 7))];
   return {
     start: asDateString(`${day.slice(0, 7)}-01`),
@@ -48,7 +48,7 @@ function isCalendarDay(day: string): boolean {
 }
 
 /** Day totals for a range under filters, read as query_daily_costs reads them. */
-async function readDailyTotals(ctx: McpContext, dateRange: DateRange, filters: FilterMap): Promise<ForecastDay[]> {
+export async function readDailyTotals(ctx: McpContext, dateRange: DateRange, filters: FilterMap): Promise<ForecastDay[]> {
   const { opts, empty } = await buildQueryContextOpts(ctx, dateRange);
   if (empty) return [];
   const { sql, params } = buildDailyCostsQuery({ groupBy: TOTALS_GROUP_BY, dateRange, filters }, opts);

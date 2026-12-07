@@ -12,6 +12,9 @@ import {
   type CostResult,
   type DailyCostsParams,
   type DailyCostsResult,
+  type BudgetsConfig,
+  type BudgetStatusParams,
+  type BudgetStatusResult,
   type ForecastParams,
   type ForecastResult,
   type DataInventoryResult,
@@ -77,7 +80,7 @@ import {
   type ExplorerPreferencesUpdate,
   type UIPreferences,
 } from '@costgoblin/core/browser';
-import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, DEFAULT_LAG_DAYS, SAVINGS_PREFERENCES_DEFAULTS, computeForecast, computeRollupEstimate, tagSqlColumn, validateCostScope } from '@costgoblin/core/browser';
+import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, DEFAULT_LAG_DAYS, SAVINGS_PREFERENCES_DEFAULTS, computeBudgetStatuses, computeForecast, computeRollupEstimate, tagSqlColumn, validateBudgets, validateCostScope } from '@costgoblin/core/browser';
 import { daysAgo, daysBetween } from '../lib/dates.js';
 import { commitmentPurchase, resourceAction } from './savings-recommendations.js';
 
@@ -612,6 +615,35 @@ export class MockCostApi implements CostApi {
       validateCostScope(config);
       this.savedCostScopes.push(config);
     });
+  }
+  /** The workspace's budgets: what `getBudgets` answers and `saveBudgets`
+   *  replaces. A test seeds it before rendering. */
+  budgets: BudgetsConfig = { budgets: [] };
+  getBudgets(): Promise<BudgetsConfig> { return Promise.resolve(this.budgets); }
+  /** Every config `saveBudgets` was asked to persist, oldest first. */
+  readonly savedBudgets: BudgetsConfig[] = [];
+  /** Refuses what the main process's save refuses (the shape; main also
+   *  checks each filter's dimension exists), and keeps what it accepts. */
+  saveBudgets(config: BudgetsConfig): Promise<void> {
+    return Promise.resolve().then(() => {
+      this.budgets = validateBudgets(config);
+      this.savedBudgets.push(config);
+    });
+  }
+  /** Every request `queryBudgetStatus` received, oldest first. */
+  readonly budgetStatusCalls: BudgetStatusParams[] = [];
+  /** What main does, over this API's own daily costs, as `queryForecast`. */
+  async queryBudgetStatus(params: BudgetStatusParams): Promise<BudgetStatusResult> {
+    this.budgetStatusCalls.push(params);
+    const { lagDays } = await this.getCostScope();
+    const readDailyCosts: (dailyParams: DailyCostsParams) => Promise<DailyCostsResult> = this.queryDailyCosts.bind(this);
+    return computeBudgetStatuses(
+      { budgets: this.budgets.budgets, month: params.month, cutoff: daysAgo(lagDays ?? DEFAULT_LAG_DAYS) },
+      async (dateRange, filters) => {
+        const { days } = await readDailyCosts({ dateRange, filters, groupBy: asDimensionId('service'), granularity: 'daily', origin: params.origin });
+        return days.filter(d => d.date >= dateRange.start && d.date <= dateRange.end);
+      },
+    );
   }
   /** The period of every preview requested, oldest first. */
   readonly costScopePreviewRanges: CostScopePreviewRange[] = [];

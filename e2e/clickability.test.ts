@@ -460,7 +460,7 @@ test.describe('Clickability (workspace mode)', () => {
           await expect(leftNav.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
         },
       },
-      ...['Baselines', 'Explorer'].map(label => ({
+      ...['Baselines', 'Budgets', 'Explorer'].map(label => ({
         name: `${label} active`,
         enter: async () => {
           await ensureViewMode(p);

@@ -18,6 +18,11 @@ export * from './forecast/index.js';
 // The sign amounts are written with, the same in the views and in the MCP
 // answers. No Node imports.
 export { currencyAmountPrefix } from './query/billing-currency.js';
+// The Budgets page reads a budget's standing and steps through months as main
+// does, and validates a budget with the rules a save enforces. No Node imports.
+export { budgetStanding, monthRange, shiftMonth } from './budgets/standing.js';
+export { computeBudgetStatuses } from './budgets/status.js';
+export { MAX_BUDGETS, MAX_BUDGET_NAME_LENGTH, validateBudgets } from './config/budgets-validator.js';
 export { buildDuckDbSandboxStatements, isDuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export type { DuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export { validateViews } from './config/views-validator.js';

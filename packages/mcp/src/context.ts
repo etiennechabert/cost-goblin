@@ -1,4 +1,5 @@
 import type {
+  BudgetsConfig,
   Clock,
   CostGoblinConfig,
   CostScopeConfig,
@@ -21,6 +22,10 @@ export interface McpContext {
    *  doesn't load, and tools let that fail the call: an answer without the
    *  user's metric and exclusion rules would read as the real cost. */
   readonly getCostScope: () => Promise<CostScopeConfig>;
+  /** The workspace's budgets (none while budgets.yaml doesn't exist);
+   *  rejects when the file doesn't load. A host without budgets leaves it
+   *  out, and get_budgets says so. */
+  readonly getBudgets?: () => Promise<BudgetsConfig>;
   readonly getAccountMap: () => Promise<Map<string, string>>;
   readonly getAccountReverseMap: () => Promise<Map<string, readonly string[]>>;
   readonly getOrgAccountsPath: () => Promise<string | undefined>;

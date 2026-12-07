@@ -5,6 +5,7 @@ import { createMcpHttpServer } from '@costgoblin/mcp';
 import type { McpContext, McpHttpServer } from '@costgoblin/mcp';
 import { createDuckDBClient } from './duckdb-client.js';
 import type { DuckDBClient } from './duckdb-client.js';
+import { readBudgets } from './handlers/budgets.js';
 import type { AppContext } from './handlers/context.js';
 import { prepareMcpSandbox, sandboxedQueryFns } from './mcp-sandbox.js';
 import { loadOrCreateMcpToken, regenerateMcpToken as rotateTokenFile } from './mcp-token.js';
@@ -22,6 +23,7 @@ function adaptAppContext(app: AppContext, mcpDb: DuckDBClient): McpContext {
     getDimensions: () => app.getDimensions(),
     getQueryDimensions: () => app.getQueryDimensions(),
     getCostScope: () => app.getQueryCostScope(),
+    getBudgets: () => readBudgets(app),
     getAccountMap: () => app.getAccountMap(),
     getAccountReverseMap: () => app.getAccountReverseMap(),
     getOrgAccountsPath: () => app.getOrgAccountsPath(),

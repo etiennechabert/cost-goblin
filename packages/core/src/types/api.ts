@@ -20,6 +20,7 @@ import type { BackfillCaseResult, BackfillRequest } from '../aws-setup/backfill.
 import type { AliasSuggestion } from '../normalize/similarity.js';
 import type { ViewsConfig } from './views.js';
 import type { GcpIdentityResult } from './gcp-identity.js';
+import type { BudgetsConfig, BudgetStatusParams, BudgetStatusResult } from './budgets.js';
 import type { CostScopeConfig, CostScopePreviewRange, CostScopePreviewResult } from './cost-scope.js';
 import type { WorkspaceCurrency } from './currency.js';
 import type { TelemetryPreferences, TelemetryStatus, TelemetryOutboxEntry } from '../telemetry/types.js';
@@ -455,6 +456,14 @@ export interface CostApi {
    *  over `range` (the period picked on the Cost Scope preview). */
   previewCostScope(config: CostScopeConfig, range: CostScopePreviewRange): Promise<CostScopePreviewResult>;
   revealCostScopeFolder(): Promise<void>;
+  /** Monthly budgets (budgets.yaml). A workspace without the file has none;
+   *  `getBudgets` rejects when the file exists but doesn't load.
+   *  `saveBudgets` replaces the whole list, and refuses a filter on a
+   *  dimension the workspace doesn't have. `queryBudgetStatus` forecasts each
+   *  budget's month and says where it stands. */
+  getBudgets(): Promise<BudgetsConfig>;
+  saveBudgets(config: BudgetsConfig): Promise<void>;
+  queryBudgetStatus(params: BudgetStatusParams): Promise<BudgetStatusResult>;
   /** Daily histogram + aggregate totals for the Explorer. Independent of
    *  sort so the histogram doesn't re-fetch when the user reorders a
    *  column. */

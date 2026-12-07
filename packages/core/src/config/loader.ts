@@ -3,9 +3,11 @@ import { parse } from 'yaml';
 import type { CostGoblinConfig, DimensionsConfig, OrgTreeConfig } from '../types/index.js';
 import type { ViewsConfig } from '../types/views.js';
 import type { CostScopeConfig } from '../types/cost-scope.js';
+import type { BudgetsConfig } from '../types/budgets.js';
 import { validateConfig, validateDimensions, validateOrgTree } from './validator.js';
 import { validateViews } from './views-validator.js';
 import { validateCostScope } from './cost-scope-validator.js';
+import { validateBudgets } from './budgets-validator.js';
 
 export async function loadConfig(path: string): Promise<CostGoblinConfig> {
   const content = await readFile(path, 'utf-8');
@@ -48,4 +50,19 @@ export async function loadCostScope(path: string, liveDimensionIds?: ReadonlySet
   const content = await readFile(path, 'utf-8');
   const raw: unknown = parse(content);
   return validateCostScope(raw, liveDimensionIds);
+}
+
+/** budgets.yaml. A workspace without the file has no budgets; one that can't
+ *  be read or doesn't validate rejects, so a save never writes over it. */
+export async function loadBudgets(path: string, liveDimensionIds?: ReadonlySet<string>): Promise<BudgetsConfig> {
+  let content: string;
+  try {
+    content = await readFile(path, 'utf-8');
+  } catch (err) {
+    if (isMissingFile(err)) return { budgets: [] };
+    throw err;
+  }
+  const raw: unknown = parse(content);
+  // An empty file parses to null: no budgets, like no file.
+  return raw === null || raw === undefined ? { budgets: [] } : validateBudgets(raw, liveDimensionIds);
 }

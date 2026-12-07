@@ -1,7 +1,7 @@
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { asDateString, asDimensionId, asDollars, asHourString } from '@costgoblin/core/browser';
-import type { DailyCostsParams, DailyCostsResult, DateRange, ForecastResult, Granularity, ViewSpec } from '@costgoblin/core/browser';
+import type { DailyCostsResult, DateRange, ForecastResult, Granularity, ViewSpec } from '@costgoblin/core/browser';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { BurndownWidget } from '../widgets/burndown-widget.js';
 import { HeatmapWidget } from '../widgets/heatmap-widget.js';
@@ -9,6 +9,7 @@ import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CustomView } from '../views/custom-view.js';
 import { setReducedMotion } from './setup.js';
+import { FlatDailyApi } from './helpers/flat-daily-api.js';
 import { pinDate } from './helpers/pin-date.js';
 import type { CalendarPeriod } from '../lib/dates.js';
 
@@ -145,30 +146,6 @@ describe('heatmap widget periods', () => {
     expect(screen.queryByText('10-06')).toBeNull();
   });
 });
-
-/** $100 a day on every day asked for up to `lastDay`, the newest day with data. */
-class FlatDailyApi extends MockCostApi {
-  readonly dailyCalls: DailyCostsParams[] = [];
-
-  constructor(private readonly lastDay: string) { super(); }
-
-  override queryDailyCosts(params?: DailyCostsParams): Promise<DailyCostsResult> {
-    const days: DailyCostsResult['days'][number][] = [];
-    if (params !== undefined) {
-      this.dailyCalls.push(params);
-      const end = params.dateRange.end < this.lastDay ? params.dateRange.end : this.lastDay;
-      for (let d = new Date(`${params.dateRange.start}T00:00:00Z`); d <= new Date(`${end}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
-        days.push({ date: asDateString(d.toISOString().slice(0, 10)), total: asDollars(100), breakdown: { platform: asDollars(100) } });
-      }
-    }
-    return Promise.resolve({ days, groups: ['platform'], totalCost: asDollars(100 * days.length) });
-  }
-
-  rangeOf(origin: string): { start: string; end: string } | undefined {
-    const call = this.dailyCalls.find(c => c.origin === origin);
-    return call === undefined ? undefined : { start: call.dateRange.start, end: call.dateRange.end };
-  }
-}
 
 describe('burndown widget forecast', () => {
   // Lag 2 days: the newest readable day is March 13.

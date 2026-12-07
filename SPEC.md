@@ -351,6 +351,7 @@ Everything lives under Electron `userData`, organized into named **workspaces**
         org-tree.yaml       # Optional organizational hierarchy
         views.yaml          # Dashboards
         cost-scope.yaml     # Cost scope rules
+        budgets.yaml        # Monthly budgets (absent until one is created)
         peer-*.json         # Peer-sharing identity/PSK (never copied between workspaces)
         backups/            # Pre-import config backups
       state/                # JSON — app-managed, per-workspace
@@ -831,6 +832,27 @@ Where a period's spend will end, from what it has cost so far.
 
 One implementation serves both: `forecastPeriod` / `computeForecast` in `packages/core/src/forecast/`, behind `CostApi.queryForecast`.
 
+#### Feature: Budgets (MVP)
+
+A monthly amount for the whole bill or for part of it, checked each month against the spend so far and the month-end forecast.
+
+**A budget** is a name, a monthly amount and a scope. The amount is in the currency the workspace bills in. The scope is a dashboard filter (values of one dimension are OR-ed, dimensions AND-ed); with no filter the budget covers the whole bill. So a budget can follow a team, an account, a service, or a combination. Budgets are per workspace, in `budgets.yaml` beside the other config files, at most 100. A workspace without the file has none. A file that exists but does not load is reported and never written over.
+
+**Standing in a month**, from the same forecast as the burndown widget, over the budget's scope:
+- *Within budget* / *Over budget*: the month is over; its total against the amount.
+- *On track*: even the high end of the forecast's likely range fits.
+- *At risk*: the forecast fits, the high end of its range does not.
+- *Forecast over budget*: the forecast is over, the spend so far is not.
+- *Over budget*: the spend so far already is.
+
+**Where it shows:**
+- The Budgets page (top bar, next to Baselines): one card per budget with the spend so far, the forecast, the likely range and the standing; steps month by month into the past; adds, edits and deletes budgets. A budget whose filter names a dimension that has since been removed shows that on its own card, and the others still answer.
+- The MCP tool `get_budgets` (default: the month today is in). Budgets are created in the app only.
+
+A save refuses a filter on a dimension the workspace does not have. Budgets are not part of a sharing bundle yet. The burndown widget's own `budget` number (views.yaml) is separate: it is a line on one chart.
+
+Implementation: `packages/core/src/budgets/` (`budgetStanding`, `computeBudgetStatuses`) over `computeForecast`, behind `CostApi.getBudgets` / `saveBudgets` / `queryBudgetStatus`.
+
 #### Feature: Update Notifications (MVP)
 
 Release builds (`app.isPackaged`) use electron-updater against GitHub Releases. Dev and e2e runs never check at launch.
@@ -851,13 +873,6 @@ Move DuckDB and S3 sync into Electron worker threads. See [Worker Thread Archite
 #### Move Theme/Palette to `preferences.json` (v1)
 
 Eliminate the renderer's `localStorage` usage. Add IPC handlers `getPreference(key)` / `setPreference(key, value)` and migrate theme + palette + any other UI prefs to the per-user preferences file.
-
-#### Local Budgets (v1)
-
-- Annual budget per owner team, stored in `state/budgets.json`.
-- Budget-vs-actual card in entity detail view for owner entities.
-- Visualization: progress bar with positive/negative coloring.
-- Uses the dimension marked `concept: owner`.
 
 ### Maybe Later — Designed For, Not Built
 
