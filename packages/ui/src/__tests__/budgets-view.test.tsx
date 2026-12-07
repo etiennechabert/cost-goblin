@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { asDimensionId, asDollars, asTagValue } from '@costgoblin/core/browser';
-import type { Budget, BudgetsConfig, BudgetStatusResult, DailyCostsParams } from '@costgoblin/core/browser';
+import type { Budget, BudgetMonthStatus, BudgetsConfig, BudgetStatusParams, BudgetStatusResult, DailyCostsParams } from '@costgoblin/core/browser';
 import { parseMonthlyAmount } from '../components/budget-editor.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { Budgets } from '../views/budgets.js';
@@ -99,6 +99,141 @@ describe('Budgets page', () => {
 
     await user.click(screen.getByRole('button', { name: 'This month' }));
     expect(await screen.findByText('March 2026')).toBeDefined();
+  });
+
+  it('says why a budget is at risk, and draws the likely range past the budget on its meter', async () => {
+    /** Days that vary: the high end of the likely range is $4.5k. */
+    class WideRangeApi extends FlatDailyApi {
+      override async queryBudgetStatus(params: BudgetStatusParams): Promise<BudgetStatusResult> {
+        const result = await super.queryBudgetStatus(params);
+        return {
+          ...result,
+          statuses: result.statuses.map((s) => {
+            if (s.status.kind !== 'forecast' || s.status.forecast.status !== 'projected') return s;
+            const status: BudgetMonthStatus = { ...s.status, standing: 'at-risk', forecast: { ...s.status.forecast, high: asDollars(4500) } };
+            return { ...s, status };
+          }),
+        };
+      }
+    }
+    const flat = new WideRangeApi('2026-03-13');
+    flat.budgets = { budgets: [budget('all', 'Whole company', 3500)] };
+    renderBudgets(flat);
+    const all = within(await card('Whole company'));
+    const chip = await all.findByText('At risk');
+    // The rule behind the chip, for whoever points at it.
+    expect(chip.getAttribute('title')).toBe('The forecast fits the budget, but the high end of the likely range does not.');
+    // $1,300 spent, $3,100 forecast, $3,500 budget: the forecast fits, its high end does not.
+    expect(all.getByText(/^At risk:/).textContent)
+      .toBe('At risk: the forecast fits, but the month could end as high as $4.5k, which is $1.0k over the budget.');
+    const range = (await card('Whole company')).querySelector<HTMLElement>('[data-testid="budget-meter-range"]');
+    // The meter's scale is the high end plus 8%.
+    expect(Number.parseFloat(range?.style.width ?? '')).toBeCloseTo(100 / 1.08, 3);
+  });
+
+  it('gives no reason line to a budget that is on track, and no range past its forecast', async () => {
+    const flat = api([budget('pay', 'Payments', 700, 'payments')]);
+    renderBudgets(flat);
+    const pay = within(await card('Payments'));
+    expect((await pay.findByText('On track')).getAttribute('title')).toBe('Even the high end of the likely range fits the budget.');
+    expect(pay.queryByText(/^At risk:/)).toBeNull();
+    expect((await card('Payments')).querySelector('[data-testid="budget-meter-range"]')).toBeNull();
+  });
+
+  it('deletes the ticked budgets in one save', async () => {
+    const flat = api([budget('all', 'Whole company', 3000), budget('pay', 'Payments', 700, 'payments'), budget('tight', 'Tight', 1000)]);
+    const user = userEvent.setup();
+    renderBudgets(flat);
+    await card('Tight');
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    // Picking budgets: each card has a checkbox in place of its own buttons.
+    expect(screen.queryByRole('button', { name: 'Delete Payments' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add budget' })).toBeNull();
+    const selected = screen.getByRole('group', { name: 'Selected budgets' });
+    expect(within(selected).getByRole('button', { name: 'Delete' })).toHaveProperty('disabled', true);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Payments' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Tight' }));
+    expect(within(selected).getByText('2 selected')).toBeDefined();
+    await user.click(within(selected).getByRole('button', { name: 'Select all' }));
+    expect(within(selected).getByText('3 selected')).toBeDefined();
+    await user.click(within(selected).getByRole('button', { name: 'Select none' }));
+    expect(within(selected).getByText('0 selected')).toBeDefined();
+    await user.click(screen.getByRole('checkbox', { name: 'Payments' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Tight' }));
+
+    await user.click(within(selected).getByRole('button', { name: 'Delete' }));
+    const confirm = within(await screen.findByRole('dialog', { name: 'Delete 2 budgets?' }));
+    expect(flat.savedBudgets).toEqual([]);
+    await user.click(confirm.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+    expect(flat.savedBudgets[0]?.budgets.map(b => b.id)).toEqual(['all']);
+    // Back to the list as it was, with one card.
+    expect(await screen.findByRole('button', { name: 'Select' })).toBeDefined();
+    expect(screen.queryByRole('heading', { name: 'Payments' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete Whole company' })).toBeDefined();
+  });
+
+  it('keeps the budgets ticked when the delete is refused, and leaves the picking with Done', async () => {
+    class RefusingApi extends FlatDailyApi {
+      override saveBudgets(): Promise<void> {
+        return Promise.reject(new Error("Error invoking remote method 'budgets:save': Error: disk full"));
+      }
+    }
+    const flat = new RefusingApi('2026-03-13');
+    flat.budgets = { budgets: [budget('all', 'Whole company', 3000), budget('tight', 'Tight', 1000)] };
+    const user = userEvent.setup();
+    renderBudgets(flat);
+    await card('Tight');
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Tight' }));
+    await user.click(within(screen.getByRole('group', { name: 'Selected budgets' })).getByRole('button', { name: 'Delete' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete 1 budget?' })).getByRole('button', { name: 'Delete' }));
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't delete the budgets:");
+    expect(screen.getByRole('checkbox', { name: 'Tight' })).toHaveProperty('checked', true);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete Tight' })).toBeDefined();
+  });
+
+  it("opens a budget's month as a pacing chart over its scope, with the budget as a line", async () => {
+    const flat = api([budget('all', 'Whole company', 3000), budget('pay', 'Payments', 700, 'payments')]);
+    const user = userEvent.setup();
+    renderBudgets(flat);
+    await card('Payments');
+    await user.click(screen.getByRole('button', { name: 'Chart Payments' }));
+
+    // The budget's own card, then its chart; the other budgets are a click back.
+    expect(await screen.findByText('Spend against the budget')).toBeDefined();
+    expect(screen.queryByRole('heading', { name: 'Whole company' })).toBeNull();
+    expect(await within(await card('Payments')).findByText('On track')).toBeDefined();
+    // $20 a day for the team: $260 through March 13, $620 by the 31st, against $700.
+    expect(await screen.findByText('Projected $620.00 · $80.00 under')).toBeDefined();
+    expect(flat.rangeOf('widget:burndown')).toEqual({ start: '2026-03-01', end: '2026-03-13' });
+    expect(flat.rangeOf('widget:burndown/prev')).toEqual({ start: '2026-02-01', end: '2026-02-28' });
+    expect(flat.forecastCalls).toEqual([
+      { dateRange: { start: '2026-03-01', end: '2026-03-31' }, filters: { tag_team: ['payments'] }, origin: 'widget:burndown/forecast' },
+    ]);
+
+    // A month that is over is charted whole, as its total.
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(await screen.findByText('Total $560.00 · $140.00 under')).toBeDefined();
+
+    await user.click(screen.getByRole('button', { name: 'All budgets' }));
+    expect(await screen.findByRole('heading', { name: 'Whole company' })).toBeDefined();
+    expect(screen.queryByText('Spend against the budget')).toBeNull();
+  });
+
+  it("opens the chart from the budget's name too, and returns to the list when that budget is deleted", async () => {
+    const flat = api([budget('all', 'Whole company', 3000), budget('pay', 'Payments', 700, 'payments')]);
+    const user = userEvent.setup();
+    renderBudgets(flat);
+    await user.click(within(await card('Payments')).getByRole('button', { name: 'Payments' }));
+    expect(await screen.findByText('Spend against the budget')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Delete Payments' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete "Payments"?' })).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByRole('heading', { name: 'Whole company' })).toBeDefined();
+    expect(screen.queryByText('Spend against the budget')).toBeNull();
   });
 
   it('adds a budget: validates the form, saves the whole list, and shows the new card', async () => {
