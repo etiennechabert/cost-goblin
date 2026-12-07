@@ -12,6 +12,9 @@ export { QUERY_CANCELLED_MESSAGE, isQueryCancelled } from './query/cancellation.
 // The Trends view recomputes the change after netting its buckets, with the
 // same definition the trend SQL reports it by. No Node imports.
 export { trendPercentChange } from './query/trend-change.js';
+// The burndown widget forecasts with the function main and the MCP server use.
+// No Node imports.
+export * from './forecast/index.js';
 // The sign amounts are written with, the same in the views and in the MCP
 // answers. No Node imports.
 export { currencyAmountPrefix } from './query/billing-currency.js';

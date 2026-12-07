@@ -24,18 +24,6 @@ export function toCumulative(
   });
 }
 
-/** Linear run-rate projection of the period-end total: spend so far divided by
- *  calendar days elapsed (the latest point's offset + 1), scaled to the full
- *  period. Returns the actual total once the period is complete, or null when
- *  there is nothing to project from. */
-export function projectPeriodEnd(points: readonly CumulativePoint[], totalDays: number): number | null {
-  const last = points.at(-1);
-  if (last === undefined || totalDays <= 0) return null;
-  const elapsed = last.dayIndex + 1;
-  if (elapsed >= totalDays) return last.cumulative;
-  return (last.cumulative / elapsed) * totalDays;
-}
-
 /** Cumulative spend at a calendar day: the last point at or before it (a day
  *  with no spend keeps the running total), or 0 before the first spend. */
 export function cumulativeAt(points: readonly CumulativePoint[], dayIndex: number): number {
@@ -47,7 +35,7 @@ export function cumulativeAt(points: readonly CumulativePoint[], dayIndex: numbe
   return value;
 }
 
-/** The run-rate projection line's value at a day after the last actual point,
+/** The projection line's value at a day after the last actual point,
  *  running from that point to `projected` on the period's last day. Null on or
  *  before the last point, where actual spend applies. */
 export function projectedAt(

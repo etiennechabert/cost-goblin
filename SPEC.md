@@ -91,6 +91,7 @@ interface CostApi {
   // Cost queries
   queryCosts(params: CostQueryParams): Promise<CostResult>;
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult>;
+  queryForecast(params: ForecastParams): Promise<ForecastResult>;
   queryTrends(params: TrendQueryParams): Promise<TrendResult>;
   queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
   querySavings(): Promise<SavingsResult>;
@@ -815,6 +816,20 @@ Surfaces AWS Cost Optimization Hub recommendations (Reserved Instances, Savings 
 - Hidden action types neither count nor shrink a commitment.
 - The MCP tool `list_savings_recommendations` returns the same counted list, with the view's saved settings.
 - Recommendations are read-only — the app does not apply them.
+
+#### Feature: Spend Forecast (MVP)
+
+Where a period's spend will end, from what it has cost so far.
+
+**Method:** the spend so far, plus the median day of the last 7 days for each day left. The spend so far is kept as it is, so a one-off charge (a commitment purchase on the 1st, a credit) counts once and is not projected onto the remaining days. The range around the forecast puts each remaining day at the 10th and 90th percentile day of the last 28 days. A charge that has not landed yet is not predicted. On the billed-cost metric a straight run rate (spend so far / days elapsed) is far off early in a month, which is why the forecast does not use one.
+
+**As of:** the forecast counts from the newest day the workspace has billing data for, never past the cost scope's freshness lag. A filtered scope that stopped spending is forecast from its quiet days; a workspace that has not synced for a week is forecast from its last synced day. A filtered scope's days before its first spend count as days without spend too, as far back as the workspace is known to have data, so a scope whose only charge is a one-off (a fee on the 1st) is not forecast at that charge per day.
+
+**Where it shows:**
+- The burndown widget (Spend pacing dashboard), for any range that ends in the future. With "This month", "This quarter" or "This year" picked, the chart runs to the period's last day, draws the forecast and its range from the newest data day, and compares with the previous month, quarter or year. A custom range may end on any later day (pick the start, then the end; only a dashboard with a burndown offers such an end): the chart runs to that day and compares with as many days just before the range. The date picker reports which period was picked: the range the queries read stops at the newest data day and does not say (in February, This quarter and This year are the same days). "Last month" is paced the same way while its last days are still within the freshness lag. Its optional budget is compared with the forecast. A period that is over shows its total.
+- The MCP tool `get_spend_forecast` (default: the month today is in, forecast from the days before it while none of its own is readable yet; takes filters).
+
+One implementation serves both: `forecastPeriod` / `computeForecast` in `packages/core/src/forecast/`, behind `CostApi.queryForecast`.
 
 #### Feature: Update Notifications (MVP)
 
