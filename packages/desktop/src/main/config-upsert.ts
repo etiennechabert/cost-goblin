@@ -84,6 +84,18 @@ export function upsertWizardProvider(
     );
   }
 
+  if (type === 'focus') {
+    // One tier, whose "bucket" is the folder. Nothing else of the replaced
+    // entry's sync block is carried: the validator rejects every other tier.
+    const retentionDays = wizard.retentionDays ?? existingTierRetention(existingSync, 'daily') ?? DEFAULT_RETENTION_DAYS.daily;
+    const intervalMinutes = typeof existingSync['intervalMinutes'] === 'number' ? existingSync['intervalMinutes'] : 60;
+    return withProviderEntry(existing, providersRaw, targetIndex, {
+      name: wizard.providerName,
+      type: 'focus',
+      sync: { daily: { bucket: wizard.dailyBucket, retentionDays }, intervalMinutes },
+    });
+  }
+
   // Both arms inherit the previous entry's sync block, so a wizard run that
   // didn't mention a tier keeps it — hourly is optional in both wizards, and
   // a GCP re-run that picked only daily used to delete the hourly tier.
@@ -128,6 +140,17 @@ export function upsertWizardProvider(
         sync,
       };
 
+  return withProviderEntry(existing, providersRaw, targetIndex, entry);
+}
+
+/** `existing` with `entry` in place of the provider at `targetIndex`, or
+ *  appended when there is none (-1). Refuses a result the loader would. */
+function withProviderEntry(
+  existing: Readonly<Record<string, unknown>>,
+  providersRaw: readonly unknown[],
+  targetIndex: number,
+  entry: Record<string, unknown>,
+): Record<string, unknown> {
   const providers: readonly unknown[] = targetIndex === -1
     ? [...providersRaw, entry]
     : providersRaw.map((p, i) => (i === targetIndex ? entry : p));

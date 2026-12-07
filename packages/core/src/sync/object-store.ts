@@ -34,9 +34,12 @@ export interface ObjectStoreHandle {
  *  login` — optionally impersonating `impersonateServiceAccount` on top. */
 export type ProviderAuth =
   | { readonly kind: 'aws-profile'; readonly profile: string }
-  | { readonly kind: 'gcp'; readonly keyFile?: string | undefined; readonly impersonateServiceAccount?: string | undefined };
+  | { readonly kind: 'gcp'; readonly keyFile?: string | undefined; readonly impersonateServiceAccount?: string | undefined }
+  /** A folder on this computer: read as the user, with no credential. */
+  | { readonly kind: 'focus-folder' };
 
 export function providerAuth(provider: ProviderConfig): ProviderAuth {
+  if (provider.type === 'focus') return { kind: 'focus-folder' };
   if (provider.type === 'gcp') {
     return {
       kind: 'gcp',
@@ -52,6 +55,12 @@ export function providerAuth(provider: ProviderConfig): ProviderAuth {
  *  dynamic import inside its own `create…Handle`, so a workspace with no GCP
  *  provider never loads the GCS SDK (and vice versa). */
 export function createObjectStoreHandle(auth: ProviderAuth): Promise<ObjectStoreHandle> {
+  // A folder is listed by reading its files, which needs a query runner this
+  // function has none of: its callers build the store themselves
+  // (`createFocusFolderStore`) and hand it to the inventory.
+  if (auth.kind === 'focus-folder') {
+    return Promise.reject(new Error('A FOCUS folder has no object store: list it with createFocusFolderStore'));
+  }
   // Both credential fields go to `createGcsStorage`, which owns how a GCP
   // provider authenticates (per-provider impersonation on top of ADC).
   if (auth.kind === 'gcp') {
@@ -64,6 +73,8 @@ export function createObjectStoreHandle(auth: ProviderAuth): Promise<ObjectStore
  *  rules of the provider it belongs to. Both parsers tolerate a bare
  *  `bucket/prefix` with no scheme. */
 export function parseObjectPath(auth: ProviderAuth, bucketPath: string): { bucket: string; prefix: string } {
+  // A folder's path is the whole location: there is no prefix inside it.
+  if (auth.kind === 'focus-folder') return { bucket: bucketPath, prefix: '' };
   return auth.kind === 'gcp' ? parseGcsPath(bucketPath) : parseS3Path(bucketPath);
 }
 
@@ -74,6 +85,7 @@ export function isProviderAuth(value: unknown): value is ProviderAuth {
   if (typeof value !== 'object' || value === null) return false;
   const record: Record<string, unknown> = Object.fromEntries(Object.entries(value));
   if (record['kind'] === 'aws-profile') return typeof record['profile'] === 'string';
+  if (record['kind'] === 'focus-folder') return true;
   if (record['kind'] === 'gcp') {
     const keyFileOk = record['keyFile'] === undefined || typeof record['keyFile'] === 'string';
     const impersonateOk = record['impersonateServiceAccount'] === undefined || typeof record['impersonateServiceAccount'] === 'string';

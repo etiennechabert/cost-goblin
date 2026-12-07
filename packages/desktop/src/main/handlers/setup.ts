@@ -13,7 +13,7 @@ import {
   parseExportsStackDefaults,
   renderExportsStackYaml,
 } from '@costgoblin/core';
-import type { BackfillCaseResult, ExportConfigBundleResult, GcpIdentityResult, GcpProject, GcsBrowseResult, GcsDownloadCheckResult } from '@costgoblin/core';
+import type { BackfillCaseResult, ExportConfigBundleResult, FocusFolderCheck, GcpIdentityResult, GcpProject, GcsBrowseResult, GcsDownloadCheckResult } from '@costgoblin/core';
 import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
 import { awsProfileNames } from '../aws-profiles.js';
 import { upsertWizardProvider } from '../config-upsert.js';
@@ -24,6 +24,8 @@ import type { GcpIdentityResolver } from '../gcp-identity.js';
 import { parseDimensionsSavePayload } from './dimensions-payload.js';
 import { collectGcsPrefixes, gcloudProjectsOutcome, gcsNextPageToken, listGcsBucketsAs, parseWizardReader, verifyGcsDownloadAs, wizardGcsErrorMessage, wizardWriteReader } from '../setup-gcp.js';
 import { browseS3, listS3Buckets, testS3Connection } from '../setup-s3.js';
+import { focusFolderReadOptions } from '../focus-folder-store.js';
+import { checkFocusFolder } from '../setup-focus.js';
 import { confirmAndFileBackfillCase } from '../aws-support.js';
 import type { ConfirmFiling } from '../aws-support.js';
 import type { AppContext } from './context.js';
@@ -291,9 +293,24 @@ export function registerSetupHandlers(app: AppContext): void {
       },
     }));
 
+  // A `focus` provider reads a folder on this computer. The picker is the
+  // system's own, so the path it returns is one the user chose; a typed path
+  // goes through the same check before anything is saved.
+  ipcMain.handle('setup:pick-focus-folder', async (): Promise<string | null> => {
+    const result = await dialog.showOpenDialog({
+      title: 'Choose the folder holding your FOCUS files',
+      properties: ['openDirectory'],
+    });
+    const folder = result.filePaths[0];
+    return result.canceled || folder === undefined ? null : folder;
+  });
+
+  ipcMain.handle('setup:check-focus-folder', (_event, rawFolder: unknown): Promise<FocusFolderCheck> =>
+    checkFocusFolder(rawFolder, focusFolderReadOptions(ctx.db)));
+
   ipcMain.handle('setup:write-config', async (_event, wizardConfig: {
     providerName: string;
-    type?: 'aws' | 'gcp' | undefined;
+    type?: 'aws' | 'gcp' | 'focus' | undefined;
     profile: string;
     keyFile?: string | undefined;
     impersonateServiceAccount?: unknown;
@@ -335,7 +352,7 @@ export function registerSetupHandlers(app: AppContext): void {
     // default-dimension merge (dimensions-merge.ts) drops them on load; all
     // three read the same PROVIDER_ABSENT_DIMENSIONS map so the routes cannot
     // disagree.
-    const absentDims = forGcp ? PROVIDER_ABSENT_DIMENSIONS.gcp : PROVIDER_ABSENT_DIMENSIONS.aws;
+    const absentDims = PROVIDER_ABSENT_DIMENSIONS[wizardConfig.type ?? 'aws'];
     // `tags` comes from the renderer: validated with the built-ins before
     // either file is written, like every other dimensions config about to be
     // persisted, so an entry the next load would reject (a quote or NUL in a

@@ -24,11 +24,14 @@ import {
   type GcpProject,
   type GcsBrowseResult,
   type GcsDownloadCheckParams,
+  type FocusFolderCheck,
   type GcsDownloadCheckResult,
   type Dimension,
   type EntityDetailResult,
   type MissingTagsResult,
   type OrgNode,
+  type FocusProviderConfig,
+  type GcpProviderConfig,
   type ProviderConfig,
   type PruneResult,
   type SavingsPreferences,
@@ -246,10 +249,17 @@ const config: CostGoblinConfig = {
 /** A GCP provider on Application Default Credentials: no `credentialsProfile`,
  *  and the daily tier only. Use it (or MOCK_MIXED_PROVIDER_CONFIG) to exercise
  *  the provider-type-dependent UI. */
-export const MOCK_GCP_PROVIDER: ProviderConfig = {
+export const MOCK_GCP_PROVIDER: GcpProviderConfig = {
   name: asProviderName('gcp-main'),
   type: 'gcp',
   sync: { daily: { bucket: asBucketPath('gs://costgoblin-focus-export/focus'), retentionDays: 365 }, intervalMinutes: 60 },
+};
+
+/** A folder of FOCUS files: no credential, no bucket, the daily tier only. */
+export const MOCK_FOCUS_PROVIDER: FocusProviderConfig = {
+  name: asProviderName('azure-main'),
+  type: 'focus',
+  sync: { daily: { bucket: asBucketPath('/Users/me/exports/azure'), retentionDays: 365 }, intervalMinutes: 60 },
 };
 
 /** One AWS and one GCP provider — the shape that exercises every arm-specific
@@ -521,6 +531,26 @@ export class MockCostApi implements CostApi {
   scaffoldConfig(providerType?: 'aws' | 'gcp'): Promise<void> {
     this.scaffoldedFor.push(providerType ?? 'aws');
     return Promise.resolve();
+  }
+
+  /** What the folder picker answers: a path, or null for a cancelled dialog. */
+  focusFolderPick: string | null = '/Users/me/exports/azure';
+  pickFocusFolder(): Promise<string | null> {
+    return Promise.resolve(this.focusFolderPick);
+  }
+
+  /** What every folder check answers, and the folders it was asked about. */
+  focusFolderCheck: FocusFolderCheck = {
+    ok: true,
+    fileCount: 2,
+    periods: [{ period: '2026-05', rows: 1200 }, { period: '2026-04', rows: 1100 }],
+    currencies: ['USD'],
+    issues: [],
+  };
+  readonly focusFoldersChecked: string[] = [];
+  checkFocusFolder(folder: string): Promise<FocusFolderCheck> {
+    this.focusFoldersChecked.push(folder);
+    return Promise.resolve(this.focusFolderCheck);
   }
 
   /** Provider arms `scaffoldConfig` was asked for, oldest first — the GCP

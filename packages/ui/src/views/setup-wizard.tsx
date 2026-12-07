@@ -1,5 +1,5 @@
 import type { BackfillTier, ConfigBundleSummary, ExportFileVersioning, GcpProject, GcpSplitAccounts, GcsDownloadCheckResult, GcsFolderKind, ProviderConfig } from '@costgoblin/core/browser';
-import { backfillCase, backfillCaseText, DEFAULT_READER_ACCOUNT_ID, DEFAULT_RETENTION_DAYS, exportsStackPath, exportsStackQuickCreateUrl, GCP_PROJECT_ID_RULES, gcsTiersOverlap, isGcpBucketListDeniedMessage, isGcpCredentialError, isGcpImpersonationError, isGcpNetworkError, isValidGcpProjectId, isValidS3BucketName, isValidWorkspaceName, parseProviderName, resolveReaderInput, SERVICE_ACCOUNT_EMAIL_RULE } from '@costgoblin/core/browser';
+import { backfillCase, backfillCaseText, DEFAULT_READER_ACCOUNT_ID, DEFAULT_RETENTION_DAYS, exportsStackPath, exportsStackQuickCreateUrl, GCP_PROJECT_ID_RULES, gcsTiersOverlap, isGcpBucketListDeniedMessage, isGcpCredentialError, isGcpImpersonationError, isGcpNetworkError, isValidGcpProjectId, isValidS3BucketName, isValidWorkspaceName, resolveReaderInput, SERVICE_ACCOUNT_EMAIL_RULE } from '@costgoblin/core/browser';
 import { Check, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCostApi } from '../hooks/use-cost-api.js';
@@ -11,6 +11,9 @@ import { BundleSummaryCard, ImportConfigDialog } from '../components/config-shar
 import { ProfilePicker } from '../components/profile-picker.js';
 import { GcpIdentityPanel } from '../components/gcp-identity-panel.js';
 import { GcloudLoginButton, RetryButton, SsoLoginButton } from '../components/sso-login-button.js';
+import { FocusFolderStep } from './setup-focus-folder.js';
+import type { FocusVendor } from './setup-focus-folder.js';
+import { firstFreeProviderName, providerNameError } from './setup-provider-name.js';
 
 type DataSource = 'daily' | 'hourly' | 'costOptimization';
 
@@ -61,6 +64,7 @@ type TemplateSaveState =
 type WizardStep =
   | { step: 'welcome' }
   | { step: 'start' }
+  | { step: 'focus'; vendor: FocusVendor }
   | { step: 'gcp'; scaffolded: boolean; error: string; check?: GcpReaderCheck }
   | { step: 'gcp-project'; projects: readonly GcpProject[]; loading: boolean; selected: string; error: string }
   | { step: 'gcp-bucket'; project: GcpProjectChoice | null; source: GcpSource; buckets: readonly { name: string }[]; loading: boolean; selected: string; error: string }
@@ -124,6 +128,9 @@ export interface SetupWizardProps {
   /** `impersonateServiceAccount`: the provider's reader, so a per-tier
    *  Configure browses — and keeps writing — the identity the sync uses. */
   gcpSource?: { readonly bucket: string; readonly prefix: string; readonly impersonateServiceAccount?: string | undefined } | undefined;
+  /** Source mode for a `focus` provider: the folder it reads. The wizard
+   *  opens on the folder step, where it can be changed. */
+  focusSource?: { readonly folder: string } | undefined;
   /** 'add' opens the wizard to create an ADDITIONAL provider: the name field
    *  starts empty, is required, and must not collide with an existing
    *  provider (the upsert would silently overwrite it). Default: first-run
@@ -329,10 +336,11 @@ function ProviderTile({ label, note, mark, onClick, disabled }: Readonly<{
 }
 
 /** Step 2 — the get-started hub: pick a cloud, or import a teammate's bundle. */
-function StartStep({ workspaceLabel, onSetup, onGcp, onImport, onBack, jumpBack }: Readonly<{
+function StartStep({ workspaceLabel, onSetup, onGcp, onFocus, onImport, onBack, jumpBack }: Readonly<{
   workspaceLabel: string | undefined;
   onSetup: () => void;
   onGcp: () => void;
+  onFocus: (vendor: FocusVendor) => void;
   onImport: () => void;
   onBack?: (() => void) | undefined;
   jumpBack: JumpBackProps | undefined;
@@ -363,11 +371,21 @@ function StartStep({ workspaceLabel, onSetup, onGcp, onImport, onBack, jumpBack 
         />
         <ProviderTile
           label="Azure"
-          note="Coming soon"
+          note="Downloaded FOCUS export"
           mark={<AzureMark />}
-          disabled
+          onClick={() => { onFocus('azure'); }}
         />
       </div>
+      <p className="text-text-muted text-xs">
+        {'Another vendor? '}
+        <button
+          type="button"
+          onClick={() => { onFocus('other'); }}
+          className="text-accent underline underline-offset-2 hover:text-accent-hover"
+        >
+          Open a folder of FOCUS 1.2 files
+        </button>
+      </p>
       <div className="flex w-full max-w-xs flex-col gap-2">
         <Button variant="outline" onClick={onImport}>
           Import from a teammate
@@ -1969,31 +1987,10 @@ function defaultProviderName(cloud: 'aws' | 'gcp'): string {
 }
 
 /** The cloud's default name, numbered past any provider that already has it
- *  (`gcp-main`, `gcp-main-2`, …). Compared case-insensitively, as the
- *  name check and the loader do. Add mode proposes it instead of an empty
+ *  (`gcp-main`, `gcp-main-2`, …). Add mode proposes it instead of an empty
  *  field — and never an `aws-` name for a GCP provider. */
 function freeProviderName(cloud: 'aws' | 'gcp', taken: readonly string[]): string {
-  const used = new Set(taken.map(n => n.toLowerCase()));
-  const base = defaultProviderName(cloud);
-  if (!used.has(base)) return base;
-  let n = 2;
-  while (used.has(`${base}-${String(n)}`)) n += 1;
-  return `${base}-${String(n)}`;
-}
-
-/** Validation error for the provider-name field, or null when the name is
- *  usable. `takenNames` is checked case-insensitively only when adding —
- *  reconfiguring an existing provider legitimately reuses its name. */
-function providerNameError(name: string, checkTaken: boolean, takenNames: readonly string[]): string | null {
-  try {
-    parseProviderName(name);
-  } catch (err: unknown) {
-    return err instanceof Error ? err.message : String(err);
-  }
-  if (checkTaken && takenNames.some(n => n.toLowerCase() === name.toLowerCase())) {
-    return `A provider named "${name}" already exists — pick a different name.`;
-  }
-  return null;
+  return firstFreeProviderName(defaultProviderName(cloud), taken);
 }
 
 interface ProviderNaming {
@@ -2417,6 +2414,7 @@ function ConfirmStep({ state, providerNaming, existing, retention, optionalTiers
  *  GCP provider on its own bucket (no cost-optimization tier there), an AWS
  *  one on its profile. Null for every other run. */
 type SourceMode =
+  | { readonly kind: 'focus'; readonly folder: string }
   | { readonly kind: 'gcp'; readonly tier: GcpSource; readonly bucket: string; readonly prefix: string }
   | { readonly kind: 'aws'; readonly tier: DataSource; readonly profile: string }
   | null;
@@ -2425,8 +2423,10 @@ function resolveSourceMode(
   source: DataSource | undefined,
   profile: string | undefined,
   gcpSource: SetupWizardProps['gcpSource'],
+  focusSource: SetupWizardProps['focusSource'],
 ): SourceMode {
   if (source === undefined) return null;
+  if (focusSource !== undefined) return { kind: 'focus', folder: focusSource.folder };
   if (gcpSource !== undefined) {
     return source === 'costOptimization' ? null : { kind: 'gcp', tier: source, bucket: gcpSource.bucket, prefix: gcpSource.prefix };
   }
@@ -2434,6 +2434,8 @@ function resolveSourceMode(
 }
 
 function initialWizardStep(sourceMode: SourceMode, firstRun: boolean): WizardStep {
+  // The vendor only words the step's intro; a configured folder needs none.
+  if (sourceMode?.kind === 'focus') return { step: 'focus', vendor: 'other' };
   if (sourceMode?.kind === 'gcp') {
     const { tier, bucket, prefix } = sourceMode;
     return { step: 'gcp-browse', project: null, source: tier, bucket, prefix, prefixes: [], loading: true, folder: { kind: 'unknown' }, hasParquet: false, truncated: false, error: '', path: prefix.split('/').filter(s => s.length > 0) };
@@ -2476,12 +2478,12 @@ function optionalTiersFor(
   return missing.map(tier => ({ tier, onAdd: () => { add.awsTier(profile, tier); } }));
 }
 
-export function SetupWizard({ onComplete, source: initialSource, profile: initialProfile, providerName: initialProviderName, gcpSource, mode, hosted = false, workspaceNaming, workspaceLabel, otherWorkspaces }: Readonly<SetupWizardProps>): React.JSX.Element {
+export function SetupWizard({ onComplete, source: initialSource, profile: initialProfile, providerName: initialProviderName, gcpSource, focusSource, mode, hosted = false, workspaceNaming, workspaceLabel, otherWorkspaces }: Readonly<SetupWizardProps>): React.JSX.Element {
   const api = useCostApi();
   // Resolved once: the props that set it do not change for the wizard's
   // lifetime, and a stable object keeps the start effect from re-running
   // whenever the parent passes a fresh `gcpSource`.
-  const [sourceMode] = useState(() => resolveSourceMode(initialSource, initialProfile, gcpSource));
+  const [sourceMode] = useState(() => resolveSourceMode(initialSource, initialProfile, gcpSource, focusSource));
   const gcpSourceMode = sourceMode?.kind === 'gcp' ? sourceMode : undefined;
   const isSourceMode = sourceMode !== null;
   // The name typed on the naming step; null until the user edits the field.
@@ -2762,9 +2764,10 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
     setSourceStarted(true);
     if (sourceMode.kind === 'gcp') {
       gcpBrowseTo(null, sourceMode.tier, sourceMode.bucket, sourceMode.prefix);
-    } else {
+    } else if (sourceMode.kind === 'aws') {
       startBucketStep(sourceMode.profile, sourceMode.tier);
     }
+    // A `focus` provider's step loads nothing here: it checks its own folder.
   }, [sourceStarted, api, sourceMode]);
 
   function goToProfileStep() {
@@ -3134,9 +3137,25 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
               workspaceLabel={workspaceNaming !== undefined ? workspaceName : workspaceLabel}
               onSetup={goToProfileStep}
               onGcp={enterGcp}
+              onFocus={(vendor) => { ++stepRequestRef.current; setWizard({ step: 'focus', vendor }); }}
               onImport={() => { setImportOpen(true); }}
               onBack={workspaceNaming !== undefined ? () => { setWizard({ step: 'welcome' }); } : undefined}
               jumpBack={jumpBack}
+            />
+          )}
+          {wizard.step === 'focus' && (
+            <FocusFolderStep
+              vendor={wizard.vendor}
+              initialFolder={sourceMode?.kind === 'focus' ? sourceMode.folder : undefined}
+              fixedName={providerNameFixed ? providerName : undefined}
+              checkTaken={mode === 'add'}
+              takenNames={existingProviders}
+              existingRetentionDays={providerNameFixed
+                ? existingConfigs.find(c => String(c.name) === providerName && c.type === 'focus')?.sync.daily.retentionDays
+                : undefined}
+              retentionOptions={RETENTION_OPTIONS.daily}
+              onDone={finish}
+              onBack={isSourceMode ? undefined : () => { setWizard({ step: 'start' }); }}
             />
           )}
           {wizard.step === 'gcp' && (

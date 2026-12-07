@@ -446,6 +446,48 @@ describe('upsertWizardProvider — gcp arm', () => {
  *  tier paths. These close the loop the UI tests can't: what the wizard sends
  *  must survive `upsertWizardProvider` AND load through the real validator,
  *  or setup "succeeds" and the next launch refuses to start. */
+describe('upsertWizardProvider — focus arm', () => {
+  const wizard = { providerName: 'azure-main', type: 'focus', profile: '', dailyBucket: '/Users/me/exports/azure' } as const;
+
+  it('writes a focus entry whose one tier is the folder, with no credential field', () => {
+    expect(providers(upsertWizardProvider({}, { ...wizard, retentionDays: 180 }))[0]).toEqual({
+      name: 'azure-main',
+      type: 'focus',
+      sync: { daily: { bucket: '/Users/me/exports/azure', retentionDays: 180 }, intervalMinutes: 60 },
+    });
+  });
+
+  it('changes the folder of an existing entry and keeps its window and interval', () => {
+    const existing = {
+      providers: [
+        { name: 'aws-main', type: 'aws', credentialsProfile: 'p', sync: { daily: { bucket: 's3://b/daily', retentionDays: 365 }, intervalMinutes: 60 } },
+        { name: 'azure-main', type: 'focus', sync: { daily: { bucket: '/old/folder', retentionDays: 90 }, intervalMinutes: 15 } },
+      ],
+    };
+    const result = upsertWizardProvider(existing, wizard);
+    expect(providers(result)).toHaveLength(2);
+    expect(providers(result)[1]).toEqual({
+      name: 'azure-main',
+      type: 'focus',
+      sync: { daily: { bucket: '/Users/me/exports/azure', retentionDays: 90 }, intervalMinutes: 15 },
+    });
+  });
+
+  it('refuses to land on a provider of another type, in either direction', () => {
+    const aws = { providers: [{ name: 'azure-main', type: 'aws', credentialsProfile: 'p', sync: { daily: { bucket: 's3://b/daily', retentionDays: 365 }, intervalMinutes: 60 } }] };
+    expect(() => upsertWizardProvider(aws, wizard))
+      .toThrow('Provider "azure-main" is a AWS provider — refusing to rewrite it as FOCUS.');
+    const focus = { providers: [{ name: 'azure-main', type: 'focus', sync: { daily: { bucket: '/old/folder', retentionDays: 90 }, intervalMinutes: 60 } }] };
+    expect(() => upsertWizardProvider(focus, { providerName: 'azure-main', profile: 'default', dailyBucket: 's3://b/daily' }))
+      .toThrow('Provider "azure-main" is a FOCUS provider — refusing to rewrite it as AWS.');
+  });
+
+  it('refuses a folder the loader would, before anything is written', () => {
+    expect(() => upsertWizardProvider({}, { ...wizard, dailyBucket: 'exports/azure' }))
+      .toThrow("Setup would write a costgoblin.yaml the app can't load: sync.daily.bucket of a 'focus' provider must be an absolute path");
+  });
+});
+
 describe('setup wizard GCP payload round-trips through the config validator', () => {
   /** Exactly what `ConfirmStep` sends for a GCP run: empty profile (ADC), a
    *  browsed daily path, and no costOptBucket. */
