@@ -1,5 +1,6 @@
 // Budgets proposed from what a dimension's values cost in the months before.
 // Pure, no Node imports: the Budgets page builds its suggestions with it.
+import { MAX_BUDGET_NAME_LENGTH } from '../config/budgets-validator.js';
 import type { DateString } from '../types/branded.js';
 import { monthRange, shiftMonth } from './standing.js';
 
@@ -43,6 +44,17 @@ export function completeMonthsBefore(cutoff: DateString, count: number = SUGGEST
   return months;
 }
 
+/** Of `months` (YYYY-MM), those the workspace holds whole: `firstDay` and
+ *  `lastDay` are the first and the newest day it has billing data for. A
+ *  month the data starts or stops inside would be averaged as a whole one,
+ *  and a workspace synced from the 16th would get budgets half too small. */
+export function monthsHeldWhole(months: readonly string[], firstDay: string, lastDay: string): string[] {
+  return months.filter((month) => {
+    const range = monthRange(month);
+    return range !== null && firstDay <= range.start && lastDay >= range.end;
+  });
+}
+
 /** `amount` rounded up to two significant digits, and never finer than a
  *  cent: 1,357.40 becomes 1,400, 96.03 becomes 97. A budget is a round number
  *  someone agreed on, not a measurement. */
@@ -55,6 +67,28 @@ export function roundUpBudget(amount: number): number {
   return Number((steps * step).toFixed(2));
 }
 
+/** The name of a budget suggested for a value: the first of `candidates` (its
+ *  label, then whatever stands in for one) that leaves a name once put on one
+ *  line and cut to the length a save accepts. A save refuses a name holding a
+ *  control character or nothing but spaces (validateBudgets), and one refused
+ *  name fails every budget saved with it. */
+export function suggestedBudgetName(...candidates: readonly string[]): string {
+  for (const candidate of candidates) {
+    let oneLine = '';
+    for (const ch of candidate) oneLine += ch < ' ' || ch === '\u007f' ? ' ' : ch;
+    const name = oneLine.trim().slice(0, MAX_BUDGET_NAME_LENGTH).trim();
+    if (name.length > 0) return name;
+  }
+  return 'Budget';
+}
+
+/** Whether a month's values hold any spend. A month without is left out of
+ *  the average {@link suggestBudgets} takes, so whoever names the months an
+ *  average is over asks the same question. */
+export function holdsSpend(month: readonly ValueMonthCost[]): boolean {
+  return month.some(v => v.cost > 0);
+}
+
 /** A budget per value of one dimension, costliest first, from what each cost
  *  in `months` (one list per month read). The average is over the months
  *  that hold any spend, so a workspace with one month of history is not
@@ -65,7 +99,7 @@ export function suggestBudgets(
   months: readonly (readonly ValueMonthCost[])[],
   { headroom = SUGGESTION_HEADROOM, limit = SUGGESTIONS_PER_DIMENSION }: { readonly headroom?: number; readonly limit?: number } = {},
 ): BudgetSuggestion[] {
-  const withSpend = months.filter(month => month.some(v => v.cost > 0));
+  const withSpend = months.filter(holdsSpend);
   if (withSpend.length === 0) return [];
   const totals = new Map<string, { label: string; total: number }>();
   for (const month of withSpend) {

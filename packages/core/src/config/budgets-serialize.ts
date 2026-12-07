@@ -8,15 +8,19 @@ interface YamlBudget {
 }
 
 function budgetToYaml(budget: Budget): YamlBudget {
-  const filters: Record<string, string[]> = {};
+  // Collected as entries, not assigned to an object key by key: a loaded
+  // budget can filter on `__proto__` (see validateFilters), and assigning
+  // that key sets the object's prototype. The filter would be dropped from
+  // the file, or the filters written as the list it held.
+  const filters: [string, string[]][] = [];
   for (const [id, values] of Object.entries(budget.filters)) {
-    if (values !== undefined && values.length > 0) filters[id] = values.map(String);
+    if (values !== undefined && values.length > 0) filters.push([id, values.map(String)]);
   }
   return {
     id: budget.id,
     name: budget.name,
     monthlyAmount: budget.monthlyAmount,
-    ...(Object.keys(filters).length === 0 ? {} : { filters }),
+    ...(filters.length === 0 ? {} : { filters: Object.fromEntries(filters) }),
   };
 }
 

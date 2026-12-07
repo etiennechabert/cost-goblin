@@ -236,4 +236,15 @@ describe('FilterBar', () => {
       expect(screen.queryByText('platform')).toBeNull();
     });
   });
+
+  it('escape closes the dropdown from a value too, without applying what was ticked', async () => {
+    const { onFilterChange } = renderFilterBar();
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Team'));
+    // Unticking a value leaves the focus on its checkbox, not in the search box.
+    await user.click(await screen.findByRole('checkbox', { name: 'data' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('platform')).toBeNull();
+    expect(onFilterChange).not.toHaveBeenCalled();
+  });
 });

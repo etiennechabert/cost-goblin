@@ -78,6 +78,22 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
     return () => { document.removeEventListener('mousedown', handleClickOutside); };
   }, []);
 
+  // Escape closes the open picker from anywhere in the bar, not only from the
+  // search box: a click on a value leaves the focus on its checkbox. In a
+  // dialog (the budget editor) the key would otherwise close the dialog, and
+  // drop what was typed in it.
+  useEffect(() => {
+    if (openDimId === null) return undefined;
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || !(e.target instanceof Node) || containerRef.current?.contains(e.target) !== true) return;
+      setOpenDimId(null);
+      setDropdown({ status: 'closed' });
+      setSearch('');
+    }
+    document.addEventListener('keydown', handleEscape);
+    return () => { document.removeEventListener('keydown', handleEscape); };
+  }, [openDimId]);
+
   function withoutFilter(dimId: DimensionId): FilterMap {
     const next: Partial<Record<DimensionId, readonly TagValue[]>> = {};
     for (const dim of dimensions) {
@@ -230,7 +246,7 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
             </div>
 
             {isOpen && (
-              <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-lg border border-border bg-bg-secondary shadow-lg">
+              <div data-filter-picker="" className="absolute left-0 top-full z-50 mt-1 w-72 rounded-lg border border-border bg-bg-secondary shadow-lg">
                 <div className="border-b border-border p-2">
                   <input
                     ref={focusOnMount}

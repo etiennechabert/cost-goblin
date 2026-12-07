@@ -203,8 +203,8 @@ describe('Budgets page', () => {
       await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
       expect(flat.savedBudgets[0]?.budgets[0]).toMatchObject({ name: 'Teams', monthlyAmount: 900, filters: { tag_team: ['payments'] } });
       // The values were not read from every billing period on disk: from the
-      // 90 days up to today.
-      expect(flat.filterRanges).toEqual([{ start: '2025-12-15', end: '2026-03-15' }]);
+      // 90 days up to the newest day the freshness lag allows.
+      expect(flat.filterRanges).toEqual([{ start: '2025-12-13', end: '2026-03-13' }]);
     });
 
     it('keeps a budget for the whole bill when a picker is applied with every value still ticked', async () => {
@@ -221,7 +221,7 @@ describe('Budgets page', () => {
       expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({});
     });
 
-    it("closes the picker, not the dialog, on Escape in the picker's search box", async () => {
+    it('closes the picker, not the dialog, on Escape in the picker', async () => {
       const flat = new TeamsApi('2026-03-13');
       const user = userEvent.setup();
       const dialog = await completeDialog(flat, user);
@@ -229,6 +229,13 @@ describe('Budgets page', () => {
       await user.type(dialog.getByPlaceholderText('Search Team…'), 'pay{Escape}');
       expect(screen.queryByPlaceholderText('Search Team…')).toBeNull();
       expect(dialog.getByLabelText('Name')).toHaveProperty('value', 'Teams');
+      // The same from a value: unticking one leaves the focus on its checkbox.
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      await user.click(await dialog.findByRole('checkbox', { name: 'search' }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByPlaceholderText('Search Team…')).toBeNull();
+      expect(dialog.getByLabelText('Name')).toHaveProperty('value', 'Teams');
+      expect(dialog.getByText(/^The whole bill\./)).toBeDefined();
       // With no picker open, Escape closes the dialog as before.
       await user.type(dialog.getByLabelText('Name'), '{Escape}');
       await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
@@ -406,6 +413,40 @@ describe('Suggest budgets', () => {
     expect(dialog.getByRole('button', { name: 'Create 1 budget' })).toHaveProperty('disabled', false);
   });
 
+  it('averages only the months the workspace holds whole', async () => {
+    /** Billing data that starts on `firstDay`. */
+    class LateStartApi extends HistoryApi {
+      constructor(private readonly firstDay: string) { super('2026-03-13'); }
+      override async queryDailyCosts(params?: DailyCostsParams) {
+        const result = await super.queryDailyCosts(params);
+        return { ...result, days: result.days.filter(d => d.date >= this.firstDay) };
+      }
+    }
+    // Synced from January 16: January is half a month, December is not there.
+    const flat = new LateStartApi('2026-01-16');
+    const user = userEvent.setup();
+    const dialog = await openSuggestions(flat, user);
+    expect(await dialog.findByText('From Feb 2026.')).toBeDefined();
+    // S3's $300 of February, not a third of it.
+    expect(dialog.getByRole('textbox', { name: 'Monthly budget for S3' })).toHaveProperty('value', '330');
+    expect(flat.valueCalls).toEqual([{ dimensionId: 'service', start: '2026-02-01' }]);
+  });
+
+  it('proposes nothing while the workspace holds no complete month', async () => {
+    class FirstWeeksApi extends HistoryApi {
+      override async queryDailyCosts(params?: DailyCostsParams) {
+        const result = await super.queryDailyCosts(params);
+        return { ...result, days: result.days.filter(d => d.date >= '2026-02-10') };
+      }
+    }
+    const flat = new FirstWeeksApi('2026-03-13');
+    const user = userEvent.setup();
+    const dialog = await openSuggestions(flat, user);
+    expect(await dialog.findByText(/needs one complete month of billing data/)).toBeDefined();
+    expect(flat.valueCalls).toEqual([]);
+    expect(dialog.getByRole('button', { name: 'Create 0 budgets' })).toHaveProperty('disabled', true);
+  });
+
   it('shows why the budgets could not be created and stays open', async () => {
     class RefusingApi extends HistoryApi {
       override saveBudgets(): Promise<void> {
@@ -417,6 +458,22 @@ describe('Suggest budgets', () => {
     await user.click(await dialog.findByRole('button', { name: 'Create 3 budgets' }));
     expect((await dialog.findByRole('alert')).textContent).toContain('disk full');
     expect(dialog.getByRole('button', { name: 'Create 3 budgets' })).toHaveProperty('disabled', false);
+  });
+
+  it('names the months an average is over, not a month that holds no spend', async () => {
+    // A workspace whose history starts in January: December is read and
+    // holds nothing, so the averages are over two months, not three.
+    class ShortHistoryApi extends HistoryApi {
+      override getFilterValues(dimensionId?: string, filters?: Record<string, readonly string[]>, dateRange?: { start: string; end: string }) {
+        const values = super.getFilterValues(dimensionId, filters, dateRange);
+        return dateRange?.start === '2025-12-01' ? Promise.resolve([]) : values;
+      }
+    }
+    const dialog = await openSuggestions(new ShortHistoryApi('2026-03-13'), userEvent.setup());
+    expect(await dialog.findByText('From Jan and Feb 2026.')).toBeDefined();
+    expect(dialog.queryByText('From Dec, Jan and Feb 2026.')).toBeNull();
+    // $1,200 in each of the two months, plus 10%, rounded up.
+    expect(dialog.getByRole('textbox', { name: 'Monthly budget for EC2' })).toHaveProperty('value', '1400');
   });
 
   it('says so when the past months hold no spend, and when no dimension is picked', async () => {

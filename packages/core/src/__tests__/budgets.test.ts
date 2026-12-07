@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { budgetStanding, monthRange, shiftMonth } from '../budgets/standing.js';
 import { computeBudgetStatuses } from '../budgets/status.js';
-import { completeMonthsBefore, roundUpBudget, suggestBudgets } from '../budgets/suggest.js';
+import { completeMonthsBefore, monthsHeldWhole, roundUpBudget, suggestBudgets, suggestedBudgetName } from '../budgets/suggest.js';
 import { budgetsConfigToYaml } from '../config/budgets-serialize.js';
-import { MAX_BUDGETS, validateBudgets } from '../config/budgets-validator.js';
+import { MAX_BUDGET_NAME_LENGTH, MAX_BUDGETS, validateBudgets } from '../config/budgets-validator.js';
 import { loadBudgets } from '../config/loader.js';
 import type { DailyTotalsReader } from '../forecast/compute-forecast.js';
 import type { ForecastDay, PeriodForecast } from '../forecast/period-forecast.js';
@@ -92,6 +92,21 @@ describe('budgets.yaml', () => {
     const path = join(dir, 'budgets.yaml');
     await writeFile(path, yaml);
     expect(await loadBudgets(path)).toEqual(config);
+  });
+
+  it('writes back a filter whose key is a property every object has', async () => {
+    // A save rewrites every budget, this one included. Assigned to a plain
+    // object, `__proto__` would be lost on the way: alone, the budget is
+    // written as one for the whole bill, and beside another filter the
+    // filters are written as a list, which no longer loads.
+    for (const keys of [['__proto__'], ['__proto__', 'service'], ['constructor']]) {
+      const path = join(dir, `inherited-${keys.join('-')}.yaml`);
+      await writeFile(path, stringify({ budgets: [{ id: 'a', name: 'A', monthlyAmount: 1, filters: new Map(keys.map(key => [key, ['x']])) }] }));
+      const loaded = await loadBudgets(path);
+      expect(Object.keys(loaded.budgets[0]?.filters ?? {})).toEqual(keys);
+      await writeFile(path, stringify(budgetsConfigToYaml(loaded)));
+      expect(await loadBudgets(path)).toEqual(loaded);
+    }
   });
 
   it('has no budgets when the file is missing or empty', async () => {
@@ -256,6 +271,16 @@ describe('budget suggestions', () => {
     expect(roundUpBudget(amount)).toBe(rounded);
   });
 
+  it('keeps the months the workspace holds from their first day to their last', () => {
+    const months = ['2026-11', '2026-10', '2026-09'];
+    expect(monthsHeldWhole(months, '2025-01-01', '2026-12-05')).toEqual(months);
+    // Synced from September 16: September is half a month.
+    expect(monthsHeldWhole(months, '2026-09-16', '2026-12-05')).toEqual(['2026-11', '2026-10']);
+    // The last sync stopped on November 20.
+    expect(monthsHeldWhole(months, '2026-09-01', '2026-11-20')).toEqual(['2026-10', '2026-09']);
+    expect(monthsHeldWhole(months, '2026-11-02', '2026-11-30')).toEqual([]);
+  });
+
   it('proposes the average month plus headroom for the costliest values', () => {
     const months = [
       [cost('ec2', 1000), cost('s3', 100), cost('', 50)],
@@ -270,6 +295,20 @@ describe('budget suggestions', () => {
     ]);
     expect(suggestBudgets(months, { limit: 1 }).map(s => s.value)).toEqual(['ec2']);
     expect(suggestBudgets(months, { headroom: 0 })[0]?.monthlyAmount).toBe(1200);
+  });
+
+  it('names a suggested budget after its value, in a form a save accepts', () => {
+    expect(suggestedBudgetName('Payments', 'Team')).toBe('Payments');
+    // A save refuses a name holding a control character, or nothing but
+    // spaces, and one refused name fails every budget saved with it.
+    expect(suggestedBudgetName('  data\tplatform\n ', 'Team')).toBe('data platform');
+    expect(suggestedBudgetName('   ', '\u0007', 'Team')).toBe('Team');
+    expect(suggestedBudgetName(`${'x'.repeat(MAX_BUDGET_NAME_LENGTH - 1)} yz`)).toBe('x'.repeat(MAX_BUDGET_NAME_LENGTH - 1));
+    expect(suggestedBudgetName('', '   ')).toBe('Budget');
+    for (const label of ['  data\tplatform\n ', '   ', 'x'.repeat(200)]) {
+      const name = suggestedBudgetName(label);
+      expect(validateBudgets({ budgets: [{ id: 'a', name, monthlyAmount: 1 }] }).budgets[0]?.name).toBe(name);
+    }
   });
 
   it('averages over the months that hold spend, and proposes nothing without any', () => {

@@ -19,9 +19,11 @@ const STATUS_NOTE = '*Forecast = spend so far + the recent daily run rate for th
   + 'On track: even the high end of the likely range fits the budget. At risk: the forecast fits, the high end does not. '
   + 'Forecast over budget: the forecast is over, the spend so far is not. Over budget: the spend already is.*';
 
-/** "service: A, B; tag_team: x", or "Whole bill" for a budget with no filter. */
+/** "service: A, B; tag_team: x", or "Whole bill" for a budget with no filter.
+ *  The value of the rows with none is written `""`, as the tools' filters take
+ *  it: left as it is, it would be a blank a reader can't tell from no value. */
 function scopeOf(budget: Budget): string {
-  const parts = Object.entries(budget.filters).map(([id, values]) => `${id}: ${(values ?? []).join(', ')}`);
+  const parts = Object.entries(budget.filters).map(([id, values]) => `${id}: ${(values ?? []).map(v => (v === '' ? '""' : v)).join(', ')}`);
   return parts.length === 0 ? 'Whole bill' : parts.join('; ');
 }
 

@@ -101,10 +101,16 @@ export function registerFilterHandlers(app: AppContext): void {
         ? active.map(p => ({ name: p.name, type: p.type, convertTo: p.convertTo }))
         : providerBranchesForRange(active, range);
       if (branches.length === 0) return [];
+      // The scope's metric and marketplace attribution, as the rollup holds
+      // them: a value then costs here what a query filtered on it returns
+      // (Suggest budgets reads a value's month from this), and a service is
+      // listed under the name those queries match. Bypassing the scope
+      // reads the amounts as billed.
       source = buildSource({
         dataDir: ctx.dataDir, tier: 'daily', dimensions, orgAccountsPath: orgPath,
         providers: branches,
-        costMetric: 'billed',
+        costMetric: costScope?.costMetric ?? 'billed',
+        marketplaceAttribution: costScope?.marketplaceAttribution,
       });
     } else {
       source = matSource;

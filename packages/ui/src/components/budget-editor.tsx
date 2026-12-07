@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Budget, Dimension, DimensionId, FilterMap } from '@costgoblin/core/browser';
-import { asDollars, MAX_BUDGET_NAME_LENGTH } from '@costgoblin/core/browser';
+import { asDollars, DEFAULT_LAG_DAYS, MAX_BUDGET_NAME_LENGTH } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
-import { daysAgo } from '../lib/dates.js';
 import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
+import { lastNDaysRange } from './date-range-picker.js';
 import { FilterBar } from './filter-bar.js';
 import { TitledModal } from './titled-modal.js';
 import { Button } from './ui/button.js';
@@ -105,16 +105,18 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
     setFilters(prev => ({ ...pickFilters(prev, id => !offeredIds.has(id)), ...next }));
   }
 
-  // Escape in a filter picker's search box closes the picker, which the box
-  // does itself. The dialog listens for Escape too, on the document and in
-  // the capture phase, and would close with it, dropping what was typed. A
-  // listener on the window runs before the dialog's: marking the key handled
-  // there keeps the dialog open, and the key still reaches the search box.
+  // Escape with a filter picker open closes the picker, which the filter bar
+  // does itself: from the search box, and from a value's checkbox, where a
+  // click leaves the focus. The dialog listens for Escape too, on the document
+  // and in the capture phase, and would close with it, dropping what was
+  // typed. A listener on the window runs before the dialog's: marking the key
+  // handled there keeps the dialog open, and the key still reaches the bar.
   useEffect(() => {
     function keepDialogOpen(event: KeyboardEvent): void {
       const { target } = event;
-      if (event.key !== 'Escape' || !(target instanceof HTMLInputElement) || target.type !== 'text') return;
-      if (filterAreaRef.current?.contains(target) === true) event.preventDefault();
+      const area = filterAreaRef.current;
+      if (event.key !== 'Escape' || area === null || !(target instanceof Node) || !area.contains(target)) return;
+      if (area.querySelector('[data-filter-picker]') !== null) event.preventDefault();
     }
     globalThis.addEventListener('keydown', keepDialogOpen, true);
     return () => { globalThis.removeEventListener('keydown', keepDialogOpen, true); };
@@ -123,8 +125,11 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
   function getFilterValues(dimensionId: DimensionId, currentFilters: FilterMap) {
     const plain: Record<string, readonly string[]> = {};
     for (const [id, values] of Object.entries(currentFilters)) if (values !== undefined) plain[id] = values;
-    const recent = { start: daysAgo(FILTER_VALUES_DAYS), end: daysAgo(0) };
-    return api.getFilterValues(dimensionId, plain, recent, undefined, `budgets:filter:${dimensionId}`);
+    // The same "last N days" as the dashboards: through the newest day the
+    // cost scope's freshness lag allows.
+    return api.getCostScope().then(({ lagDays }) => api.getFilterValues(
+      dimensionId, plain, lastNDaysRange(FILTER_VALUES_DAYS, lagDays ?? DEFAULT_LAG_DAYS), undefined, `budgets:filter:${dimensionId}`,
+    ));
   }
 
   function submit(event: React.SyntheticEvent): void {

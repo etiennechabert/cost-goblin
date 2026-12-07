@@ -6,17 +6,20 @@ import {
   asTagValue,
   completeMonthsBefore,
   DEFAULT_LAG_DAYS,
-  MAX_BUDGET_NAME_LENGTH,
+  holdsSpend,
   MAX_BUDGETS,
   monthRange,
+  monthsHeldWhole,
   suggestBudgets,
+  suggestedBudgetName,
   SUGGESTION_HEADROOM,
   SUGGESTIONS_PER_DIMENSION,
 } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useQuery } from '../hooks/use-query.js';
-import { daysAgo } from '../lib/dates.js';
+import { daysAgo, shiftDay } from '../lib/dates.js';
 import { getDimensionId } from '../lib/dimensions.js';
+import { TOTALS_GROUP_BY } from '../widgets/widget.js';
 import { parseMonthlyAmount } from './budget-editor.js';
 import { formatDollars } from './format.js';
 import { TitledModal } from './titled-modal.js';
@@ -26,15 +29,25 @@ import { Button } from './ui/button.js';
  *  out because a budget already covers exactly that value. */
 interface DimensionSuggestions {
   readonly dimensionId: string;
+  /** The months its averages are over, newest first, as YYYY-MM: of the
+   *  months read, those that hold spend for the dimension. A workspace with
+   *  two months of history is told so, not shown the three that were read. */
+  readonly months: readonly string[];
   readonly suggestions: readonly BudgetSuggestion[];
   readonly alreadyBudgeted: number;
 }
 
 interface Loaded {
-  /** The months read, newest first, as YYYY-MM. */
-  readonly months: readonly string[];
+  /** Whether the workspace holds one of the last complete months whole.
+   *  Without one there is nothing to average. */
+  readonly hasWholeMonth: boolean;
   readonly dimensions: readonly DimensionSuggestions[];
 }
+
+/** How far before the oldest month the workspace's days are looked for: a
+ *  day with data in that stretch says the month was held from its first day,
+ *  even if the 1st itself had no spend. */
+const HISTORY_PROBE_DAYS = 7;
 
 /** "Sep, Oct and Nov 2026" for months given newest first. */
 function monthsLabel(months: readonly string[]): string {
@@ -114,9 +127,25 @@ export function BudgetSuggestions({ dimensions, existing, onCreate, onClose }: R
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const query = useQuery<Loaded>(async () => {
-    if (picked.length === 0) return { months: [], dimensions: [] };
+    if (picked.length === 0) return { hasWholeMonth: true, dimensions: [] };
     const { lagDays } = await api.getCostScope();
-    const months = completeMonthsBefore(daysAgo(lagDays ?? DEFAULT_LAG_DAYS));
+    const candidates = completeMonthsBefore(daysAgo(lagDays ?? DEFAULT_LAG_DAYS));
+    // The months are averaged as whole months, so one the workspace holds
+    // part of is left out: synced from the 16th, or last synced on the 20th.
+    // The days it holds are read from the bill's own daily totals.
+    const oldest = monthRange(candidates.at(-1) ?? '');
+    const newest = monthRange(candidates[0] ?? '');
+    if (oldest === null || newest === null) return { hasWholeMonth: false, dimensions: [] };
+    const { days } = await api.queryDailyCosts({
+      dateRange: { start: shiftDay(oldest.start, -HISTORY_PROBE_DAYS), end: newest.end },
+      filters: {},
+      groupBy: TOTALS_GROUP_BY,
+      granularity: 'daily',
+      origin: 'budgets:suggest:history',
+    });
+    const held = days.filter(d => d.total !== 0).map(d => String(d.date)).sort((a, b) => a.localeCompare(b));
+    const months = monthsHeldWhole(candidates, held[0] ?? '9999-12-31', held.at(-1) ?? '');
+    if (months.length === 0) return { hasWholeMonth: false, dimensions: [] };
     const perDimension = await Promise.all(picked.map(async (dimensionId): Promise<DimensionSuggestions> => {
       const costs = await Promise.all(months.map(async (month) => {
         const range = monthRange(month);
@@ -133,9 +162,9 @@ export function BudgetSuggestions({ dimensions, existing, onCreate, onClose }: R
         if (hasBudgetFor(existing, dimensionId, suggestion.value)) alreadyBudgeted += 1;
         else shown.push(suggestion);
       }
-      return { dimensionId, suggestions: shown, alreadyBudgeted };
+      return { dimensionId, months: months.filter((_, i) => holdsSpend(costs[i] ?? [])), suggestions: shown, alreadyBudgeted };
     }));
-    return { months, dimensions: perDimension };
+    return { hasWholeMonth: true, dimensions: perDimension };
   }, [api, picked, existing]);
 
   const loaded = query.status === 'success' ? query.data : null;
@@ -165,7 +194,7 @@ export function BudgetSuggestions({ dimensions, existing, onCreate, onClose }: R
       if (amount === null) return [];
       return [{
         id: crypto.randomUUID(),
-        name: (row.suggestion.label === '' ? row.suggestion.value : row.suggestion.label).slice(0, MAX_BUDGET_NAME_LENGTH),
+        name: suggestedBudgetName(row.suggestion.label, row.suggestion.value, labelOf(row.dimensionId)),
         monthlyAmount: asDollars(amount),
         filters: { [asDimensionId(row.dimensionId)]: [asTagValue(row.suggestion.value)] },
       }];
@@ -213,11 +242,13 @@ export function BudgetSuggestions({ dimensions, existing, onCreate, onClose }: R
         </p>
       )}
 
-      {loaded !== null && picked.length > 0 && (
+      {loaded !== null && picked.length > 0 && !loaded.hasWholeMonth && (
+        <p className="text-sm text-text-muted">
+          A suggestion needs one complete month of billing data, and this workspace does not hold one yet.
+        </p>
+      )}
+      {loaded !== null && picked.length > 0 && loaded.hasWholeMonth && (
         <div className="flex max-h-[50vh] flex-col gap-4 overflow-y-auto pr-1">
-          {loaded.months.length > 0 && rows.length > 0 && (
-            <p className="text-xs text-text-muted">From {monthsLabel(loaded.months)}.</p>
-          )}
           {loaded.dimensions.map(d => (
             <section key={d.dimensionId} aria-labelledby={`${sectionId}-${d.dimensionId}`}>
               <h4 id={`${sectionId}-${d.dimensionId}`} className="text-xs font-medium uppercase tracking-wide text-text-secondary">{labelOf(d.dimensionId)}</h4>
@@ -226,6 +257,7 @@ export function BudgetSuggestions({ dimensions, existing, onCreate, onClose }: R
                   {d.alreadyBudgeted > 0 ? 'Every value that spent in those months already has a budget.' : 'No spend in the last complete months.'}
                 </p>
               )}
+              {d.suggestions.length > 0 && <p className="pt-0.5 text-xs text-text-muted">From {monthsLabel(d.months)}.</p>}
               {d.suggestions.length > 0 && (
                 <ul className="divide-y divide-border/60">
                   {d.suggestions.map((s) => {

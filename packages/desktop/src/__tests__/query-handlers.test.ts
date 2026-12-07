@@ -495,6 +495,20 @@ describe('query:filter-values', () => {
     expect(at(one[0], 'label')).toBe(at(one[0], 'value'));
   });
 
+  it("costs each value in the cost scope's metric from raw Parquet, as the rollup does", async () => {
+    // The fixture's scope is `effective`, and its commitment-covered usage is
+    // billed at 0: a value costed as billed would not be what a query on it
+    // returns. Suggest budgets reads a value's month from here.
+    const h = await queryApp();
+    const values = list(await h.ipc.invoke('query:filter-values', 'service', {}, FEBRUARY));
+    expect(queryStatements(h.db).some(sql => sql.includes('/rollup/daily-'))).toBe(false);
+    for (const service of [EC2, S3]) {
+      const daily = await h.ipc.invoke('query:daily-costs', { groupBy: 'service', dateRange: FEBRUARY, filters: { service: [service] } });
+      const value = values.find(v => at(v, 'value') === service);
+      expect(num(at(value, 'count'))).toBeCloseTo(num(at(daily, 'totalCost')), 6);
+    }
+  });
+
   it('lists nothing, without a query, for a range no period holds a day of', async () => {
     const h = await queryApp();
     expect(await h.ipc.invoke('query:filter-values', 'service', {}, NO_DATA)).toEqual([]);

@@ -649,6 +649,12 @@ describe('get_budgets', () => {
     expect(result.notes).toEqual(['*The month is over: these are its actual totals, not forecasts.*']);
   });
 
+  it('writes the value of the rows with none as the filters of the other tools take it', async () => {
+    const filters = { [asDimensionId('service')]: [asTagValue(''), asTagValue('EC2')] };
+    const { ctx } = withBudgets([{ id: 'u', name: 'Unnamed and compute', monthlyAmount: asDollars(3000), filters }]);
+    expect(tableRows(json(await getBudgets(ctx, { format: 'json' })), 'Budgets')[0]?.['scope']).toBe('service: "", EC2');
+  });
+
   it("reports a budget that cannot be read on its own row, without the home directory of the error's path", async () => {
     const base = withBudgets([budget('All', 3000), budget('Compute', 1500, 'EC2')]);
     const ctx: McpContext = {
