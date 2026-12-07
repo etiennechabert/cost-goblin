@@ -76,7 +76,7 @@ export async function listSavingsRecommendations(
   params: { actionType?: string | undefined; limit?: number | undefined; format?: string | undefined },
 ): Promise<{ content: [{ type: 'text'; text: string }] }> {
   const [config, accountMap] = await Promise.all([ctx.getConfig(), ctx.getAccountMap()]);
-  const { recommendations, snapshots, unreadSnapshots } = await loadSavingsRecommendations(ctx.dataDir, config.providers, ctx.runQuery, accountMap);
+  const { recommendations, snapshots, unreadSnapshots, currency } = await loadSavingsRecommendations(ctx.dataDir, config.providers, ctx.runQuery, accountMap);
   if (recommendations.length === 0 && unreadSnapshots.length > 0) {
     const what = unreadSnapshots.length === 1 ? 'The latest Cost Optimization Hub snapshot' : 'The latest Cost Optimization Hub snapshots';
     return toolResult(`${what} could not be read: ${unreadList(unreadSnapshots)}. ${UNREAD_HINT}`);
@@ -117,6 +117,8 @@ export async function listSavingsRecommendations(
   const filterSuffix = params.actionType === undefined ? '' : ` — ${params.actionType}`;
   const result: StructuredResult = {
     title: `Cost optimization recommendations (${String(groups.length)})${filterSuffix}`,
+    // Cost Optimization Hub's own currency, not the billing files'.
+    currency,
     meta,
     notes,
     tables: [{ columns: COLUMNS, rows: shown.map(row) }],

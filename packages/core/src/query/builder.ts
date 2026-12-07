@@ -14,7 +14,7 @@ import { rollupGrainColumns, rollupGrainDimensions } from '../rollup/grain.js';
 import { RESOURCE_ROLLUP_KEY_COLUMNS, resourceRollupDimensionColumns } from '../rollup/resource-rollup.js';
 import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
-import { providerColumnExprs, withOptionalSourceColumns } from './provider-projection.js';
+import { providerColumnExprs, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -397,6 +397,10 @@ export interface ProviderSourceSpec {
    *  the months it touches. Without them a range reads the months it touches
    *  only (see `periodsForRange`). */
   readonly periodDays?: PeriodDays | undefined;
+  /** The billing currencies of the provider's daily files (ISO 4217 codes),
+   *  for `workspaceCurrencyOf`; not read for the hourly tier. Costs are
+   *  summed as the files give them: nothing here converts one. */
+  readonly billingCurrencies?: readonly string[] | undefined;
 }
 
 export interface BuildSourceOptions {
@@ -1531,4 +1535,26 @@ export function buildPeriodDaysQuery(
   const source = buildParquetSource(dataDir, { name: provider.name, type: provider.type, periods: [period] }, tier);
   return `SELECT DISTINCT CAST(${CHARGE_PERIOD_START_UTC_SQL}::DATE AS VARCHAR) AS day FROM ${source} ` +
     `WHERE ChargePeriodStart IS NOT NULL ORDER BY day`;
+}
+
+/** The billing currencies one billing period's files are in: one row per
+ *  distinct `BillingCurrency`, upper-cased, in a `currency` column. A scan of
+ *  one dictionary-encoded column, like the day list above.
+ *
+ *  FOCUS makes the column mandatory, but the app's contract
+ *  (`REQUIRED_FOCUS_COLUMNS`) never asked for it, so a narrowed export or a
+ *  file written before the column existed may lack it: it reads as NULL then,
+ *  and the period answers with no row. */
+export function buildPeriodCurrenciesQuery(
+  dataDir: string,
+  provider: { readonly name: ProviderName; readonly type: ProviderType },
+  tier: string,
+  period: string,
+): string {
+  const source = withNullableColumns(
+    buildParquetSource(dataDir, { name: provider.name, type: provider.type, periods: [period] }, tier),
+    [{ name: 'BillingCurrency', type: 'VARCHAR' }],
+  );
+  return `SELECT DISTINCT upper(trim(CAST(BillingCurrency AS VARCHAR))) AS currency FROM ${source} ` +
+    `WHERE BillingCurrency IS NOT NULL ORDER BY currency`;
 }

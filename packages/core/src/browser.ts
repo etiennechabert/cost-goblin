@@ -12,6 +12,9 @@ export { QUERY_CANCELLED_MESSAGE, isQueryCancelled } from './query/cancellation.
 // The Trends view recomputes the change after netting its buckets, with the
 // same definition the trend SQL reports it by. No Node imports.
 export { trendPercentChange } from './query/trend-change.js';
+// The sign amounts are written with, the same in the views and in the MCP
+// answers. No Node imports.
+export { currencyAmountPrefix } from './query/billing-currency.js';
 export { buildDuckDbSandboxStatements, isDuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export type { DuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export { validateViews } from './config/views-validator.js';

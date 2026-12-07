@@ -1,3 +1,4 @@
+import { UNKNOWN_WORKSPACE_CURRENCY, type WorkspaceCurrency } from '@costgoblin/core';
 import { markdownTable, type ColumnDef, type Alignment } from './markdown-table.js';
 import { formatDollars, formatPercent, formatDelta, formatNumber } from './cost.js';
 import { toSingleLine } from './neutralize.js';
@@ -17,6 +18,39 @@ export interface DataCoverage {
   /** The day the requested range was cut back to by the cost scope's
    *  freshness lag; absent when it was not cut. */
   readonly cappedAt?: string;
+  /** The currency the synced files bill in, so the currency of every amount
+   *  in the answer: no query converts one. */
+  readonly currency: WorkspaceCurrency;
+}
+
+/** What the banner says about the currency of the amounts, or null while it
+ *  is not known. Over mixed currencies it names who bills in what: a model
+ *  must not read a sum across those providers as an amount of money. */
+function currencyNote(currency: WorkspaceCurrency): string | null {
+  switch (currency.kind) {
+    case 'unknown': return null;
+    case 'single': return `Amounts are in ${currency.code}`;
+    case 'mixed': {
+      const billsIn = currency.providers.map(p => `${String(p.provider)} in ${p.codes.join(' and ')}`).join(', ');
+      // One provider whose own files hold two currencies: splitting by
+      // provider separates nothing, so the note does not advise it.
+      const advice = currency.providers.length > 1
+        ? 'a total across those providers is not a real amount, so group or filter by provider and name the currency of each figure'
+        : 'a total across them is not a real amount, so give no figure as an amount of one currency';
+      return `Amounts are in mixed currencies (${billsIn}) and are added as billed, without conversion: ${advice}`;
+    }
+  }
+}
+
+/** The currency of an answer that carries no coverage banner (which names it
+ *  otherwise), as a sentence, or null when there is nothing to say. Without
+ *  it, the amounts of a workspace that mixes currencies would stand with no
+ *  sign and no reason, and json or csv, which carry bare numbers, would name
+ *  no currency at all. */
+function standaloneCurrencyNote(result: StructuredResult): string | null {
+  if (result.coverage !== undefined || result.currency === undefined) return null;
+  const note = currencyNote(result.currency);
+  return note === null ? null : `${note}.`;
 }
 
 function lagWord(lagDays: number): string {
@@ -30,6 +64,7 @@ export function dataCoverageBanner(coverage: DataCoverage): string {
     return '*Data coverage: no synced data found.*';
   }
   const parts: string[] = [];
+  const currency = currencyNote(coverage.currency);
   if (coverage.earliestDay !== null && coverage.latestDay !== null && coverage.totalDays !== null) {
     parts.push(`${coverage.earliestDay} to ${coverage.latestDay} (${String(coverage.totalDays)} days)`);
   }
@@ -44,6 +79,7 @@ export function dataCoverageBanner(coverage: DataCoverage): string {
   } else if (coverage.missingPeriods.length > 0) {
     parts.push(`Missing periods: ${coverage.missingPeriods.join(', ')}`);
   }
+  if (currency !== null) parts.push(currency);
   return `*Data coverage: ${parts.join('. ')}.*`;
 }
 
@@ -83,19 +119,27 @@ export interface StructuredResult {
   readonly notes?: readonly string[];
   readonly tables?: readonly Table[];
   readonly coverage?: DataCoverage;
+  /** The currency of the amounts, for an answer with no `coverage` (which
+   *  names it otherwise). Without either, amounts are written in dollars. */
+  readonly currency?: WorkspaceCurrency;
 }
 
-function formatCell(value: Cell, type: CellType | undefined, numberStyle?: NumberStyle): string {
+/** The currency a result's amounts are written in. */
+function currencyOf(result: StructuredResult): WorkspaceCurrency {
+  return result.currency ?? result.coverage?.currency ?? UNKNOWN_WORKSPACE_CURRENCY;
+}
+
+function formatCell(value: Cell, type: CellType | undefined, currency: WorkspaceCurrency, numberStyle?: NumberStyle): string {
   if (value === null) return '';
   if (type === undefined || type === 'string') {
     return typeof value === 'string' ? value : String(value);
   }
   if (typeof value !== 'number') return value;
   switch (type) {
-    case 'currency': return formatDollars(value);
+    case 'currency': return formatDollars(value, currency);
     case 'percent': return Number.isFinite(value) ? `${value.toFixed(1)}%` : 'N/A';
     case 'change': return formatPercent(value);
-    case 'delta': return formatDelta(value);
+    case 'delta': return formatDelta(value, currency);
     case 'number': return numberStyle === 'exact' ? String(value) : formatNumber(value);
   }
 }
@@ -106,14 +150,14 @@ function defaultAlign(type: CellType | undefined, explicit: Alignment | undefine
   return 'left';
 }
 
-function formatTableMarkdown(table: Table): string {
+function formatTableMarkdown(table: Table, currency: WorkspaceCurrency): string {
   const colDefs: ColumnDef[] = table.columns.map(c => ({
     header: c.header,
     align: defaultAlign(c.type, c.align),
   }));
   const rows = table.rows.map(row => row.map((cell, i) => {
     const column = table.columns[i];
-    return formatCell(cell, column?.type, column?.numberStyle);
+    return formatCell(cell, column?.type, currency, column?.numberStyle);
   }));
   const sections: string[] = [];
   if (table.title !== undefined && table.title.length > 0) {
@@ -132,15 +176,18 @@ function formatTableMarkdown(table: Table): string {
 
 export function formatAsMarkdown(result: StructuredResult): string {
   const parts: string[] = [];
+  const currency = currencyOf(result);
   // Titles, meta, notes and footers can carry billing/config values: each is
   // flattened to one line so a value cannot start a line of its own.
   if (result.coverage !== undefined) {
     parts.push(toSingleLine(dataCoverageBanner(result.coverage)), '');
   }
+  const currencyLine = standaloneCurrencyNote(result);
+  if (currencyLine !== null) parts.push(toSingleLine(`*${currencyLine}*`), '');
   parts.push(`## ${toSingleLine(result.title)}`, '');
   if (result.meta !== undefined) {
     for (const field of result.meta) {
-      parts.push(`**${toSingleLine(field.label)}**: ${toSingleLine(formatCell(field.value, field.type))}`);
+      parts.push(`**${toSingleLine(field.label)}**: ${toSingleLine(formatCell(field.value, field.type, currency))}`);
     }
     parts.push('');
   }
@@ -153,7 +200,7 @@ export function formatAsMarkdown(result: StructuredResult): string {
     for (let i = 0; i < result.tables.length; i++) {
       const table = result.tables[i];
       if (table === undefined) continue;
-      parts.push(formatTableMarkdown(table));
+      parts.push(formatTableMarkdown(table, currency));
       if (i < result.tables.length - 1) parts.push('');
     }
   }
@@ -176,6 +223,8 @@ interface JsonMetaField {
 interface JsonResult {
   readonly title: string;
   readonly coverage?: DataCoverage;
+  /** The currency of an answer with no `coverage`, which carries it otherwise. */
+  readonly currency?: WorkspaceCurrency;
   readonly meta?: readonly JsonMetaField[];
   readonly notes?: readonly string[];
   readonly tables?: readonly JsonTable[];
@@ -185,6 +234,7 @@ export function formatAsJson(result: StructuredResult): string {
   const out: JsonResult = {
     title: result.title,
     ...(result.coverage !== undefined ? { coverage: result.coverage } : {}),
+    ...(result.coverage === undefined && result.currency !== undefined ? { currency: result.currency } : {}),
     ...(result.meta !== undefined ? {
       meta: result.meta.map(f => ({ label: f.label, value: f.value, type: f.type ?? 'string' })),
     } : {}),
@@ -245,10 +295,12 @@ export function formatAsCsv(result: StructuredResult): string {
   if (result.coverage !== undefined) {
     emit(`# ${dataCoverageBanner(result.coverage).replace(/^\*|\*$/g, '')}`);
   }
+  const currencyLine = standaloneCurrencyNote(result);
+  if (currencyLine !== null) emit(`# ${currencyLine}`);
   emit(`# ${result.title}`);
   if (result.meta !== undefined) {
     for (const field of result.meta) {
-      emit(`# ${field.label}: ${formatCell(field.value, field.type)}`);
+      emit(`# ${field.label}: ${formatCell(field.value, field.type, currencyOf(result))}`);
     }
   }
   if (result.notes !== undefined) {

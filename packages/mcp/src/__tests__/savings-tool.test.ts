@@ -58,7 +58,9 @@ let conn: DuckDBConnection;
 let config: CostGoblinConfig;
 let counter = 0;
 
-async function writeSnapshot(dataDir: string, date: string, rows: readonly CohRow[]): Promise<void> {
+/** `currency` adds the export's `currency_code` column; without it the files
+ *  have none, as an export that leaves the column out. */
+async function writeSnapshot(dataDir: string, date: string, rows: readonly CohRow[], currency?: string): Promise<void> {
   const dir = join(dataDir, PROVIDER, 'raw', `cost-opt-${date}`);
   await mkdir(dir, { recursive: true });
   const values = rows.map(r => `(${[
@@ -66,6 +68,7 @@ async function writeSnapshot(dataDir: string, date: string, rows: readonly CohRo
     text('eu-west-1'), String(r.savings), String(r.cost), String(r.cost > 0 ? (r.savings / r.cost) * 100 : 0), text('Low'),
     r.arn === undefined ? NULL_TEXT : text(r.arn), NULL_TEXT, r.recommended === undefined ? NULL_TEXT : text(JSON.stringify(r.recommended)),
     NULL_TEXT, 'false', 'true', text('CostExplorer'),
+    ...(currency === undefined ? [] : [text(currency)]),
   ].join(', ')})`).join(',\n');
   await conn.run(`
     COPY (SELECT * FROM (VALUES ${values}) t(
@@ -73,6 +76,7 @@ async function writeSnapshot(dataDir: string, date: string, rows: readonly CohRo
       region, estimated_monthly_savings_after_discount, estimated_monthly_cost_after_discount,
       estimated_savings_percentage_after_discount, implementation_effort, resource_arn, current_resource_details,
       recommended_resource_details, current_resource_summary, restart_needed, rollback_possible, recommendation_source
+      ${currency === undefined ? '' : ', currency_code'}
     )) TO ${text(join(dir, 'cost_optimization-00001.snappy.parquet'))} (FORMAT PARQUET)`);
 }
 
@@ -196,6 +200,16 @@ describe('list_savings_recommendations', () => {
     const result = parseJsonResult(resultText(await listSavingsRecommendations(withOther, { format: 'json' })));
     expect(result.title).toBe('Cost optimization recommendations (3)');
     expect(result.notes).toContainEqual(expect.stringMatching(/^Not counted, because the latest snapshot could not be read: aws-other 2026-10-13 \(.*broken\.parquet.*\)\./));
+  });
+
+  it('writes the amounts in the export\'s own currency and names it', async () => {
+    const ctx = await workspace();
+    await writeSnapshot(ctx.dataDir, '2026-10-14', LATEST, 'CNY');
+    const markdown = resultText(await listSavingsRecommendations(ctx, {}));
+    expect(markdown).toContain('*Amounts are in CNY.*');
+    expect(markdown).toContain('**Counted savings/mo**: CN¥242');
+    expect(markdown).not.toContain('$');
+    expect(JSON.parse(resultText(await listSavingsRecommendations(ctx, { format: 'json' })))).toMatchObject({ currency: { kind: 'single', code: 'CNY' } });
   });
 
   it('renders a markdown table by default', async () => {

@@ -37,6 +37,7 @@ import type {
   SavingsPreferencesUpdate,
   UIPreferences,
   UIPreferencesUpdate,
+  WorkspaceCurrency,
   PerformanceInfo,
   PerformanceSettings,
   DimensionsConfig,
@@ -353,6 +354,9 @@ const api: CostApi = {
   },
   revealViewsFolder(): Promise<void> {
     return invoke<undefined>('views:reveal-folder').then(() => undefined);
+  },
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency> {
+    return invoke<WorkspaceCurrency>('query:workspace-currency');
   },
   getCostScope(): Promise<CostScopeConfig> {
     return invoke<CostScopeConfig>('cost-scope:get-config');

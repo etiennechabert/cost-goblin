@@ -106,6 +106,8 @@ export async function queryMissingTags(
 
   const actionableItems = items.filter(i => i.bucket === 'actionable').sort((a, b) => b.cost - a.cost);
 
+  // Read first: it names the currency the footers below are written in.
+  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const notes: string[] = [];
   const tables: Table[] = [];
 
@@ -127,13 +129,12 @@ export async function queryMissingTags(
       title: 'Top Actionable Untagged Resources',
       columns,
       rows,
-      footer: truncateFooter(hiddenCount, hiddenCost),
+      footer: truncateFooter(hiddenCount, hiddenCost, coverage.currency),
     });
   } else {
     notes.push('*No actionable untagged resources above the cost threshold.*');
   }
 
-  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const result: StructuredResult = {
     title: `Missing Tags: ${params.tagDimension} (${dateRange.start} to ${dateRange.end})`,
     coverage,
