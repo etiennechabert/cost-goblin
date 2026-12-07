@@ -193,6 +193,20 @@ describe('explorer:query-rows', () => {
     expect(at(result, 'tagColumns')).toEqual([]);
     expect(at(result, 'sampleRows', 0, 'tags')).toEqual({});
   });
+
+  // DuckDB keeps the short-description join under a row listing, so the rows
+  // read a source without it unless a filter names the column.
+  it('reads the rows without the short-description join, unless a filter names the column', async () => {
+    const h = await explorerApp();
+    const plain = await h.ipc.invoke('explorer:query-rows', { filters: {}, dateRange: ONE_DAY, rowLimit: 3 });
+    expect(list(at(plain, 'sampleRows'))).toHaveLength(3);
+    expect(h.db.statements.at(-1)).not.toContain('short_description');
+
+    const values = list(await h.ipc.invoke('explorer:filter-values', { dimensionId: 'short_description', filters: {}, dateRange: ONE_DAY }));
+    const filtered = await h.ipc.invoke('explorer:query-rows', { filters: { short_description: [str(at(values[0], 'value'))] }, dateRange: ONE_DAY, rowLimit: 3 });
+    expect(list(at(filtered, 'sampleRows')).length).toBeGreaterThan(0);
+    expect(h.db.statements.at(-1)).toContain('AS short_descriptions');
+  });
 });
 
 describe('explorer:query-aggregated-table', () => {

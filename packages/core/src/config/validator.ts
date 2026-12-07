@@ -7,6 +7,7 @@ import { gcsTiersOverlap } from '../sync/gcs-export-layout.js';
 import { GCS_BUCKET_NAME_RULES, isValidGcsBucketName, splitGcsLocation } from '../sync/gcs-bucket-name.js';
 import { logger } from '../logger/logger.js';
 import { MAX_NAME_STRIP_PATTERN_LENGTH, MAX_NAME_STRIP_PATTERNS, nameStripPatternViolations } from './strip-pattern-limits.js';
+import { parseShortDescriptionLength } from './short-description-length.js';
 import type {
   ConceptType,
   CostGoblinConfig,
@@ -461,6 +462,8 @@ function validateBuiltInDimension(dim: unknown, i: number, stripPatternLimits: S
   const normalize = validateNormalize(dim['normalize'], ctx);
   const aliases = validateAliases(dim['aliases'], ctx);
   const defaultFilterValues = optionalStringArray(dim['defaultFilterValues'], `${ctx}.defaultFilterValues`);
+  // Lenient: a length outside the bounds reads as unset, which is the default.
+  const maxLength = parseShortDescriptionLength(dim['maxLength']);
   return {
     name: asDimensionId(dim['name']),
     label: dim['label'],
@@ -468,6 +471,7 @@ function validateBuiltInDimension(dim: unknown, i: number, stripPatternLimits: S
     ...(displayField === undefined ? {} : { displayField }),
     ...(enabled === false ? { enabled } : {}),
     ...(description === undefined ? {} : { description }),
+    ...(maxLength === undefined ? {} : { maxLength }),
     ...(normalize === undefined ? {} : { normalize }),
     ...(aliases === undefined ? {} : { aliases }),
     ...(useOrgAccounts === true ? { useOrgAccounts } : {}),

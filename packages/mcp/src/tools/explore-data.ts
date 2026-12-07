@@ -1,6 +1,7 @@
 import {
   buildFilterClauses,
   buildSource,
+  namesShortDescription,
   providerBranchesForRange,
   logger,
   QueryBuilder,
@@ -30,7 +31,7 @@ const VALID_COLUMNS: ReadonlySet<string> = new Set([
   'usage_date', 'account_id', 'account_name', 'region', 'service',
   'service_code', 'service_category', 'charge_category', 'pricing_category',
   'commitment_status', 'operation', 'sku_meter',
-  'description', 'resource_id', 'usage_amount', 'cost', 'list_cost',
+  'description', 'short_description', 'resource_id', 'usage_amount', 'cost', 'list_cost',
 ]);
 
 /** Every name a caller may use for a column, mapped to the SQL column behind
@@ -105,14 +106,15 @@ export async function exploreData(
   if (branches.length === 0) return emptyRangeResult(ctx, dateRange, format, `Explore Data (${dateRange.start} to ${dateRange.end})`);
 
   const matSource = ctx.materializedBase.getSource(dateRange, 'daily');
-  const source = matSource ?? buildSource({
+  const sourceOptions = {
     dataDir: ctx.dataDir,
     tier: 'daily',
     dimensions,
     orgAccountsPath: orgPath,
     providers: branches,
     costMetric: scopeMetric,
-  });
+  };
+  const source = matSource ?? buildSource(sourceOptions);
 
   const allowedColumns = columnsByName(dimensions);
   const groupBy: GroupByColumn[] = (params.groupByColumns ?? []).flatMap(key => {
@@ -192,10 +194,14 @@ export async function exploreData(
     ...(hasListCost ? ['CAST(list_cost AS DOUBLE) AS list_cost'] : []),
   ];
 
+  // A row listing: DuckDB keeps the short-description join under it, so the
+  // source has the column only when a filter or the sort names it.
+  const rowsSource = matSource ?? buildSource({ ...sourceOptions, shortDescription: namesShortDescription([whereClause, sortExpr]) });
+
   const sql = `
     SELECT
       ${rawCols.join(', ')}
-    FROM ${source}
+    FROM ${rowsSource}
     ${whereClause}
     ORDER BY ${sortExpr}
     LIMIT ${limitParam}

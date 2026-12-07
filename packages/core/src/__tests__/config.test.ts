@@ -579,6 +579,15 @@ describe('validateDimensions', () => {
     expect(dims.builtIn[0]).not.toHaveProperty('useRegionNames');
   });
 
+  it('keeps a maxLength of 10 to 200 whole characters, and drops any other', () => {
+    const maxLengthOf = (maxLength: unknown): unknown => validateDimensions({
+      builtIn: [{ name: 'short_description', label: 'Short Description', field: 'short_description', maxLength }],
+      tags: [],
+    }).builtIn[0]?.maxLength;
+    expect([10, 50, 200].map(maxLengthOf)).toEqual([10, 50, 200]);
+    expect([9, 201, 30.5, '30', null, true].map(maxLengthOf)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+  });
+
   it('keeps a tag description', () => {
     const dims = validateDimensions({
       builtIn: [],
@@ -606,6 +615,7 @@ describe('validateDimensions', () => {
           defaultFilterValues: ['123'],
         },
         { name: asDimensionId('region'), label: 'Region', field: 'region', useRegionNames: false },
+        { name: asDimensionId('short_description'), label: 'Short Description', field: 'short_description', maxLength: 30 },
       ],
       tags: [{
         tagName: 'team',

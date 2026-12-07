@@ -31,6 +31,8 @@ export {
 } from './builder.js';
 export type { QueryContextOptions, BuildSourceOptions, ProviderSourceSpec, ProviderSourceBranch, BaselineDiscoveryParams, ResolvedDimension } from './builder.js';
 
+export { namesShortDescription } from './short-description.js';
+
 export { periodDaysKnown, periodsForRange } from './period-days.js';
 export type { PeriodDays, PeriodSelection } from './period-days.js';
 

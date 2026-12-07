@@ -161,12 +161,14 @@ describe('SQL Injection Prevention', () => {
         {
           dateRange: { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') },
           filters: {},
-          minCost: asDollars(50),
+          minCost: asDollars(7919),
           tagDimension: asDimensionId('tag_org_team'),
         },
         { dataDir: '/data', dimensions, providers },
       );
-      expect(result.sql).not.toContain('50');
+      // A value the query text holds nowhere else (50 is the length the short
+      // description is cut to).
+      expect(result.sql).not.toContain('7919');
     });
   });
 

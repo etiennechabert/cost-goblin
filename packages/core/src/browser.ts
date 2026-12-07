@@ -35,6 +35,14 @@ export { splitGcsLocation } from './sync/gcs-bucket-name.js';
 // enforces. Pure leaf module: the bounded executor that RUNS the patterns
 // (normalize/strip-bounded.ts, node:vm) must never be exported from here.
 export { MAX_NAME_STRIP_PATTERNS, MAX_NAME_STRIP_PATTERN_LENGTH, nameStripPatternViolations } from './config/strip-pattern-limits.js';
+export {
+  DEFAULT_SHORT_DESCRIPTION_LENGTH,
+  MAX_SHORT_DESCRIPTION_LENGTH,
+  MIN_SHORT_DESCRIPTION_LENGTH,
+  SHORT_DESCRIPTION_COLUMN,
+  parseShortDescriptionLength,
+  shortDescriptionLength,
+} from './config/short-description-length.js';
 export { GCLOUD_ADC_LOGIN_COMMAND, GCLOUD_CLI_LOGIN_COMMAND } from './config/credential-commands.js';
 // The wizard checks the optional reader field with the validator's own rule.
 export { DEFAULT_READER_ACCOUNT_ID, SERVICE_ACCOUNT_EMAIL_RULE, isServiceAccountEmail, resolveReaderInput } from './config/service-account.js';

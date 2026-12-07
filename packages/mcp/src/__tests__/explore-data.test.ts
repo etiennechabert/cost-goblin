@@ -223,4 +223,34 @@ describe('explore_data', () => {
     })).rejects.toThrow(SecurityError);
     expect(calls.filter(c => c.kind === 'prepared')).toHaveLength(0);
   });
+
+  it('groups by the short description', async () => {
+    const result = await exploreData(ctx, {
+      dateRange: { start: '2026-01-01', end: '2026-01-31' },
+      groupByColumns: ['short_description'],
+      limit: 200,
+      format: 'json',
+    });
+    expect(jsonRows(result.content[0].text).length).toBeGreaterThan(0);
+    expect(calls.find(c => c.kind === 'prepared')?.sql).toContain('GROUP BY short_description');
+  });
+
+  // DuckDB keeps the short-description join under a row listing, so the raw
+  // rows read a source without it unless the query names the column.
+  it('reads the raw rows without the short-description join, unless they are sorted by it', async () => {
+    const rawRows = async (sort?: { column: string; direction: 'asc' | 'desc' }): Promise<{ rows: number; sql: string }> => {
+      calls.length = 0;
+      const result = await exploreData(ctx, { dateRange: { start: '2026-01-01', end: '2026-01-31' }, limit: 5, format: 'json', sort });
+      return { rows: jsonRows(result.content[0].text).length, sql: calls.find(c => c.kind === 'prepared')?.sql ?? '' };
+    };
+
+    const plain = await rawRows();
+    expect(plain.rows).toBe(5);
+    expect(plain.sql).not.toContain('short_description');
+
+    const sorted = await rawRows({ column: 'short_description', direction: 'asc' });
+    expect(sorted.rows).toBe(5);
+    expect(sorted.sql).toContain('ORDER BY short_description ASC');
+    expect(sorted.sql).toContain('AS short_descriptions');
+  });
 });
