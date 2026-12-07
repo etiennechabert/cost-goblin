@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { Budget, BudgetMonthStatus, BudgetsConfig, BudgetStanding, BudgetStatusResult, Dimension } from '@costgoblin/core/browser';
 import { MAX_BUDGETS, shiftMonth } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useQuery } from '../hooks/use-query.js';
 import { BudgetEditor } from '../components/budget-editor.js';
+import { BudgetSuggestions } from '../components/budget-suggestions.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 import { ConfigLoadError } from '../components/config-load-error.js';
 import { ConfirmModal } from '../components/confirm-modal.js';
@@ -185,6 +186,7 @@ function BudgetCard({ budget, status, dimensionLabels, onEdit, onDelete }: Reado
 type Editing =
   | { readonly kind: 'none' }
   | { readonly kind: 'new' }
+  | { readonly kind: 'suggest' }
   | { readonly kind: 'edit'; readonly budget: Budget }
   | { readonly kind: 'delete'; readonly budget: Budget };
 
@@ -254,6 +256,11 @@ export function Budgets() {
     setEditing({ kind: 'none' });
   }
 
+  async function saveSuggested(suggested: readonly Budget[]): Promise<void> {
+    await save([...(config?.budgets ?? []), ...suggested]);
+    setEditing({ kind: 'none' });
+  }
+
   function confirmDelete(budget: Budget): void {
     setEditing({ kind: 'none' });
     save((config?.budgets ?? []).filter(b => b.id !== budget.id)).catch((err: unknown) => {
@@ -301,6 +308,15 @@ export function Budgets() {
           )}
         </div>
         <Button
+          variant="outline"
+          size="sm"
+          disabled={config === null || dimensionsQuery.status !== 'success' || budgetCount >= MAX_BUDGETS}
+          title={budgetCount >= MAX_BUDGETS ? `A workspace holds up to ${String(MAX_BUDGETS)} budgets.` : undefined}
+          onClick={() => { setEditing({ kind: 'suggest' }); }}
+        >
+          <Sparkles size={14} /> Suggest budgets
+        </Button>
+        <Button
           size="sm"
           disabled={config === null || budgetCount >= MAX_BUDGETS}
           title={budgetCount >= MAX_BUDGETS ? `A workspace holds up to ${String(MAX_BUDGETS)} budgets.` : undefined}
@@ -337,6 +353,9 @@ export function Budgets() {
           <p className="mt-1 text-xs text-text-muted">
             Set a monthly amount for the whole bill, or for a team, an account or a service. Each month shows what was spent, where it is heading and whether that fits.
           </p>
+          <p className="mt-1 text-xs text-text-muted">
+            Suggest budgets proposes one per service, account or team from what each cost in the last months.
+          </p>
         </div>
       )}
 
@@ -360,6 +379,14 @@ export function Budgets() {
           initial={editing.kind === 'edit' ? editing.budget : null}
           dimensions={dimensionsQuery.status === 'success' ? dimensions : null}
           onSave={saveEdited}
+          onClose={() => { setEditing({ kind: 'none' }); }}
+        />
+      )}
+      {editing.kind === 'suggest' && config !== null && (
+        <BudgetSuggestions
+          dimensions={dimensions}
+          existing={config.budgets}
+          onCreate={saveSuggested}
           onClose={() => { setEditing({ kind: 'none' }); }}
         />
       )}

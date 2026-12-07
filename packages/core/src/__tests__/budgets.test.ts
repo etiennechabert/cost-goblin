@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { budgetStanding, monthRange, shiftMonth } from '../budgets/standing.js';
 import { computeBudgetStatuses } from '../budgets/status.js';
+import { completeMonthsBefore, roundUpBudget, suggestBudgets } from '../budgets/suggest.js';
 import { budgetsConfigToYaml } from '../config/budgets-serialize.js';
 import { MAX_BUDGETS, validateBudgets } from '../config/budgets-validator.js';
 import { loadBudgets } from '../config/loader.js';
@@ -225,5 +226,56 @@ describe('computeBudgetStatuses', () => {
     await expect(computeBudgetStatuses({ budgets: [budget()], month: 'June', cutoff }, read)).rejects.toThrow('Not a month (YYYY-MM): June');
     expect(await computeBudgetStatuses({ budgets: [], month: '2026-06', cutoff }, read)).toEqual({ month: '2026-06', statuses: [] });
     expect(reads).toEqual([]);
+  });
+});
+
+describe('budget suggestions', () => {
+  const cost = (value: string, amount: number) => ({ value, label: value.toUpperCase(), cost: amount });
+
+  it('reads the complete months before the newest day with data', () => {
+    expect(completeMonthsBefore(asDateString('2026-12-05'))).toEqual(['2026-11', '2026-10', '2026-09']);
+    // A month whose last day is readable is complete.
+    expect(completeMonthsBefore(asDateString('2026-11-30'))).toEqual(['2026-11', '2026-10', '2026-09']);
+    expect(completeMonthsBefore(asDateString('2026-11-29'))).toEqual(['2026-10', '2026-09', '2026-08']);
+    expect(completeMonthsBefore(asDateString('2026-02-10'), 2)).toEqual(['2026-01', '2025-12']);
+    expect(completeMonthsBefore(asDateString('not-a-day'))).toEqual([]);
+  });
+
+  it.each([
+    [1357.4, 1400],
+    [96.03, 97],
+    [1000, 1000],
+    [0.3, 0.3],
+    [0.462, 0.47],
+    [0.004, 0.01],
+    [123_456, 130_000],
+    [0, 0],
+    [-5, 0],
+    [Number.NaN, 0],
+  ])('rounds %d up to %d', (amount, rounded) => {
+    expect(roundUpBudget(amount)).toBe(rounded);
+  });
+
+  it('proposes the average month plus headroom for the costliest values', () => {
+    const months = [
+      [cost('ec2', 1000), cost('s3', 100), cost('', 50)],
+      [cost('ec2', 1400), cost('s3', 80), cost('refunds', -20)],
+      [cost('ec2', 1200), cost('lambda', 30)],
+    ];
+    expect(suggestBudgets(months)).toEqual([
+      { value: 'ec2', label: 'EC2', averageMonth: 1200, monthlyAmount: 1400 },
+      // 60 a month: 66 with the headroom.
+      { value: 's3', label: 'S3', averageMonth: 60, monthlyAmount: 66 },
+      { value: 'lambda', label: 'LAMBDA', averageMonth: 10, monthlyAmount: 11 },
+    ]);
+    expect(suggestBudgets(months, { limit: 1 }).map(s => s.value)).toEqual(['ec2']);
+    expect(suggestBudgets(months, { headroom: 0 })[0]?.monthlyAmount).toBe(1200);
+  });
+
+  it('averages over the months that hold spend, and proposes nothing without any', () => {
+    // A workspace with one month of history: not a third of it.
+    expect(suggestBudgets([[cost('ec2', 900)], [], []])).toEqual([{ value: 'ec2', label: 'EC2', averageMonth: 900, monthlyAmount: 990 }]);
+    expect(suggestBudgets([[], [], []])).toEqual([]);
+    expect(suggestBudgets([[cost('refunds', -20)]])).toEqual([]);
   });
 });

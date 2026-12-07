@@ -320,6 +320,116 @@ describe('Budgets page', () => {
   });
 });
 
+describe('Suggest budgets', () => {
+  // Lag 2 days: the newest readable day is March 13, so the complete months
+  // are February, January and December.
+  pinDate('2026-03-15T12:00:00Z');
+
+  /** What each service and team cost in a month: the same every month,
+   *  except that S3 did not exist before February. */
+  class HistoryApi extends FlatDailyApi {
+    readonly valueCalls: { dimensionId: string; start: string }[] = [];
+    override getFilterValues(dimensionId?: string, _filters?: Record<string, readonly string[]>, dateRange?: { start: string; end: string }) {
+      const start = dateRange?.start ?? '';
+      this.valueCalls.push({ dimensionId: dimensionId ?? '', start });
+      const row = (value: string, count: number) => ({ value, label: value, count });
+      if (dimensionId === 'tag_team') return Promise.resolve([row('payments', 400), row('search', 90)]);
+      return Promise.resolve([row('EC2', 1200), row('RDS', 87.3), ...(start === '2026-02-01' ? [row('S3', 300)] : []), row('', 55)]);
+    }
+  }
+
+  async function openSuggestions(flat: FlatDailyApi, user: ReturnType<typeof userEvent.setup>) {
+    renderBudgets(flat);
+    // The button waits for the budgets and the dimensions to be read.
+    const open = await screen.findByRole('button', { name: 'Suggest budgets' });
+    await waitFor(() => { expect(open).toHaveProperty('disabled', false); });
+    await user.click(open);
+    return within(await screen.findByRole('dialog', { name: 'Suggest budgets' }));
+  }
+
+  it('proposes a budget per service from the last three complete months and creates the ticked ones', async () => {
+    const flat = new HistoryApi('2026-03-13');
+    flat.budgets = { budgets: [budget('all', 'Whole company', 3000)] };
+    const user = userEvent.setup();
+    const dialog = await openSuggestions(flat, user);
+
+    // Service is picked to start with: the average month plus 10%, rounded up.
+    expect(await dialog.findByText('From Dec, Jan and Feb 2026.')).toBeDefined();
+    expect(dialog.getByRole('textbox', { name: 'Monthly budget for EC2' })).toHaveProperty('value', '1400');
+    // S3 cost $300 in one of the three months: $100 a month.
+    expect(dialog.getByRole('textbox', { name: 'Monthly budget for S3' })).toHaveProperty('value', '110');
+    expect(dialog.getByRole('textbox', { name: 'Monthly budget for RDS' })).toHaveProperty('value', '97');
+    expect(flat.valueCalls).toEqual([
+      { dimensionId: 'service', start: '2026-02-01' },
+      { dimensionId: 'service', start: '2026-01-01' },
+      { dimensionId: 'service', start: '2025-12-01' },
+    ]);
+
+    // Untick one, change an amount, add the teams.
+    await user.click(dialog.getByRole('checkbox', { name: 'RDS' }));
+    const ec2 = dialog.getByRole('textbox', { name: 'Monthly budget for EC2' });
+    await user.clear(ec2);
+    await user.type(ec2, '1,500');
+    await user.click(dialog.getByRole('button', { name: 'Team' }));
+    await dialog.findByRole('checkbox', { name: 'payments' });
+    await user.click(dialog.getByRole('button', { name: 'Create 4 budgets' }));
+
+    await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+    expect(flat.savedBudgets[0]?.budgets.map(b => ({ name: b.name, monthlyAmount: b.monthlyAmount, filters: b.filters }))).toEqual([
+      { name: 'Whole company', monthlyAmount: 3000, filters: {} },
+      { name: 'EC2', monthlyAmount: 1500, filters: { service: ['EC2'] } },
+      { name: 'S3', monthlyAmount: 110, filters: { service: ['S3'] } },
+      { name: 'payments', monthlyAmount: 440, filters: { tag_team: ['payments'] } },
+      { name: 'search', monthlyAmount: 99, filters: { tag_team: ['search'] } },
+    ]);
+    // The dialog closed on the new cards.
+    expect(screen.queryByRole('dialog', { name: 'Suggest budgets' })).toBeNull();
+    expect(await card('EC2')).toBeDefined();
+  });
+
+  it('leaves out a value that already has a budget, and refuses an amount that is not one', async () => {
+    const flat = new HistoryApi('2026-03-13');
+    flat.budgets = { budgets: [{ id: 'ec2', name: 'Compute', monthlyAmount: asDollars(2000), filters: { [asDimensionId('service')]: [asTagValue('EC2')] } }] };
+    const user = userEvent.setup();
+    const dialog = await openSuggestions(flat, user);
+    await dialog.findByRole('checkbox', { name: 'S3' });
+    expect(dialog.queryByRole('checkbox', { name: 'EC2' })).toBeNull();
+    expect(dialog.getByText('1 value is left out: it already has a budget.')).toBeDefined();
+
+    const s3 = dialog.getByRole('textbox', { name: 'Monthly budget for S3' });
+    await user.clear(s3);
+    await user.type(s3, '110,5');
+    expect(dialog.getByText('Enter an amount above 0 for every ticked row, such as 2500.')).toBeDefined();
+    expect(dialog.getByRole('button', { name: 'Create 2 budgets' })).toHaveProperty('disabled', true);
+    // Unticking the row takes its amount out of the way.
+    await user.click(dialog.getByRole('checkbox', { name: 'S3' }));
+    expect(dialog.getByRole('button', { name: 'Create 1 budget' })).toHaveProperty('disabled', false);
+  });
+
+  it('shows why the budgets could not be created and stays open', async () => {
+    class RefusingApi extends HistoryApi {
+      override saveBudgets(): Promise<void> {
+        return Promise.reject(new Error("Error invoking remote method 'budgets:save': Error: disk full"));
+      }
+    }
+    const user = userEvent.setup();
+    const dialog = await openSuggestions(new RefusingApi('2026-03-13'), user);
+    await user.click(await dialog.findByRole('button', { name: 'Create 3 budgets' }));
+    expect((await dialog.findByRole('alert')).textContent).toContain('disk full');
+    expect(dialog.getByRole('button', { name: 'Create 3 budgets' })).toHaveProperty('disabled', false);
+  });
+
+  it('says so when the past months hold no spend, and when no dimension is picked', async () => {
+    const user = userEvent.setup();
+    // The mock's own getFilterValues answers no values.
+    const dialog = await openSuggestions(new FlatDailyApi('2026-03-13'), user);
+    expect(await dialog.findByText('No spend in the last complete months.')).toBeDefined();
+    expect(dialog.getByRole('button', { name: 'Create 0 budgets' })).toHaveProperty('disabled', true);
+    await user.click(dialog.getByRole('button', { name: 'Service' }));
+    expect(dialog.getByText('No dimension picked yet.')).toBeDefined();
+  });
+});
+
 describe('parseMonthlyAmount', () => {
   it.each([
     ['2500', 2500],
