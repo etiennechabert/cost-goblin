@@ -69,19 +69,23 @@ export function registerBudgetsHandlers(app: AppContext): void {
   ipcMain.handle('budgets:save', async (_event, raw: unknown): Promise<void> => {
     const known = dimensionIdSet(await getQueryDimensions());
     const validated = validateBudgets(raw, known);
+    // A budgets.yaml that exists but doesn't load is the user's to repair:
+    // this rejects on it rather than write over it.
+    const stored = await loadBudgets(budgetsPath(ctx), known);
     // A filter on a dimension the workspace doesn't have would fail the
-    // budget's every read. (One that is removed later reports that on the
-    // Budgets page instead.)
+    // budget's every read, so a save adds none. One the stored budget
+    // already has is let through: its dimension was removed after the
+    // budget was saved (the Budgets page says so on its card), and refusing
+    // it here would refuse every save of the list, the one that fixes or
+    // deletes another budget included.
+    const storedFilters = new Map(stored.budgets.map(b => [b.id, new Set(Object.keys(b.filters))]));
     for (const budget of validated.budgets) {
       for (const id of Object.keys(budget.filters)) {
-        if (!known.has(id)) {
+        if (!known.has(id) && storedFilters.get(budget.id)?.has(id) !== true) {
           throw new ConfigValidationError(`Budget '${budget.name}' filters on unknown dimension '${id}'. Available: ${[...known].join(', ')}`);
         }
       }
     }
-    // A budgets.yaml that exists but doesn't load is the user's to repair:
-    // this rejects on it rather than write over it.
-    await loadBudgets(budgetsPath(ctx), known);
     // Written beside the file and renamed over it, so a crash mid-write
     // leaves the budgets as they were.
     const path = budgetsPath(ctx);

@@ -66,6 +66,24 @@ describe('budgets:get and budgets:save', () => {
     expect(await readdir(h.ws.configDir)).not.toContain('budgets.yaml');
   });
 
+  it('saves the list while a stored budget filters on a dimension that was removed since', async () => {
+    const h = await budgetsApp();
+    // Two budgets saved before tag_gone was removed from the workspace.
+    await writeFile(budgetsFile(h), 'budgets:\n  - id: g1\n    name: Gone one\n    monthlyAmount: 10\n    filters:\n      tag_gone: [x]\n  - id: g2\n    name: Gone two\n    monthlyAmount: 20\n    filters:\n      tag_gone: [y]\n');
+    const one = { id: 'g1', name: 'Gone one', monthlyAmount: 10, filters: { tag_gone: ['x'] } };
+    const two = { id: 'g2', name: 'Gone two', monthlyAmount: 20, filters: { tag_gone: ['y'] } };
+    // Fixing one, adding another and deleting one each save beside a budget
+    // that still names the removed dimension.
+    await h.ipc.invoke('budgets:save', { budgets: [{ ...one, filters: {} }, two, WHOLE_BILL] });
+    await h.ipc.invoke('budgets:save', { budgets: [two] });
+    expect(await h.ipc.invoke('budgets:get')).toEqual({ budgets: [two] });
+    // No save adds such a filter: not to another budget, not as another dimension.
+    await expect(h.ipc.invoke('budgets:save', { budgets: [two, { ...WHOLE_BILL, filters: { tag_gone: ['x'] } }] }))
+      .rejects.toThrow("Budget 'Whole bill' filters on unknown dimension 'tag_gone'");
+    await expect(h.ipc.invoke('budgets:save', { budgets: [{ ...two, filters: { tag_gone: ['y'], tag_nope: ['z'] } }] }))
+      .rejects.toThrow("Budget 'Gone two' filters on unknown dimension 'tag_nope'");
+  });
+
   it('reports a budgets.yaml that does not load, and does not write over it', async () => {
     const h = await budgetsApp();
     const broken = 'budgets:\n  - id: b1\n    name: Whole bill\n    monthlyAmount: lots\n';
@@ -104,7 +122,7 @@ describe('budgets:status', () => {
 
   it('reports a budget whose dimension is gone as that budget\'s error, and still answers the others', async () => {
     const h = await budgetsApp({ data: 'synthetic', now: () => MID_FEBRUARY_NOW_MS });
-    // Written by hand: a save would refuse the unknown dimension.
+    // Written by hand: a save would refuse to add the unknown dimension.
     await writeFile(budgetsFile(h), 'budgets:\n  - id: gone\n    name: Gone\n    monthlyAmount: 10\n    filters:\n      tag_nope: [x]\n  - id: b1\n    name: Whole bill\n    monthlyAmount: 1000000\n');
     const [gone, whole] = list(at(await h.ipc.invoke('budgets:status', { month: '2026-02' }), 'statuses'));
     expect(at(at(gone, 'status'), 'kind')).toBe('error');

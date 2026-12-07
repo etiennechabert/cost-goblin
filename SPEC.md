@@ -849,7 +849,7 @@ One implementation serves both: `forecastPeriod` / `computeForecast` in `package
 
 A monthly amount for the whole bill or for part of it, checked each month against the spend so far and the month-end forecast.
 
-**A budget** is a name, a monthly amount and a scope. The amount is in the currency the workspace bills in. The scope is a dashboard filter (values of one dimension are OR-ed, dimensions AND-ed); with no filter the budget covers the whole bill. So a budget can follow a team, an account, a service, or a combination. Budgets are per workspace, in `budgets.yaml` beside the other config files, at most 100. A workspace without the file has none. A file that exists but does not load is reported and never written over.
+**A budget** is a name, a monthly amount and a scope. The amount is in the currency the workspace's totals are in: the one its files bill in, or US dollars for a workspace that is converted. The scope is a dashboard filter (values of one dimension are OR-ed, dimensions AND-ed); with no filter the budget covers the whole bill. So a budget can follow a team, an account, a service, or a combination. Budgets are per workspace, in `budgets.yaml` beside the other config files, at most 100. A workspace without the file has none. A file that exists but does not load is reported and never written over.
 
 **Standing in a month**, from the same forecast as the burndown widget, over the budget's scope:
 - *Within budget* / *Over budget*: the month is over; its total against the amount.
