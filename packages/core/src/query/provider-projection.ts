@@ -41,11 +41,24 @@ export const USD_RATE_COLUMN: Readonly<Record<ProviderType, string | null>> = {
 /** `amount` (a SQL expression in the row's billing currency) in US dollars,
  *  by the rate in `rateColumn`. A row without a usable rate keeps its amount:
  *  Google writes one on every row, and a cost dropped to NULL would be worse
- *  than one left as billed. The rate is cast because a file may hold it as
- *  text, and reads NULL where no file of the read has the column
- *  (`withNullableColumns`). */
+ *  than one left as billed. Usable is a finite number above zero: NULL and 0
+ *  divide to nothing, a negative rate turns a cost into a credit, and NaN
+ *  makes a NaN of every sum the row is in (DuckDB orders NaN above every
+ *  number, so `> 0` alone lets it through). The rate is cast because a file
+ *  may hold it as text, and reads NULL where no file of the read has the
+ *  column (`withNullableColumns`). */
 export function usdAmountExpr(amount: string, rateColumn: string, prefix: string): string {
-  return `(${amount}) / COALESCE(NULLIF(TRY_CAST(${prefix}${rateColumn} AS DOUBLE), 0), 1)`;
+  const rate = `TRY_CAST(${prefix}${rateColumn} AS DOUBLE)`;
+  return `(${amount}) / CASE WHEN ${usableUsdRateSql(rateColumn, prefix)} THEN ${rate} ELSE 1 END`;
+}
+
+/** True on a row whose `rateColumn` holds a rate `usdAmountExpr` divides by:
+ *  NULL (not true) on one without. The same test decides, before any query,
+ *  whether a provider's files can be converted at all
+ *  (`buildPeriodRatelessCurrenciesQuery`). */
+export function usableUsdRateSql(rateColumn: string, prefix: string): string {
+  const rate = `TRY_CAST(${prefix}${rateColumn} AS DOUBLE)`;
+  return `(${rate} > 0 AND isfinite(${rate}))`;
 }
 
 /** A column a read may lack, and the SQL type it reads as when it does. */

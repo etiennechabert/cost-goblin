@@ -60,20 +60,25 @@ export function workspaceCurrencyOf(providers: readonly BilledProvider[]): Works
  *    whose partitions hold amounts as billed; several always read the raw
  *    files (`resolveRollupSource`), where the conversion is applied.
  *  - every provider that bills in anything else has the rate in its export
- *    (`USD_RATE_COLUMN`). Converting some and not others would still add
- *    unlike amounts, under a sign that says otherwise. */
+ *    (`USD_RATE_COLUMN`), and in its files: none of its other currencies is
+ *    among its `ratelessCurrencies`, which have to have been read. A row
+ *    without a rate stays as billed, so converting around it, or converting
+ *    some providers and not others, would still add unlike amounts, under a
+ *    sign that says otherwise. */
 export function currencyConversionPlan(
-  providers: readonly (BilledProvider & { readonly type: ProviderType })[],
+  providers: readonly (BilledProvider & { readonly type: ProviderType; readonly ratelessCurrencies?: readonly string[] | undefined })[],
 ): ReadonlySet<ProviderName> {
   const none = new Set<ProviderName>();
   if (providers.length < 2) return none;
   const billed = billedBy(providers);
   if (currencyCodes(billed.flatMap(p => p.codes)).length < 2) return none;
-  const typeOf = new Map(providers.map(p => [p.name, p.type]));
+  const byName = new Map(providers.map(p => [p.name, p]));
   const foreign = billed.filter(p => p.codes.some(code => code !== CONVERSION_CURRENCY));
   const convertible = foreign.every(p => {
-    const type = typeOf.get(p.provider);
-    return type !== undefined && USD_RATE_COLUMN[type] !== null;
+    const provider = byName.get(p.provider);
+    if (provider === undefined || USD_RATE_COLUMN[provider.type] === null) return false;
+    const rateless = provider.ratelessCurrencies;
+    return rateless !== undefined && !p.codes.some(code => code !== CONVERSION_CURRENCY && rateless.includes(code));
   });
   return convertible ? new Set(foreign.map(p => p.provider)) : none;
 }

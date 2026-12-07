@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCostQuery, buildDailyCostsQuery, buildSource, buildTrendQuery } from '../query/builder.js';
+import { buildCostQuery, buildDailyCostsQuery, buildPeriodRatelessCurrenciesQuery, buildSource, buildTrendQuery } from '../query/builder.js';
 import type { ProviderSourceSpec, QueryContextOptions } from '../query/builder.js';
 import { canonicalizeGcpPeriod } from '../sync/gcp-canonicalize.js';
 import { FIXTURE_GCP_PROVIDER_NAME, FIXTURE_PROVIDER_NAME } from '../__fixtures__/layout.js';
@@ -335,7 +335,7 @@ async function writeEuroPeriod(root: string, name: string, rows: readonly { serv
   const values = rows.map(r => `(
     TIMESTAMPTZ '2026-03-10 12:00:00+00', 'proj-1', 'Project 1',
     CAST(${String(r.billed)} AS DECIMAL(38,9)), CAST(${String(r.billed)} AS DECIMAL(38,9)), CAST(${String(r.list)} AS DECIMAL(38,9)),
-    '${r.service}', 'europe-west1', 'Usage', 'standard', 'EUR', ${r.rate === null ? 'CAST(NULL AS DOUBLE)' : `CAST(${String(r.rate)} AS DOUBLE)`}
+    '${r.service}', 'europe-west1', 'Usage', 'standard', 'EUR', ${r.rate === null ? 'CAST(NULL AS DOUBLE)' : `CAST('${String(r.rate)}' AS DOUBLE)`}
   )`).join(',');
   await conn.run(`COPY (
     SELECT ChargePeriodStart, SubAccountId, SubAccountName, BilledCost, EffectiveCost, ListCost,
@@ -356,7 +356,13 @@ describe('GCP amounts converted to dollars', () => {
     // No usable rate: the amount stays as billed rather than vanish.
     { service: 'Cloud Storage', billed: 3, list: 3, rate: null },
     { service: 'Cloud Run', billed: 2, list: 2, rate: 0 },
+    // Nor is a rate that is no positive number one: divided by it, the
+    // amount would change sign, be zero, or turn every sum it is in to NaN.
+    { service: 'Cloud SQL', billed: 6, list: 6, rate: -0.9 },
+    { service: 'Pub/Sub', billed: 7, list: 7, rate: Number.NaN },
+    { service: 'Dataflow', billed: 8, list: 8, rate: Number.POSITIVE_INFINITY },
   ];
+  const UNCONVERTED: Record<string, [number, number]> = { 'Cloud Storage': [3, 3], 'Cloud Run': [2, 2], 'Cloud SQL': [6, 6], 'Pub/Sub': [7, 7], Dataflow: [8, 8] };
 
   async function amounts(source: string): Promise<Record<string, [number, number]>> {
     const rows = await rowsOf(`SELECT service, SUM(cost) AS cost, SUM(list_cost) AS list FROM ${source} GROUP BY 1`);
@@ -378,10 +384,10 @@ describe('GCP amounts converted to dollars', () => {
 
     const billed = buildSource({ dataDir, tier: 'daily', dimensions, costMetric: 'billed', providers: [branch] });
     expect(billed).not.toContain('x_CurrencyConversionRate');
-    expectAmounts(await amounts(billed), { BigQuery: [9, 18], 'Compute Engine': [4, 8], 'Cloud Storage': [3, 3], 'Cloud Run': [2, 2] });
+    expectAmounts(await amounts(billed), { BigQuery: [9, 18], 'Compute Engine': [4, 8], ...UNCONVERTED });
 
     const converted = buildSource({ dataDir, tier: 'daily', dimensions, costMetric: 'billed', providers: [{ ...branch, convertTo: 'USD' }] });
-    expectAmounts(await amounts(converted), { BigQuery: [10, 20], 'Compute Engine': [5, 10], 'Cloud Storage': [3, 3], 'Cloud Run': [2, 2] });
+    expectAmounts(await amounts(converted), { BigQuery: [10, 20], 'Compute Engine': [5, 10], ...UNCONVERTED });
   });
 
   it('converts under the org-accounts join, and on the list metric', async () => {
@@ -415,6 +421,32 @@ describe('GCP amounts converted to dollars', () => {
     const daily = buildDailyCostsQuery({ groupBy: SERVICE, dateRange: MARCH, filters: {} }, opts([spec], dataDir));
     const days = await rowsOf(daily.sql, daily.params);
     expect(days.reduce((sum, r) => sum + num(r['cost']), 0)).toBeCloseTo(15, 9);
+  });
+
+  it('names the currencies of the rows a conversion would leave as billed', async () => {
+    const rateless = async (dataDir: string): Promise<unknown[]> =>
+      (await rowsOf(buildPeriodRatelessCurrenciesQuery(dataDir, { name: asProviderName('gcp'), type: 'gcp' }, 'daily', '2026-03'))).map(r => r['currency']);
+
+    // Every row carries a usable rate.
+    const rated = join(tmpRoot, 'rateless-none');
+    await writeEuroPeriod(rated, 'gcp', EURO_ROWS.slice(0, 2));
+    expect(await rateless(rated)).toEqual([]);
+
+    // Some rows don't (NULL, 0, negative, NaN, infinite): `usdAmountExpr`
+    // keeps those as billed, so their currency is named.
+    const partly = join(tmpRoot, 'rateless-some');
+    await writeEuroPeriod(partly, 'gcp', EURO_ROWS);
+    expect(await rateless(partly)).toEqual(['EUR']);
+
+    // An export without the column: every row.
+    const without = join(tmpRoot, 'rateless-all');
+    await writeEuroPeriod(without, 'gcp', EURO_ROWS.slice(0, 2), false);
+    expect(await rateless(without)).toEqual(['EUR']);
+  });
+
+  it('names every currency of a provider whose export has no rate column', async () => {
+    const sql = buildPeriodRatelessCurrenciesQuery(SYNTHETIC_DIR, { name: AWS_SPEC.name, type: 'aws' }, 'daily', '2026-02');
+    expect((await rowsOf(sql)).map(r => r['currency'])).toEqual(['USD']);
   });
 
   it('refuses to convert a provider whose export has no rate', () => {

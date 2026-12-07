@@ -5,9 +5,9 @@ import type { WorkspaceCurrency } from '@costgoblin/core/browser';
 // on every call, and a chart or a table formats a cost for each row it renders.
 const CENTS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** What stands before an amount: the workspace currency's sign. Costs are
- *  shown as the billing files give them, so the sign follows the files, and
- *  the app shell sets it (`setDisplayCurrency`) before the views render. */
+/** What stands before an amount: the workspace currency's sign. Which
+ *  currency that is, the main process reads from the billing files, so the
+ *  app shell sets it (`setDisplayCurrency`) before the views render. */
 let amountPrefix = currencyAmountPrefix({ kind: 'unknown' });
 
 /** Sets the currency every amount is shown in from here on. Module state

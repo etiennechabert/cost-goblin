@@ -18,8 +18,8 @@ export interface DataCoverage {
   /** The day the requested range was cut back to by the cost scope's
    *  freshness lag; absent when it was not cut. */
   readonly cappedAt?: string;
-  /** The currency the synced files bill in, so the currency of every amount
-   *  in the answer: no query converts one. */
+  /** The currency of every amount in the answer: the one the synced files
+   *  bill in, or the one the queries convert them to. */
   readonly currency: WorkspaceCurrency;
 }
 

@@ -25,7 +25,7 @@ Covers `packages/core/src/query/`, `packages/core/src/normalize/`, `packages/cor
 
 - The default metric is EffectiveCost. Use `DEFAULT_COST_METRIC`, not a literal, so the rollup's signature and build agree. `list` and `contracted` count only `ChargeCategory = 'Usage'` rows, or commitments count twice (`packages/core/src/query/cost-metric.ts`).
 - Credits and refunds are negative and net into every SUM, so a percent change divides by the baseline's absolute value. Dropping non-positive totals must be deliberate and say why.
-- Only `buildSource` converts a currency (a `convertTo` branch): no other math may.
+- Only `buildSource` converts currencies; a `mixed` workspace still sums several.
 - A hand-built source must apply the whole cost scope (metric, marketplace attribution, exclusions) or state why not. Otherwise one dropdown shows different dollars before and after the rollup is ready.
 
 ## Dates

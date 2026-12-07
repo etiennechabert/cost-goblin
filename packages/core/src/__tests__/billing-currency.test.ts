@@ -88,7 +88,8 @@ describe('currencyAmountPrefix', () => {
 
 describe('currencyConversionPlan', () => {
   const aws = (codes: readonly string[]) => ({ name: AWS, type: 'aws' as const, billingCurrencies: codes });
-  const gcp = (codes: readonly string[]) => ({ name: GCP, type: 'gcp' as const, billingCurrencies: codes });
+  /** A GCP provider whose rows all carry a rate, but for those in `rateless`. */
+  const gcp = (codes: readonly string[], rateless: readonly string[] = []) => ({ name: GCP, type: 'gcp' as const, billingCurrencies: codes, ratelessCurrencies: rateless });
 
   it('converts the providers that bill in anything but dollars, when each has a rate in its export', () => {
     expect([...currencyConversionPlan([aws(['USD']), gcp(['EUR'])])]).toEqual([GCP]);
@@ -96,7 +97,7 @@ describe('currencyConversionPlan', () => {
     // carries its own rate, 1 on the dollar ones.
     expect([...currencyConversionPlan([aws(['USD']), gcp(['EUR', 'USD'])])]).toEqual([GCP]);
     // Two providers in two currencies, neither the dollar: both.
-    expect([...currencyConversionPlan([gcp(['EUR']), { name: AZURE, type: 'gcp', billingCurrencies: ['GBP'] }])]).toEqual([GCP, AZURE]);
+    expect([...currencyConversionPlan([gcp(['EUR']), { name: AZURE, type: 'gcp', billingCurrencies: ['GBP'], ratelessCurrencies: [] }])]).toEqual([GCP, AZURE]);
   });
 
   it('converts nothing where the workspace bills in one currency', () => {
@@ -110,6 +111,17 @@ describe('currencyConversionPlan', () => {
     // and so does the GCP one beside it, or the sum would still be mixed.
     expect(currencyConversionPlan([aws(['CNY']), gcp(['EUR'])]).size).toBe(0);
     expect(currencyConversionPlan([aws(['CNY', 'USD']), gcp(['USD'])]).size).toBe(0);
+  });
+
+  it('converts nothing where rows that would need it carry no rate in the files', () => {
+    // An export without the rate column, or with rows that lack it: those
+    // amounts would stay in euros under a dollar sign.
+    expect(currencyConversionPlan([aws(['USD']), gcp(['EUR'], ['EUR'])]).size).toBe(0);
+    expect(currencyConversionPlan([aws(['USD']), gcp(['EUR', 'GBP'], ['GBP'])]).size).toBe(0);
+    // Not read is not known to be there.
+    expect(currencyConversionPlan([aws(['USD']), { name: GCP, type: 'gcp', billingCurrencies: ['EUR'] }]).size).toBe(0);
+    // Dollar rows need no rate: they are dollars as billed.
+    expect([...currencyConversionPlan([aws(['USD']), gcp(['EUR', 'USD'], ['USD'])])]).toEqual([GCP]);
   });
 
   it('converts nothing for a single provider, which reads its rollup as billed', () => {

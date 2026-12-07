@@ -231,7 +231,8 @@ MCP answers alike:
   and bills with it. A header notice and the MCP coverage banner say whose
   amounts are converted, since they no longer match that provider's bill.
 - Where a provider that would need converting has no rate in its export (an
-  AWS account billed in another currency), nothing is converted and the
+  AWS account billed in another currency), or some of its rows carry none
+  (a Google export without the column), nothing is converted and the
   workspace is *mixed*: a total across providers adds unlike amounts, so no
   sign is shown and the notice says which provider bills in what. A single
   provider whose own files hold two currencies is mixed too.

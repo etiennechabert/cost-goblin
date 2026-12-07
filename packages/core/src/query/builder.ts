@@ -15,7 +15,7 @@ import { rollupGrainColumns, rollupGrainDimensions } from '../rollup/grain.js';
 import { RESOURCE_ROLLUP_KEY_COLUMNS, resourceRollupDimensionColumns } from '../rollup/resource-rollup.js';
 import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
-import { providerColumnExprs, USD_RATE_COLUMN, usdAmountExpr, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
+import { providerColumnExprs, USD_RATE_COLUMN, usableUsdRateSql, usdAmountExpr, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -405,6 +405,10 @@ export interface ProviderSourceSpec {
   /** The billing currencies of the provider's daily files (ISO 4217 codes),
    *  for `workspaceCurrencyOf`; not read for the hourly tier. */
   readonly billingCurrencies?: readonly string[] | undefined;
+  /** The billing currencies, among `billingCurrencies`, of rows that carry
+   *  no usable exchange rate: amounts in them cannot be converted
+   *  (`currencyConversionPlan`). Not read where nothing asks for it. */
+  readonly ratelessCurrencies?: readonly string[] | undefined;
   /** Set where the workspace mixes currencies and this provider's amounts
    *  are converted for it to add up in one (`currencyConversionPlan`): every
    *  raw read of the provider then converts them (`buildSource`). */
@@ -1581,4 +1585,25 @@ export function buildPeriodCurrenciesQuery(
   );
   return `SELECT DISTINCT upper(trim(CAST(BillingCurrency AS VARCHAR))) AS currency FROM ${source} ` +
     `WHERE BillingCurrency IS NOT NULL ORDER BY currency`;
+}
+
+/** The billing currencies of one billing period's rows that carry no usable
+ *  exchange rate (`usableUsdRateSql`), in the same shape as
+ *  `buildPeriodCurrenciesQuery`: the amounts in them cannot be converted.
+ *  Every currency of the period for a provider whose export has no rate
+ *  column, or whose files lack it. */
+export function buildPeriodRatelessCurrenciesQuery(
+  dataDir: string,
+  provider: { readonly name: ProviderName; readonly type: ProviderType },
+  tier: string,
+  period: string,
+): string {
+  const rateColumn = USD_RATE_COLUMN[provider.type];
+  if (rateColumn === null) return buildPeriodCurrenciesQuery(dataDir, provider, tier, period);
+  const source = withNullableColumns(
+    buildParquetSource(dataDir, { name: provider.name, type: provider.type, periods: [period] }, tier),
+    [{ name: 'BillingCurrency', type: 'VARCHAR' }, { name: rateColumn, type: 'DOUBLE' }],
+  );
+  return `SELECT DISTINCT upper(trim(CAST(BillingCurrency AS VARCHAR))) AS currency FROM ${source} ` +
+    `WHERE BillingCurrency IS NOT NULL AND ${usableUsdRateSql(rateColumn, '')} IS NOT TRUE ORDER BY currency`;
 }

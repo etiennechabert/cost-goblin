@@ -265,7 +265,8 @@ export async function computeDataCoverage(
   // rows came back in the query — actively misleading the MCP client.
   const providers = await getQueryProviders(ctx, 'daily');
   const available = [...new Set(providers.flatMap(p => p.availablePeriods ?? []))].sort((a, b) => a.localeCompare(b));
-  // What the amounts of the answer are in: the files' own billing currency.
+  // What the amounts of the answer are in: the files' own billing currency,
+  // or the one the same providers' queries convert them to.
   const currency = workspaceCurrencyOf(providers);
   if (available.length === 0) {
     return {

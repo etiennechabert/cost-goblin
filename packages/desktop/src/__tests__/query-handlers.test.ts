@@ -1,9 +1,10 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sqlStringLiteral } from '@costgoblin/core';
 import { registerDimensionsHandlers } from '../main/handlers/dimensions.js';
 import { registerQueryHandlers } from '../main/handlers/query.js';
+import { billGcpInEuros } from './helpers/gcp-euros.js';
 import { addStrayRows, STRAY_SERVICE, strayCostByDay } from './helpers/stray-rows.js';
 import { at, configYaml, createHarness, FEBRUARY_READABLE_NOW_MS, FIXTURE_AWS_PROVIDER, FIXTURE_GCP_PROVIDER, gcpProviderYaml, list, num, queryStatements, setCostScopeLag, str, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
@@ -86,7 +87,7 @@ describe('query:workspace-currency', () => {
   it('is dollars once a GCP provider syncs files in another currency, which are converted', async () => {
     const h = await queryApp({ config: 'multi', data: 'synthetic' });
     expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
-    await addBilledIn(h, FIXTURE_GCP_PROVIDER, 'EUR');
+    await billGcpInEuros(h, 0.5);
     expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
       kind: 'converted',
       code: 'USD',
@@ -96,6 +97,19 @@ describe('query:workspace-currency', () => {
     expect((await h.app.getQueryProviders('hourly')).map(p => [p.name, p.convertTo])).toEqual([
       [FIXTURE_AWS_PROVIDER, undefined], [FIXTURE_GCP_PROVIDER, 'USD'],
     ]);
+  });
+
+  it('stays mixed when some of the GCP amounts carry no exchange rate, rather than convert around them', async () => {
+    const h = await queryApp({ config: 'multi', data: 'synthetic' });
+    await billGcpInEuros(h, 0.5);
+    // One more file in euros, from an export without the rate column.
+    await addBilledIn(h, FIXTURE_GCP_PROVIDER, 'EUR');
+    expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
+      kind: 'mixed',
+      codes: ['EUR', 'USD'],
+      providers: [{ provider: FIXTURE_AWS_PROVIDER, codes: ['USD'] }, { provider: FIXTURE_GCP_PROVIDER, codes: ['EUR'] }],
+    });
+    expect((await h.app.getQueryProviders('daily')).map(p => p.convertTo)).toEqual([undefined, undefined]);
   });
 
   it('is mixed, provider by provider, when a provider in another currency has no rate to convert it', async () => {
@@ -118,21 +132,6 @@ describe('query:workspace-currency', () => {
 });
 
 describe('query:costs', () => {
-  /** Rewrites the GCP provider's files as billed in euros at `rate` euros to
-   *  the dollar, the amounts untouched. */
-  async function billGcpInEuros(h: Harness, rate: number): Promise<void> {
-    const raw = join(h.ws.dataDir, FIXTURE_GCP_PROVIDER, 'raw');
-    for (const dir of (await readdir(raw)).filter(name => name.startsWith('daily-'))) {
-      const from = join(raw, dir, 'part-0.parquet');
-      const to = join(raw, dir, `euros-at-${String(rate)}.parquet`);
-      await h.db.runQuery(`COPY (
-        SELECT *, 'EUR' AS BillingCurrency, CAST(${String(rate)} AS DOUBLE) AS x_CurrencyConversionRate
-        FROM read_parquet(${sqlStringLiteral(from)})
-      ) TO ${sqlStringLiteral(to)} (FORMAT PARQUET)`);
-      await rm(from);
-    }
-  }
-
   it('adds a provider billed in another currency in dollars, by the rate in its files', async () => {
     const total = async (h: Harness): Promise<number> =>
       num(at(await h.ipc.invoke('query:costs', { groupBy: 'service', dateRange: FEBRUARY, filters: {} }), 'totalCost'));
