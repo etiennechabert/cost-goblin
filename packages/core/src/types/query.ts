@@ -1,5 +1,6 @@
 import type { DateString, DimensionId, Dollars, EntityRef, HourString, TagValue } from './branded.js';
 import { asDimensionId, asTagValue } from './branded.js';
+import type { WorkspaceCurrency } from './currency.js';
 
 export type Granularity = 'monthly' | 'weekly' | 'daily' | 'hourly';
 
@@ -330,6 +331,11 @@ export interface SavingsResult {
   /** Latest snapshots that could not be read: their providers' recommendations
    *  are missing from `recommendations`, which is not the same as having none. */
   readonly unreadSnapshots: readonly UnreadSavingsSnapshot[];
+  /** The currency of every amount above. Cost Optimization Hub names its
+   *  own (`currency_code`), which need not be the workspace's billing
+   *  currency: a workspace can hold AWS recommendations beside GCP files
+   *  billed in another one. */
+  readonly currency: WorkspaceCurrency;
 }
 
 export type SyncPhase = 'downloading' | 'repartitioning';

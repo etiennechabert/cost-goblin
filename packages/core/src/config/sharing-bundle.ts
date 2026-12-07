@@ -91,6 +91,9 @@ function providerToYaml(p: ProviderConfig): Record<string, unknown> {
       sync: syncToYaml(p.sync),
     };
   }
+  if (p.type === 'focus') {
+    return { name: String(p.name), type: 'focus', sync: syncToYaml(p.sync) };
+  }
   return {
     name: String(p.name),
     type: 'aws',
@@ -168,6 +171,7 @@ function toSharedProvider(p: ProviderConfig): SharedProviderConfig {
   // discriminant with the arm-specific `sync` type across a single object
   // literal, so each arm is built explicitly.
   if (p.type === 'gcp') return { name: p.name, type: 'gcp', sync: p.sync };
+  if (p.type === 'focus') return { name: p.name, type: 'focus', sync: p.sync };
   return { name: p.name, type: 'aws', sync: p.sync };
 }
 
@@ -370,8 +374,19 @@ export function bundleConfigWithProfile(
     existing.filter((p): p is Extract<ProviderConfig, { type: 'gcp' }> => p.type === 'gcp')
       .map(p => [String(p.name), p]),
   );
+  const localFocus = new Map(
+    existing.filter((p): p is Extract<ProviderConfig, { type: 'focus' }> => p.type === 'focus')
+      .map(p => [String(p.name), p]),
+  );
   return {
     providers: shared.providers.map((p): ProviderConfig => {
+      if (p.type === 'focus') {
+        // The bundle's folder is a path on the sender's computer. A provider
+        // of the same name already here keeps its own folder and window; one
+        // that is new arrives with the sender's path, for the receiver to
+        // point at their copy of the files.
+        return localFocus.get(String(p.name)) ?? { name: p.name, type: 'focus', sync: p.sync };
+      }
       if (p.type !== 'gcp') return { name: p.name, type: 'aws', credentialsProfile, sync: p.sync };
       const prior = localGcp.get(String(p.name));
       return {

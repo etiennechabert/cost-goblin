@@ -135,6 +135,9 @@ const PROVIDER_SANDBOXES: Readonly<Record<ProviderConfig['type'], ProviderSandbo
       CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true',
     }),
   },
+  // A folder of files on this computer: no SDK, no CLI, no credential lookup
+  // to block.
+  focus: { prefixes: [], names: [], pins: () => ({}) },
 };
 
 const PROVIDERS = Object.values(PROVIDER_SANDBOXES);

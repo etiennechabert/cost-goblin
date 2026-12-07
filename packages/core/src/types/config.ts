@@ -43,10 +43,26 @@ export interface GcpProviderConfig {
   readonly sync: GcpSyncConfig;
 }
 
+/** One generic FOCUS source: a folder on this computer holding FOCUS 1.2
+ *  files (`.parquet`, `.csv`, `.csv.gz`) from any vendor — a downloaded Azure
+ *  Cost Management export, an Oracle FOCUS report, a SaaS vendor's file.
+ *  Nothing is downloaded and no credential is involved: a sync reads the
+ *  folder, files its rows by billing period and rewrites each period into the
+ *  query layer's contract shape (`sync/focus-canonicalize.ts`).
+ *
+ *  The folder sits where the other arms keep a bucket, `sync.daily.bucket`,
+ *  so tier-generic code (`resolveBucketPath`, retention, the Data & Sync
+ *  view) reads one location off every provider. */
+export interface FocusProviderConfig {
+  readonly name: ProviderName;
+  readonly type: 'focus';
+  readonly sync: FocusSyncConfig;
+}
+
 /** Discriminated union on `type`. Consumers must switch on `type` rather
  *  than assume AWS — `credentialsProfile` exists only on the `aws` arm and
- *  `keyFile` only on the `gcp` one. */
-export type ProviderConfig = AwsProviderConfig | GcpProviderConfig;
+ *  `keyFile` only on the `gcp` one; the `focus` arm has no credential. */
+export type ProviderConfig = AwsProviderConfig | GcpProviderConfig | FocusProviderConfig;
 
 /** The `type` discriminant of a provider. Query code keys provider-specific
  *  column projections on it (`buildSource`), so a new provider type fails to
@@ -79,6 +95,17 @@ export interface GcpSyncConfig {
   readonly intervalMinutes: number;
 }
 
+/** A FOCUS folder has one tier. `daily.bucket` is the folder's absolute path
+ *  (see `FocusProviderConfig`); rows of any grain are read into it, and the
+ *  query layer cuts them into days. `hourly` and `costOptimization` are
+ *  declared, never configured, for the reason `GcpSyncConfig` gives. */
+export interface FocusSyncConfig {
+  readonly daily: SyncTierConfig;
+  readonly hourly?: undefined;
+  readonly costOptimization?: undefined;
+  readonly intervalMinutes: number;
+}
+
 export interface SyncTierConfig {
   readonly bucket: BucketPath;
   readonly retentionDays: number;
@@ -104,6 +131,11 @@ export interface BuiltInDimension {
   readonly enabled?: boolean | undefined;
   /** Short user-facing explanation shown on the Dimensions view. */
   readonly description?: string | undefined;
+  /** Short Description only (`field: short_description`): the number of
+   *  characters its values are cut to, 10 to 200. Unset reads as 50. The cut
+   *  is made where the source is read, so it is part of what a rollup
+   *  stores (`short-description.ts`). */
+  readonly maxLength?: number | undefined;
   /** Applied to field values at query time (same as tags). */
   readonly normalize?: NormalizationRule | undefined;
   /** Canonical → raw values mapping, applied at query time. */

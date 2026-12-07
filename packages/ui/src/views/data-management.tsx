@@ -442,6 +442,13 @@ export function DataManagement() {
   );
 }
 
+/** What a provider's first inventory says while it loads. */
+const INVENTORY_LOADING_LABEL: Readonly<Record<ProviderConfig['type'], string>> = {
+  aws: 'Checking S3 for available data...',
+  gcp: 'Checking Cloud Storage for available data...',
+  focus: 'Reading the folder for available data...',
+};
+
 interface ProviderSectionProps {
   readonly provider: ProviderConfig;
   /** With a single provider the section header stays slim — the page should
@@ -457,6 +464,22 @@ interface ProviderSectionProps {
   readonly onConfigChanged: () => void;
   /** Org sync/clear changed the SHARED merged lookups — refresh siblings. */
   readonly onOrgDataChanged: () => void;
+}
+
+/** What the provider reads with, beside its name: an AWS profile, how a GCP
+ *  provider finds its credentials, or that a folder needs none. */
+function CredentialsChip({ provider }: Readonly<{ provider: ProviderConfig }>) {
+  if (provider.type === 'aws') {
+    return <span className="text-xs text-text-muted font-mono" title="AWS credentials profile">{provider.credentialsProfile}</span>;
+  }
+  if (provider.type === 'focus') {
+    return <span className="text-xs text-text-muted font-mono" title="Read from a folder on this computer: no cloud credentials">folder on this computer</span>;
+  }
+  return (
+    <span className="text-xs text-text-muted font-mono" title="GCP credentials">
+      {provider.keyFile === undefined ? 'application default credentials' : 'service account key'}
+    </span>
+  );
 }
 
 function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRefresh, onGcpCredentialsChanged, onCounts, onConfigChanged, onOrgDataChanged }: ProviderSectionProps) {
@@ -720,13 +743,7 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
         <div className="flex items-baseline gap-3">
           <h3 className="text-base font-semibold text-text-primary">{name}</h3>
           <span className="rounded bg-bg-tertiary/60 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-text-muted">{provider.type}</span>
-          {awsProfile === null
-            ? (
-              <span className="text-xs text-text-muted font-mono" title="GCP credentials">
-                {provider.type === 'gcp' && provider.keyFile !== undefined ? 'service account key' : 'application default credentials'}
-              </span>
-            )
-            : <span className="text-xs text-text-muted font-mono" title="AWS credentials profile">{awsProfile}</span>}
+          <CredentialsChip provider={provider} />
         </div>
         <div className="flex items-center gap-3">
           {awsProfile !== null && (
@@ -769,7 +786,7 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
 
       {inventoryQuery.status === 'loading' && !anySyncing && (
         <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center text-text-secondary">
-          {provider.type === 'gcp' ? 'Checking Cloud Storage for available data...' : 'Checking S3 for available data...'}
+          {INVENTORY_LOADING_LABEL[provider.type]}
         </div>
       )}
 
@@ -792,6 +809,17 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
           {!awsSsoRemedy && !gcpAdcRemedy && !gcpCliRemedy && (
             <div className="mt-2"><RetryButton onRetry={retryInventory} /></div>
           )}
+        </div>
+      )}
+
+      {/* The remote side could not be read and the periods below are the
+          local ones alone (a `focus` provider's folder is gone): say so, or
+          they read as a folder that is fully synced. */}
+      {inventory?.remoteError !== undefined && (
+        <div className="rounded-lg border border-warning/50 bg-warning-muted px-4 py-3" role="alert">
+          <p className="text-sm font-medium text-text-primary break-words">{inventory.remoteError}</p>
+          <p className="mt-1 text-xs text-text-secondary">Showing the periods already synced. If the folder has moved, change it with Configure.</p>
+          <div className="mt-2"><RetryButton onRetry={retryInventory} /></div>
         </div>
       )}
 
@@ -824,11 +852,14 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
             syncState={dailySyncState}
             onCancelSync={() => { api.cancelSync(syncIdFor(name, 'daily')).catch(() => undefined); setDailySyncState({ status: 'idle' }); }}
             onConfigure={() => { setConfigureSource('daily'); }}
+            localFolder={provider.type === 'focus'}
           />
-          {/* Hourly is real on both providers: AWS delivers it as a second
+          {/* Hourly is real on both clouds: AWS delivers it as a second
               Data Export, GCP as the exporter's untouched `…/hourly/` folder.
-              Cost Optimization below stays AWS-only — there is no GCP
-              analogue, and `resolveBucketPath` refuses that tier outright. */}
+              A folder of FOCUS files has the one tier. Cost Optimization
+              below stays AWS-only — there is no GCP analogue, and
+              `resolveBucketPath` refuses that tier outright. */}
+          {provider.type !== 'focus' && (
           <TierPanel
               title="Hourly"
               configured={hourlyBucket !== null}
@@ -852,6 +883,7 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
               onCancelSync={() => { api.cancelSync(syncIdFor(name, 'hourly')).catch(() => undefined); setHourlySyncState({ status: 'idle' }); }}
               onConfigure={() => { setConfigureSource('hourly'); }}
             />
+          )}
           {provider.type === 'aws' && (
             <TierPanel
               title="Cost Optimization"
@@ -889,6 +921,7 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
             profile: awsProfile ?? 'default',
             providerName: name,
             gcpSource: provider.type === 'gcp' ? gcpConfigureLocation(dailyBucket, provider.impersonateServiceAccount) : undefined,
+            focusSource: provider.type === 'focus' ? { folder: dailyBucket } : undefined,
             onComplete: () => { setConfigureSource(null); onConfigChanged(); },
           }}
         />

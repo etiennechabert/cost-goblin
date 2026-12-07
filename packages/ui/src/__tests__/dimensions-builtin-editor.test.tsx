@@ -6,6 +6,7 @@ import type { AliasSuggestion, BuiltInDimension, ColumnValuesPreview, CostApi, D
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { DimensionsView } from '../views/dimensions.js';
+import { openBuiltInEditor } from './helpers/dimensions-editor.js';
 
 /** The built-in dimension editor: label, description, normalization and alias
  *  rules, the default filter picker, alias suggestions, and the save / cancel /
@@ -44,17 +45,6 @@ function renderView(setup: Setup) {
   return { discover, save, user };
 }
 
-/** The row in the enabled-dimensions list: its name carries the dim's field. */
-async function openEditor(user: ReturnType<typeof userEvent.setup>, field: string): Promise<void> {
-  const row = await waitFor(() => {
-    const found = screen.getAllByRole('button').find(b => b.textContent.includes(field));
-    if (found === undefined) throw new Error(`${field} row not rendered yet`);
-    return found;
-  });
-  await user.click(row);
-  await screen.findByLabelText('Display Label');
-}
-
 function aliasTextarea(): HTMLElement {
   return screen.getByLabelText('Alias Rules (canonical: alias1, alias2)');
 }
@@ -75,7 +65,7 @@ afterEach(() => {
 describe('BuiltInEditor — editing a dimension', () => {
   it('saves the label, trimmed description, normalization and parsed alias rules into the draft', async () => {
     const { discover, save, user } = renderView({ builtIn: [CHARGE, SERVICE] });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
 
     const label = screen.getByLabelText('Display Label');
     await user.clear(label);
@@ -112,7 +102,7 @@ describe('BuiltInEditor — editing a dimension', () => {
     const { save, user } = renderView({
       builtIn: [{ ...CHARGE, description: 'Billing events', aliases: { usage: ['Usage'] }, defaultFilterValues: ['Usage'] }, SERVICE],
     });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     expect(aliasTextarea()).toHaveProperty('value', 'usage: Usage');
 
     await user.clear(screen.getByLabelText('Display Label'));
@@ -129,7 +119,7 @@ describe('BuiltInEditor — editing a dimension', () => {
 
   it('closes at once on Cancel when nothing was edited', async () => {
     const { user } = renderView({ builtIn: [CHARGE, SERVICE] });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('Display Label')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -137,7 +127,7 @@ describe('BuiltInEditor — editing a dimension', () => {
 
   it('asks before discarding edits: Keep editing keeps them, Discard drops them', async () => {
     const { user } = renderView({ builtIn: [CHARGE, SERVICE] });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     await user.type(screen.getByLabelText('Description'), 'draft note');
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -157,7 +147,7 @@ describe('BuiltInEditor — editing a dimension', () => {
 
   it('offers only alias rules for the service dimensions, which take no transforms', async () => {
     const { discover, user } = renderView({ builtIn: [SERVICE], preview: preview(['Amazon S3', 'AWS Lambda'], '') });
-    await openEditor(user, 'service');
+    await openBuiltInEditor(user, 'service');
     expect(aliasTextarea()).toBeDefined();
     expect(screen.queryByLabelText('Normalization')).toBeNull();
     expect(screen.queryByLabelText(/Name strip patterns/)).toBeNull();
@@ -170,7 +160,7 @@ describe('BuiltInEditor — editing a dimension', () => {
 
   it('shows the preview\'s source month', async () => {
     const { user } = renderView({ builtIn: [CHARGE, SERVICE] });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     expect(await screen.findByText(/Preview — 3 distinct values\s*\(from 2026-04\)/)).toBeDefined();
   });
 });
@@ -184,7 +174,7 @@ describe('BuiltInEditor — default filter', () => {
 
   it('picks default values from the preview, searching once the list is long', async () => {
     const { save, user } = renderView({ builtIn: [CHARGE, SERVICE], preview: preview(VALUES) });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     await screen.findByText('SavingsPlan');
 
     await user.click(picker(/No defaults/));
@@ -217,7 +207,7 @@ describe('BuiltInEditor — default filter', () => {
 
   it('clears the selection, and closes on a press elsewhere in the editor', async () => {
     const { user } = renderView({ builtIn: [{ ...CHARGE, defaultFilterValues: ['Usage', 'Tax'] }, SERVICE], preview: preview(['Usage', 'Tax']) });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     await user.click(picker(/^Usage, Tax/));
     // Short lists skip the search box.
     expect(screen.queryByPlaceholderText('Search…')).toBeNull();
@@ -234,7 +224,7 @@ describe('BuiltInEditor — default filter', () => {
 
   it('lists a saved default the preview no longer returns, and says when nothing was discovered', async () => {
     const { user } = renderView({ builtIn: [{ ...CHARGE, defaultFilterValues: ['Legacy'] }, SERVICE], preview: preview([]) });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     await screen.findByText('Preview — 0 distinct values (from 2026-04)');
     await user.click(picker(/^Legacy/));
     expect(screen.getByRole('checkbox', { name: 'Legacy' })).toHaveProperty('checked', true);
@@ -258,7 +248,7 @@ describe('BuiltInEditor — alias suggestions', () => {
         ],
       },
     });
-    await openEditor(user, 'charge_category');
+    await openBuiltInEditor(user, 'charge_category');
     await user.click(await screen.findByRole('button', { name: 'Suggested Aliases (2)' }));
 
     await user.click(screen.getByRole('button', { name: 'Accept alias suggestion for Usage' }));

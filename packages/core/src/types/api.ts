@@ -14,6 +14,7 @@ import type {
 } from './baseline.js';
 import type { DigestEvent, DigestParams, DigestResult, DigestStatus } from './digest.js';
 import type { RollupGrainEstimate } from '../rollup/estimator.js';
+import type { ForecastParams, ForecastResult } from '../forecast/compute-forecast.js';
 import type { GcsFolderKind } from '../sync/gcs-export-layout.js';
 import type { ExportsStackDefaults } from '../aws-setup/exports-stack.js';
 import type { BackfillCaseResult, BackfillRequest } from '../aws-setup/backfill.js';
@@ -21,6 +22,7 @@ import type { AliasSuggestion } from '../normalize/similarity.js';
 import type { ViewsConfig } from './views.js';
 import type { GcpIdentityResult } from './gcp-identity.js';
 import type { CostScopeConfig, CostScopePreviewRange, CostScopePreviewResult } from './cost-scope.js';
+import type { WorkspaceCurrency } from './currency.js';
 import type { TelemetryPreferences, TelemetryStatus, TelemetryOutboxEntry } from '../telemetry/types.js';
 import type {
   ApplyConfigBundleParams,
@@ -51,6 +53,12 @@ import type {
   AggregatedTableParams,
   AggregatedTableResult,
 } from './explorer.js';
+import type {
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentsParams,
+  CommitmentsResult,
+} from './commitments.js';
 import type {
   CostQueryParams,
   CostResult,
@@ -253,6 +261,21 @@ export interface GcsDownloadCheckParams {
 }
 
 /** No secrets either way: `error` is gcloud's stderr or a remedy. */
+/** What the setup wizard learns about a folder before saving it as a `focus`
+ *  provider: the billing periods its FOCUS files hold, or why it can't be
+ *  used. `issues` are sentences for the user (files left out and why). */
+export type FocusFolderCheck =
+  | {
+      readonly ok: true;
+      readonly fileCount: number;
+      /** Newest first. */
+      readonly periods: readonly { readonly period: string; readonly rows: number }[];
+      /** Every `BillingCurrency` the files carry, sorted. */
+      readonly currencies: readonly string[];
+      readonly issues: readonly string[];
+    }
+  | { readonly ok: false; readonly error: string; readonly issues: readonly string[] };
+
 export type GcsDownloadCheckResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: string };
@@ -278,6 +301,10 @@ export interface DataInventoryResult {
     readonly oldestPeriod: string | null;
     readonly newestPeriod: string | null;
   };
+  /** Why the remote side is not in this inventory, when it holds the local
+   *  periods alone and the user should be told: a `focus` provider whose
+   *  folder could not be read. A sentence for the user. */
+  readonly remoteError?: string | undefined;
 }
 
 export interface PruneResult {
@@ -306,9 +333,17 @@ export interface ColumnValuesPreview {
 export interface CostApi {
   queryCosts(params: CostQueryParams): Promise<CostResult>;
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult>;
+  /** Where the period will end, from its spend so far and the recent daily
+   *  run rate; the actual total once the period is over. */
+  queryForecast(params: ForecastParams): Promise<ForecastResult>;
   queryTrends(params: TrendQueryParams): Promise<TrendResult>;
   queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
   querySavings(): Promise<SavingsResult>;
+  /** What the reservations and savings plans did over the range: used and
+   *  unused cost, the usage they covered, each commitment. */
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult>;
+  /** Commitment coverage of the usage, split by a dimension. */
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult>;
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult>;
   /** `syncId` addresses one (provider, tier) sync: `'{providerName}:{tier}'`.
    *  The legacy tier-only ids ('default'|'hourly'|'cost-optimization') are
@@ -409,6 +444,11 @@ export interface CostApi {
    *  handed the AWS template has to delete a block before the app will start,
    *  which is exactly the friction this exists to remove. Defaults to `aws`. */
   scaffoldConfig(providerType?: 'aws' | 'gcp'): Promise<void>;
+  /** Opens the system's folder picker. Resolves to the chosen folder's
+   *  absolute path, or null when the user cancels. */
+  pickFocusFolder(): Promise<string | null>;
+  /** Reads a folder as a `focus` provider would, without saving anything. */
+  checkFocusFolder(folder: string): Promise<FocusFolderCheck>;
   getSavingsPreferences(): Promise<SavingsPreferences>;
   saveSavingsPreferences(prefs: SavingsPreferencesUpdate): Promise<void>;
   getUIPreferences(): Promise<UIPreferences>;
@@ -418,7 +458,7 @@ export interface CostApi {
    *  main process rejects `nameStripPatterns` beyond the caps in
    *  `strip-pattern-limits.ts`, and reports patterns it could not apply in
    *  `stripIssues`. */
-  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean }): Promise<ColumnValuesPreview>;
+  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean; maxLength?: number }): Promise<ColumnValuesPreview>;
   getDimensionsConfig(): Promise<DimensionsConfig>;
   saveDimensionsConfig(config: DimensionsConfig): Promise<void>;
   /** Estimate the rollup cost/benefit of a candidate dimensions config before
@@ -436,6 +476,12 @@ export interface CostApi {
   resetViewsConfig(): Promise<ViewsConfig>;
   /** Reveal `views.yaml` in the OS file manager (Finder / Explorer). */
   revealViewsFolder(): Promise<void>;
+  /** The currency the workspace's amounts are in: the `BillingCurrency` of
+   *  the synced daily files; when they hold more than one, US dollars where
+   *  every other amount can be converted (`converted`), and `mixed` where
+   *  not. The queries convert the same providers, so this is what every cost
+   *  the app shows is in. */
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency>;
   /** Writes the defaults only when cost-scope.yaml doesn't exist; one that
    *  fails to parse or validate is left as it is and the call rejects with
    *  why. Every cost query rejects the same way until it loads, rather than
@@ -511,8 +557,9 @@ export interface CostApi {
     /** Provider arm to write. Omitted means `'aws'`, so pre-#517 callers
      *  keep their behaviour. `profile` is read only by the aws arm and
      *  `keyFile` only by the gcp one; `costOptBucket` is ignored for gcp,
-     *  which has no Cost Optimization Hub analogue. */
-    type?: 'aws' | 'gcp' | undefined;
+     *  which has no Cost Optimization Hub analogue. For `focus`, `dailyBucket`
+     *  is the folder to read and only `retentionDays` applies beside it. */
+    type?: 'aws' | 'gcp' | 'focus' | undefined;
     profile: string;
     keyFile?: string | undefined;
     /** GCP only: the service account to read the bucket as. Authoritative

@@ -179,6 +179,52 @@ describe('validateConfig', () => {
   });
 });
 
+describe('validateConfig — focus provider arm', () => {
+  const focus = (sync: Record<string, unknown> = {}): unknown => ({
+    providers: [{
+      name: 'azure-main',
+      type: 'focus',
+      sync: { daily: { bucket: '/Users/me/exports/azure', retentionDays: 365 }, intervalMinutes: 60, ...sync },
+    }],
+    defaults: { periodDays: 30, costMetric: 'effective', lagDays: 1 },
+  });
+
+  it('accepts a folder of FOCUS files, with no credential field', () => {
+    expect(validateConfig(focus()).providers[0]).toEqual({
+      name: 'azure-main',
+      type: 'focus',
+      sync: { daily: { bucket: '/Users/me/exports/azure', retentionDays: 365 }, intervalMinutes: 60 },
+    });
+  });
+
+  it.each([
+    ['a Windows drive path', 'C:\\exports\\azure'],
+    ['a UNC share', '\\\\nas\\billing\\azure'],
+    ['a path with spaces and brackets', '/Volumes/Billing [2026]/azure export'],
+  ])('accepts %s', (_label, bucket) => {
+    expect(String(validateConfig(focus({ daily: { bucket, retentionDays: 365 } })).providers[0]?.sync.daily.bucket)).toBe(bucket);
+  });
+
+  it.each([
+    ['a relative path', 'exports/azure'],
+    ['a home shorthand', '~/exports/azure'],
+    ['a bucket URL', 's3://billing/focus'],
+    ['a path that climbs out of itself', '/Users/me/exports/../../other'],
+    ['a path with a control character', '/Users/me/exp\norts'],
+    ['an empty path', ''],
+  ])('rejects %s', (_label, bucket) => {
+    expect(() => validateConfig(focus({ daily: { bucket, retentionDays: 365 } }))).toThrow(
+      "sync.daily.bucket of a 'focus' provider must be an absolute path to a folder on this computer, such as /Users/me/exports/azure or C:\\exports\\azure",
+    );
+  });
+
+  it.each(['hourly', 'costOptimization'])('rejects a %s tier rather than dropping it', (tier) => {
+    expect(() => validateConfig(focus({ [tier]: { bucket: '/Users/me/exports/other', retentionDays: 30 } }))).toThrow(
+      `sync.${tier} is not supported for a 'focus' provider — a folder of FOCUS files has a daily tier only`,
+    );
+  });
+});
+
 describe('validateConfig — gcp provider arm', () => {
   const gcp = (overrides: Record<string, unknown> = {}): unknown => ({
     providers: [{
@@ -402,7 +448,7 @@ describe('validateConfig — gcp provider arm', () => {
     expect(() => validateConfig({
       providers: [{ name: 'azure-main', type: 'azure', sync: { daily: { bucket: 'b/d', retentionDays: 30 }, intervalMinutes: 60 } }],
       defaults: { periodDays: 30, costMetric: 'effective', lagDays: 1 },
-    })).toThrow(/must be 'aws' or 'gcp'/);
+    })).toThrow("providers[0].type must be 'aws', 'gcp' or 'focus'");
   });
 
   it('applies the shared name rules across arms — a gcp name collides with an aws one', () => {
@@ -579,6 +625,15 @@ describe('validateDimensions', () => {
     expect(dims.builtIn[0]).not.toHaveProperty('useRegionNames');
   });
 
+  it('keeps a maxLength of 10 to 200 whole characters, and drops any other', () => {
+    const maxLengthOf = (maxLength: unknown): unknown => validateDimensions({
+      builtIn: [{ name: 'short_description', label: 'Short Description', field: 'short_description', maxLength }],
+      tags: [],
+    }).builtIn[0]?.maxLength;
+    expect([10, 50, 200].map(maxLengthOf)).toEqual([10, 50, 200]);
+    expect([9, 201, 30.5, '30', null, true].map(maxLengthOf)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+  });
+
   it('keeps a tag description', () => {
     const dims = validateDimensions({
       builtIn: [],
@@ -606,6 +661,7 @@ describe('validateDimensions', () => {
           defaultFilterValues: ['123'],
         },
         { name: asDimensionId('region'), label: 'Region', field: 'region', useRegionNames: false },
+        { name: asDimensionId('short_description'), label: 'Short Description', field: 'short_description', maxLength: 30 },
       ],
       tags: [{
         tagName: 'team',

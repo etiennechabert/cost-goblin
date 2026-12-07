@@ -40,7 +40,7 @@ test.describe('App shell', () => {
 
   test('shows all navigation buttons', async () => {
     // View-mode nav buttons + the Settings gear.
-    for (const label of ['Dashboards', 'Trends', 'Tags', 'Findings', 'Explorer']) {
+    for (const label of ['Dashboards', 'Trends', 'Tags', 'Findings', 'Commitments', 'Explorer']) {
       await expect(page.getByRole('button', { name: label, exact: false }).first()).toBeVisible();
     }
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
@@ -586,6 +586,57 @@ test.describe('Findings', () => {
     await page.keyboard.press('Enter');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText('Recommended', { exact: true })).toHaveCount(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Commitments
+// ---------------------------------------------------------------------------
+test.describe('Commitments', () => {
+  test.beforeAll(async () => {
+    await navigateToText(page, 'Commitments', 'What your reservations and savings plans cover');
+  });
+
+  // The synthetic bill has one savings plan: it covers EC2 usage every day
+  // and leaves a part unused.
+  test('shows what the fixture\'s savings plan covered, saved and left unused', async () => {
+    for (const label of ['Effective savings rate', 'Net savings', 'Coverage', 'Utilization', 'Unused commitment']) {
+      await expect(page.getByRole('group', { name: label })).toBeVisible();
+    }
+    await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
+    await expect(page.getByRole('group', { name: 'Unused commitment' })).toContainText('Across 1 commitment');
+    await expect(page.getByRole('table', { name: 'Commitments by type' }).getByRole('row', { name: /^SavingsPlan/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).toContainText('Covered: SavingsPlan');
+    await expect(page.getByRole('region', { name: 'Commitment cost' })).toContainText('Unused');
+    await screenshot(page, 'commitments');
+  });
+
+  test('splits coverage by the dimension picked', async () => {
+    const byService = page.getByRole('region', { name: 'Coverage by service' });
+    await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
+    await byService.getByRole('button', { name: 'Account', exact: true }).click();
+    const byAccount = page.getByRole('region', { name: 'Coverage by account' });
+    await expect(byAccount.locator('tbody tr').first()).toBeVisible();
+    await expect(byAccount.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toHaveCount(0);
+  });
+
+  test('lists the plan, and its own lines once opened', async () => {
+    const list = page.getByRole('region', { name: '1 commitment', exact: true });
+    const plan = list.getByRole('row', { name: /sp-fixture-1/ });
+    await expect(plan).toContainText('Savings Plan recurring fee');
+    await plan.getByRole('button', { name: 'Row details' }).click();
+    await expect(list.getByText('arn:aws:savingsplans::100000000000:savingsplan/sp-fixture-1')).toBeVisible();
+  });
+
+  // Last here: Weekly widens the range to whole weeks, and Daily keeps them.
+  test('buckets the charts by the week picked, then by the day again', async () => {
+    const cost = page.getByRole('region', { name: 'Commitment cost' });
+    await page.getByRole('button', { name: 'Weekly', exact: true }).click();
+    await expect(cost).toContainText(/W\d+ 2026/);
+    await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
+    await page.getByRole('button', { name: 'Daily', exact: true }).click();
+    await expect(cost).toContainText(/(Jan|Feb|Mar) \d+/);
+    await expect(cost).not.toContainText(/W\d+ 2026/);
   });
 });
 

@@ -5,11 +5,11 @@ import { userEvent } from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
+import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
 import { SetupWizard } from '../views/setup-wizard.js';
 import { appRegionOf } from './app-region.js';
 
-function renderWizard(props?: { source?: 'daily' | 'hourly' | 'costOptimization'; profile?: string; mode?: 'add'; hosted?: boolean; config?: CostGoblinConfig; providerName?: string; gcpSource?: { bucket: string; prefix: string; impersonateServiceAccount?: string }; prepare?: (api: MockCostApi) => void }) {
+function renderWizard(props?: { source?: 'daily' | 'hourly' | 'costOptimization'; profile?: string; mode?: 'add'; hosted?: boolean; config?: CostGoblinConfig; providerName?: string; gcpSource?: { bucket: string; prefix: string; impersonateServiceAccount?: string }; focusSource?: { folder: string }; prepare?: (api: MockCostApi) => void }) {
   const api = new MockCostApi();
   // Before render: the wizard reads the configured providers on mount.
   if (props?.config !== undefined) vi.spyOn(api, 'getConfig').mockResolvedValue(props.config);
@@ -23,7 +23,7 @@ function renderWizard(props?: { source?: 'daily' | 'hourly' | 'costOptimization'
     user,
     ...render(
       <CostApiProvider value={api}>
-        <SetupWizard onComplete={onComplete} source={props?.source} profile={props?.profile} mode={props?.mode} hosted={props?.hosted} providerName={props?.providerName} gcpSource={props?.gcpSource} />
+        <SetupWizard onComplete={onComplete} source={props?.source} profile={props?.profile} mode={props?.mode} hosted={props?.hosted} providerName={props?.providerName} gcpSource={props?.gcpSource} focusSource={props?.focusSource} />
       </CostApiProvider>,
     ),
   };
@@ -433,17 +433,43 @@ describe('SetupWizard — GCP', () => {
     expect(screen.getByText('Import from a teammate')).toBeDefined();
   });
 
-  it('shows Azure as a visible but disabled tile', async () => {
-    // Kept on screen rather than omitted: "Azure is coming" is information,
-    // whereas a missing tile reads as a product that never considered it.
+  it('opens the downloaded-export step from the Azure tile, and comes back', async () => {
     const { user } = renderWizard();
-    const azure = screen.getByLabelText('Set up from Azure');
-    expect(azure.hasAttribute('disabled')).toBe(true);
-    expect(screen.getByText('Coming soon')).toBeDefined();
+    await user.click(screen.getByLabelText('Set up from Azure'));
+    expect(screen.getByRole('heading', { name: 'Azure cost export' })).toBeDefined();
+    expect(screen.getByLabelText('Folder')).toBeDefined();
 
-    // Clicking it must go nowhere — still on the hub afterwards.
-    await user.click(azure);
+    await user.click(screen.getByText('← Back'));
     expect(screen.getByLabelText('Set up from AWS')).toBeDefined();
+  });
+
+  it('sets up any other vendor from a folder of FOCUS files', async () => {
+    const { api, onComplete, user } = renderWizard();
+    const writeConfig = vi.spyOn(api, 'writeConfig');
+    await user.click(screen.getByRole('button', { name: 'Open a folder of FOCUS 1.2 files' }));
+    expect(screen.getByRole('heading', { name: 'FOCUS files' })).toBeDefined();
+
+    await user.click(screen.getByRole('button', { name: 'Choose…' }));
+    await screen.findByText('FOCUS data found');
+    await user.click(screen.getByRole('button', { name: 'Complete Setup' }));
+    await waitFor(() => { expect(onComplete).toHaveBeenCalledTimes(1); });
+    expect(writeConfig).toHaveBeenCalledWith({ providerName: 'focus-main', type: 'focus', profile: '', dailyBucket: '/Users/me/exports/azure', retentionDays: 365 });
+  });
+
+  it('reopens a configured FOCUS folder on its own step, under its own name', async () => {
+    const { api } = renderWizard({
+      source: 'daily',
+      providerName: 'azure-main',
+      focusSource: { folder: '/Users/me/exports/azure' },
+      config: { ...MOCK_MIXED_PROVIDER_CONFIG, providers: [{ ...MOCK_FOCUS_PROVIDER, sync: { ...MOCK_FOCUS_PROVIDER.sync, daily: { ...MOCK_FOCUS_PROVIDER.sync.daily, retentionDays: 180 } } }] },
+    });
+    await screen.findByText('FOCUS data found');
+    expect(api.focusFoldersChecked).toEqual(['/Users/me/exports/azure']);
+    expect(screen.getByText('azure-main')).toBeDefined();
+    // The window the provider already keeps, not the default.
+    await waitFor(() => { expect(screen.getByRole('button', { name: '6 months' }).getAttribute('aria-pressed')).toBe('true'); });
+    // Opened from Data & Sync: there is no hub to go back to.
+    expect(screen.queryByText('← Back')).toBeNull();
   });
 
   it('sends first-time users to the setup guide before offering to write anything', async () => {
@@ -916,7 +942,6 @@ describe('SetupWizard — GCP browse-and-pick', () => {
   it('prefills the reader of the provider this run reconfigures, and clears it when emptied', async () => {
     const reader = 'old-reader@acme-prod.iam.gserviceaccount.com';
     const gcpMain = MOCK_GCP_PROVIDER;
-    if (gcpMain.type !== 'gcp') throw new Error('MOCK_GCP_PROVIDER must be a gcp provider');
     const spy = vi.spyOn(MockCostApi.prototype, 'getConfig').mockResolvedValue({
       ...MOCK_MIXED_PROVIDER_CONFIG,
       providers: [{ ...gcpMain, impersonateServiceAccount: reader }],
@@ -2026,7 +2051,6 @@ describe('SetupWizard — GCP intro: project first', () => {
   it('starts with the reader field open for a reconfigured provider s own reader', async () => {
     const reader = 'old-reader@acme-prod.iam.gserviceaccount.com';
     const gcpMain = MOCK_GCP_PROVIDER;
-    if (gcpMain.type !== 'gcp') throw new Error('MOCK_GCP_PROVIDER must be a gcp provider');
     const spy = vi.spyOn(MockCostApi.prototype, 'getConfig').mockResolvedValue({
       ...MOCK_MIXED_PROVIDER_CONFIG,
       providers: [{ ...gcpMain, impersonateServiceAccount: reader }],
@@ -2202,7 +2226,6 @@ describe('SetupWizard — GCP download check on Confirm', () => {
 
   it('checks a carried reader, and a key-file provider by name', async () => {
     const gcpMain = MOCK_GCP_PROVIDER;
-    if (gcpMain.type !== 'gcp') throw new Error('MOCK_GCP_PROVIDER must be a gcp provider');
     const carried = 'kept-reader@acme-prod.iam.gserviceaccount.com';
     // A reader on the provider, none passed by per-tier Configure: the upsert
     // carries it, so that is who the download — and the check — runs as.

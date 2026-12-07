@@ -1,4 +1,4 @@
-import { computeQueryPoolSize, maxRollupConcurrency } from './duckdb-tuning.js';
+import { computeQueryPoolSize, FOCUS_PROBE_CONCURRENCY, maxRollupConcurrency } from './duckdb-tuning.js';
 
 /** Threads kept free for everything that is not a DuckDB call: the main
  *  process's own file reads, DNS lookups, hashing and compression. */
@@ -28,8 +28,9 @@ const IO_HEADROOM = 8;
 export function uvThreadpoolSize(): number {
   // The rollup's builds and the resource rollup's each run up to the build
   // concurrency, and overlap when a sync re-rolls months while the resource
-  // rollup is still building.
-  const sharedInstance = computeQueryPoolSize() + 2 * maxRollupConcurrency();
+  // rollup is still building. A `focus` provider's folder listing asks its
+  // files on fresh connections too, a few at once.
+  const sharedInstance = computeQueryPoolSize() + 2 * maxRollupConcurrency() + FOCUS_PROBE_CONCURRENCY;
   const sandboxedInstance = computeQueryPoolSize();
   return sharedInstance + sandboxedInstance + IO_HEADROOM;
 }

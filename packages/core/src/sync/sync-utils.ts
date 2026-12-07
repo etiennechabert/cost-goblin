@@ -23,6 +23,14 @@ import { getRawDirPrefix } from './tiers.js';
  * missing configuration.
  */
 export function resolveBucketPath(provider: ProviderConfig, tier: ExpectedDataType): string {
+  if (provider.type === 'focus') {
+    // One tier, and its "bucket" is the folder: rows of any grain are read
+    // into `raw/daily-*`.
+    if (tier !== 'daily') {
+      throw new Error(`Provider "${provider.name}" is a folder of FOCUS files, which has a daily tier only`);
+    }
+    return provider.sync.daily.bucket;
+  }
   if (provider.type === 'gcp') {
     if (tier === 'cost-optimization') {
       throw new Error(`Provider "${provider.name}" is a GCP billing export, which has no Cost Optimization Hub analogue`);

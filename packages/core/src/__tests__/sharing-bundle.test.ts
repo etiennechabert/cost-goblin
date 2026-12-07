@@ -312,6 +312,38 @@ describe('bundleConfigWithProfile', () => {
     if (gcp?.type !== 'gcp') throw new Error('expected the gcp arm');
     expect('impersonateServiceAccount' in gcp).toBe(false);
   });
+
+  it('keeps a focus provider a focus provider, on the receiver\'s own folder when it has one', () => {
+    const focus = (name: string, folder: string, retentionDays: number): Extract<ProviderConfig, { type: 'focus' }> => ({
+      name: parseProviderName(name),
+      type: 'focus',
+      sync: { daily: { bucket: asBucketPath(folder), retentionDays }, intervalMinutes: 60 },
+    });
+    const bundle = buildConfigBundle({
+      config: {
+        providers: [focus('azure-main', '/Users/sender/exports/azure', 365), focus('oracle', '/Users/sender/exports/oci', 365)],
+        defaults: { periodDays: 30, costMetric: 'effective', lagDays: 1 },
+      },
+      dimensions: { builtIn: [], tags: [] },
+      appVersion: '0.0.0',
+    });
+    // The bundle round-trips through its file form: the folder is not a
+    // credential, so it is carried.
+    const shared = parseConfigBundle(serializeConfigBundle(bundle)).bundle.sections.config;
+    expect(shared.providers.map(p => [p.type, String(p.sync.daily.bucket)])).toEqual([
+      ['focus', '/Users/sender/exports/azure'],
+      ['focus', '/Users/sender/exports/oci'],
+    ]);
+
+    const config = bundleConfigWithProfile(shared, 'unused', [focus('azure-main', '/Users/me/azure', 90)]);
+
+    // Never rewritten as an AWS provider with the import's profile.
+    expect(config.providers).toEqual([
+      focus('azure-main', '/Users/me/azure', 90),
+      focus('oracle', '/Users/sender/exports/oci', 365),
+    ]);
+    expect(validateConfig(costGoblinConfigToYaml(config)).providers).toEqual(config.providers);
+  });
 });
 
 describe('bundle kind constant', () => {

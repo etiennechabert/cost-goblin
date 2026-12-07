@@ -13,7 +13,7 @@ import { useCostApi } from '../hooks/use-cost-api.js';
 import { useViewDateRange } from '../hooks/use-view-date-range.js';
 import { useQuery } from '../hooks/use-query.js';
 import { getDimensionId, isTagDimension } from '../lib/dimensions.js';
-import { formatDollars } from '../components/format.js';
+import { amountLabel, formatDollars } from '../components/format.js';
 import { DataTable } from '../components/data-table.js';
 import type { TableColumn } from '../lib/table-types.js';
 import { DateRangePicker } from '../components/date-range-picker.js';
@@ -323,7 +323,7 @@ export function MissingTags({ onEntityClick }: MissingTagsProps = {}) {
         )}
 
         <label className="flex items-center gap-1.5 text-xs text-text-secondary">
-          <span>Min cost $</span>
+          <span>{amountLabel('Min cost')}</span>
           <input
             type="number"
             value={minCost}

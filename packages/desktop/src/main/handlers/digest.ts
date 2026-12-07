@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, Notification } from 'electron';
 import { addDays, asDateString, digestNotificationText, isDateString, isDigestGranularity, logger } from '@costgoblin/core';
-import type { DigestEvent, DigestParams, DigestResult, DigestStatus, DigestUnusualSpend } from '@costgoblin/core';
+import type { DigestEvent, DigestParams, DigestResult, DigestStatus, DigestUnusualSpend, WorkspaceCurrency } from '@costgoblin/core';
 import type { AppContext } from './context.js';
 import { originStore } from '../query-log.js';
 
@@ -42,8 +42,8 @@ let shown: Notification | null = null;
 
 /** Tell the user about the increases a scan just found. A click brings the
  *  window forward on the week the largest one starts in. */
-function notify(fresh: readonly DigestUnusualSpend[]): void {
-  const text = digestNotificationText(fresh);
+function notify(fresh: readonly DigestUnusualSpend[], currency: WorkspaceCurrency): void {
+  const text = digestNotificationText(fresh, currency);
   const top = fresh[0];
   // An e2e run keeps its window hidden (COSTGOBLIN_HEADLESS): nothing of it
   // may show on the developer's desktop either.
@@ -67,8 +67,8 @@ export function registerDigestHandlers(app: AppContext): void {
   const store = app.digestStore;
 
   store.onStatusChanged((status) => { broadcast({ type: 'status', status }); });
-  store.onFound((fresh, status) => {
-    if (status.notificationsEnabled) notify(fresh);
+  store.onFound((fresh, status, currency) => {
+    if (status.notificationsEnabled) notify(fresh, currency);
   });
 
   ipcMain.handle('digest:get', (_event, raw: unknown): Promise<DigestResult> => {

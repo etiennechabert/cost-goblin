@@ -98,7 +98,7 @@ export function registerFilterHandlers(app: AppContext): void {
       // without one (no `periods`: the tier wildcard). A provider with
       // nothing in the range is left out: its wildcard would read all it has.
       const branches = range === undefined
-        ? active.map(p => ({ name: p.name, type: p.type }))
+        ? active.map(p => ({ name: p.name, type: p.type, convertTo: p.convertTo }))
         : providerBranchesForRange(active, range);
       if (branches.length === 0) return [];
       source = buildSource({

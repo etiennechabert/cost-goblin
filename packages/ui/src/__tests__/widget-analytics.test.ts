@@ -3,7 +3,7 @@ import { asDollars, asEntityRef } from '@costgoblin/core/browser';
 import type { TrendRow } from '@costgoblin/core/browser';
 import { buildWaterfall, waterfallScale } from '../lib/waterfall.js';
 import { gini, buildPareto } from '../lib/concentration.js';
-import { toCumulative, projectPeriodEnd } from '../lib/day-series.js';
+import { toCumulative } from '../lib/day-series.js';
 import { decomposePriceVolume } from '../lib/price-volume.js';
 
 function trendRow(entity: string, previousCost: number, currentCost: number): TrendRow {
@@ -148,29 +148,12 @@ describe('day-series', () => {
     expect(c[1]?.dayIndex).toBe(1);
   });
 
-  it('projects the period-end total from the current run-rate', () => {
-    const c = toCumulative([
-      { date: '2026-06-01', total: 100 },
-      { date: '2026-06-02', total: 100 },
-    ], '2026-06-01');
-    // 200 over 2 days → 600 over 6 days
-    expect(projectPeriodEnd(c, 6)).toBeCloseTo(600, 6);
-  });
-
-  it('uses calendar days elapsed, not array length, when interior days are missing', () => {
+  it('indexes by calendar offset, not array position, when interior days are missing', () => {
     const c = toCumulative([
       { date: '2026-06-01', total: 100 },
       { date: '2026-06-05', total: 100 }, // days 2-4 had zero spend and are absent
     ], '2026-06-01');
     expect(c.map(p => p.dayIndex)).toEqual([0, 4]);
-    // 200 over 5 elapsed calendar days → 400 over 10, not array-length 2 → 1000
-    expect(projectPeriodEnd(c, 10)).toBeCloseTo(400, 6);
-  });
-
-  it('returns the actual total once the period is complete', () => {
-    const c = toCumulative([{ date: '2026-06-01', total: 100 }], '2026-06-01');
-    expect(projectPeriodEnd(c, 1)).toBe(100);
-    expect(projectPeriodEnd([], 30)).toBeNull();
   });
 });
 

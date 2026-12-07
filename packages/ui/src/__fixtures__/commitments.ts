@@ -1,0 +1,76 @@
+import { asDateString, asDollars, asEntityRef } from '@costgoblin/core/browser';
+import type { CommitmentCoverageResult, CommitmentRow, CommitmentsResult, DateRange } from '@costgoblin/core/browser';
+
+/** A savings plan with an unused part and a fully used reservation, over two
+ *  days. The totals are round on purpose: 74.0% coverage, 90.0% utilization. */
+
+export const MOCK_SAVINGS_PLAN: CommitmentRow = {
+  provider: 'aws-main',
+  id: 'arn:aws:savingsplans::111111111111:savingsplan/sp-compute-1',
+  type: 'Savings Plan',
+  description: '3 year No Upfront Compute Savings Plan',
+  skuMeter: 'ComputeSP:3yrNoUpfront',
+  service: 'Savings Plans for AWS Compute usage',
+  region: 'global',
+  accountId: '111111111111',
+  accountName: 'Payer',
+  usedCost: asDollars(5000),
+  unusedCost: asDollars(1000),
+  coveredOnDemandCost: asDollars(9000),
+};
+
+export const MOCK_RESERVATION: CommitmentRow = {
+  provider: 'aws-main',
+  id: 'arn:aws:rds:eu-west-1:222222222222:ri:ri-mysql-1',
+  type: 'Reservation',
+  description: 'USD 0.3138 hourly fee per MySQL, db.r6g.large instance',
+  skuMeter: 'EU-HeavyUsage:db.r6g.large',
+  service: 'Amazon Relational Database Service',
+  region: 'eu-west-1',
+  accountId: '222222222222',
+  accountName: 'Production',
+  usedCost: asDollars(4000),
+  unusedCost: asDollars(0),
+  coveredOnDemandCost: asDollars(5800),
+};
+
+export function mockCommitmentsResult(dateRange: DateRange): CommitmentsResult {
+  return {
+    dateRange,
+    totals: { usedCost: asDollars(9000), unusedCost: asDollars(1000), coveredOnDemandCost: asDollars(14800), uncoveredOnDemandCost: asDollars(5200) },
+    byType: [
+      { type: 'Savings Plan', usedCost: asDollars(5000), unusedCost: asDollars(1000), coveredOnDemandCost: asDollars(9000), uncoveredOnDemandCost: asDollars(0) },
+      { type: 'Reservation', usedCost: asDollars(4000), unusedCost: asDollars(0), coveredOnDemandCost: asDollars(5800), uncoveredOnDemandCost: asDollars(0) },
+    ],
+    series: [
+      {
+        date: asDateString('2026-03-01'),
+        usedCost: asDollars(4500), unusedCost: asDollars(300), coveredOnDemandCost: asDollars(7400), uncoveredOnDemandCost: asDollars(2600),
+        coveredByType: { 'Savings Plan': asDollars(4500), Reservation: asDollars(2900) },
+      },
+      {
+        date: asDateString('2026-03-02'),
+        usedCost: asDollars(4500), unusedCost: asDollars(700), coveredOnDemandCost: asDollars(7400), uncoveredOnDemandCost: asDollars(2600),
+        coveredByType: { 'Savings Plan': asDollars(4500), Reservation: asDollars(2900) },
+      },
+    ],
+    commitments: [MOCK_SAVINGS_PLAN, MOCK_RESERVATION],
+    commitmentCount: 2,
+  };
+}
+
+export function mockCommitmentCoverageResult(dateRange: DateRange, groupBy: string): CommitmentCoverageResult {
+  // One set of numbers under entity names that say which split was asked for.
+  const names = groupBy === 'service'
+    ? ['Amazon Elastic Compute Cloud', 'Amazon Relational Database Service', '']
+    : [`${groupBy}-a`, `${groupBy}-b`, ''];
+  const sums: readonly (readonly [used: number, covered: number, uncovered: number])[] = [[5000, 9000, 3000], [4000, 5800, 2000], [0, 0, 200]];
+  return {
+    dateRange,
+    entityCount: names.length,
+    rows: names.map((name, i) => {
+      const [used, covered, uncovered] = sums[i] ?? [0, 0, 0];
+      return { entity: asEntityRef(name), usedCost: asDollars(used), coveredOnDemandCost: asDollars(covered), uncoveredOnDemandCost: asDollars(uncovered) };
+    }),
+  };
+}

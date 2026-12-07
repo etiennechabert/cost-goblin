@@ -13,6 +13,7 @@ import {
   writeAutoSyncIntervalMinutes,
 } from '../auto-sync.js';
 import { deleteLocalPeriodFiles, cascadeRollupForDeletedMonth, changedRollupMonths } from './sync.js';
+import { providerInventoryStore } from '../focus-folder-store.js';
 import { resolveProvider, syncStatusKey } from '../sync-id.js';
 import { type AppContext, isAnyCredentialError, prefsPath, toUserFriendlyError } from './context.js';
 import { type SyncClient, SYNC_ALREADY_RUNNING } from '../sync-client.js';
@@ -68,7 +69,7 @@ export function registerAutoSyncHandlers(app: AppContext): void {
         const bucket = resolveBucketPath(provider, t);
         let inv;
         try {
-          inv = await getDataInventory(bucket, providerAuth(provider), ctx.dataDir, provider.name, t);
+          inv = await getDataInventory(bucket, providerAuth(provider), ctx.dataDir, provider.name, t, providerInventoryStore(ctx.db, ctx.dataDir, provider));
         } catch (err: unknown) {
           // Rewrite credential failures into the actionable "run aws sso login"
           // message so the scheduler surfaces it (instead of silently skipping)

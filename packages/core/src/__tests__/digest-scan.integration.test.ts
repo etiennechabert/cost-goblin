@@ -146,6 +146,25 @@ describe('digest scan query', () => {
     expect(Object.keys(rows[0] ?? {})).toEqual(['date', 'cost']);
   });
 
+  it('joins the short descriptions only when a scanned dimension reads them', async () => {
+    const short = asDimensionId('short_description');
+    const withShort: QueryContextOptions = {
+      ...opts,
+      dimensions: { ...dimensions, builtIn: [...dimensions.builtIn, { name: short, label: 'Short Description', field: 'short_description' }] },
+    };
+    const params = { dateRange: RANGE, minEntityTotal: 0, minEntityShare: 0 };
+    // Under grouping sets DuckDB would keep the join though nothing reads it.
+    expect(buildDigestScanQuery({ ...params, dimensionIds: DIMS }, withShort).sql).not.toContain('short_descriptions');
+    const q = buildDigestScanQuery({ ...params, dimensionIds: [short] }, withShort);
+    expect(q.sql).toContain('short_descriptions');
+    const rows = await runPrepared(conn, q.sql, q.params);
+    const totals = rows.filter((row) => row['d0'] === null);
+    expect(totals).toHaveLength(59);
+    // The dimension's days add up to the totals.
+    const sum = (list: readonly Row[]): number => list.reduce((acc, row) => acc + Number(row['cost']), 0);
+    expect(sum(rows.filter((row) => row['d0'] !== null))).toBeCloseTo(sum(totals), 4);
+  });
+
   it('refuses unknown dimensions, too many of them and a floor that is no number', () => {
     const params = { dateRange: RANGE, minEntityTotal: 0, minEntityShare: 0 };
     expect(() => buildDigestScanQuery({ ...params, dimensionIds: [asDimensionId('service; DROP TABLE x')] }, opts)).toThrow('Unknown dimension');

@@ -47,6 +47,11 @@ export interface TableColumn<TData> extends DataTableColumnMeta {
   readonly accessorFn?: ((row: TData) => unknown) | undefined;
   readonly cell?: ((value: unknown, row: TData) => React.ReactNode) | undefined;
   readonly sortable?: boolean | undefined;
+  /** Where rows whose value is `undefined` sort, for a column some rows have
+   *  no value in: -1 puts them below every value (first ascending, last
+   *  descending). The value stays `undefined`, so a CSV export writes an
+   *  empty cell, where a stand-in number would be exported as data. */
+  readonly sortUndefined?: -1 | 1 | 'first' | 'last' | undefined;
 }
 
 export function toColumnDefs<TData extends RowData>(
@@ -65,6 +70,7 @@ export function toColumnDefs<TData extends RowData>(
         emptyLabel: col.emptyLabel,
       },
       enableSorting: col.sortable !== false,
+      ...(col.sortUndefined === undefined ? {} : { sortUndefined: col.sortUndefined }),
     };
 
     if (col.accessorFn !== undefined) {

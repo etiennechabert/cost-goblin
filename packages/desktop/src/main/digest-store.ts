@@ -27,6 +27,7 @@ import {
   tagDimColumn,
   unannouncedIncreases,
   unusualSpendKey,
+  workspaceCurrencyOf,
 } from '@costgoblin/core';
 import type {
   Clock,
@@ -45,6 +46,7 @@ import type {
   DimensionsConfig,
   ProviderSourceSpec,
   QueryContextOptions,
+  WorkspaceCurrency,
 } from '@costgoblin/core';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -222,6 +224,9 @@ export function digestCoverage(providers: readonly ProviderPeriods[], cutoff: Da
   };
 }
 
+/** Told what a scan after a sync found, and the currency its amounts are in. */
+type FoundListener = (fresh: readonly DigestUnusualSpend[], status: DigestStatus, currency: WorkspaceCurrency) => void;
+
 interface ScanContext {
   readonly dimensions: DimensionsConfig;
   readonly digestDims: readonly DigestDimension[];
@@ -247,7 +252,7 @@ interface ScanContext {
 export class DigestStore {
   private readonly deps: DigestStoreDeps;
   private readonly statusListeners = new Set<(status: DigestStatus) => void>();
-  private readonly foundListeners = new Set<(fresh: readonly DigestUnusualSpend[], status: DigestStatus) => void>();
+  private readonly foundListeners = new Set<FoundListener>();
   private scanInFlight: Promise<readonly DigestUnusualSpend[]> | null = null;
   private scanAgain = false;
 
@@ -262,7 +267,7 @@ export class DigestStore {
 
   /** Called when a scan after a sync finds increases the user has not been
    *  told about, largest first. */
-  onFound(listener: (fresh: readonly DigestUnusualSpend[], status: DigestStatus) => void): () => void {
+  onFound(listener: FoundListener): () => void {
     this.foundListeners.add(listener);
     return () => { this.foundListeners.delete(listener); };
   }
@@ -502,7 +507,8 @@ export class DigestStore {
     });
     if (fresh.length > 0) {
       const status = this.emit(state);
-      for (const listener of this.foundListeners) listener(fresh, status);
+      const currency = workspaceCurrencyOf(ctx.providers);
+      for (const listener of this.foundListeners) listener(fresh, status, currency);
     }
     return fresh;
   }

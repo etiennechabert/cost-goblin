@@ -5,6 +5,7 @@ import { asBucketPath, asDollars, asProviderName } from '@costgoblin/core/browse
 import type { CostGoblinConfig, SavingsResult, SyncStatus } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
+import { setDisplayCurrency } from '../components/format.js';
 import { Savings, SAVINGS_SYNC_POLL_MS } from '../views/savings.js';
 import { deferred } from './deferred.js';
 
@@ -22,6 +23,21 @@ function renderSavings() {
   };
 }
 
+/** The view over the mock's recommendations, with its result changed by `change`. */
+function renderSavingsWith(change: (result: SavingsResult) => SavingsResult) {
+  const api = new MockCostApi();
+  const querySavings = api.querySavings.bind(api);
+  vi.spyOn(api, 'querySavings').mockImplementation(async () => change(await querySavings()));
+  return {
+    api,
+    ...render(
+      <CostApiProvider value={api}>
+        <Savings />
+      </CostApiProvider>,
+    ),
+  };
+}
+
 afterEach(cleanup);
 
 describe('Savings', () => {
@@ -30,6 +46,32 @@ describe('Savings', () => {
     await waitFor(() => {
       expect(screen.getByText(/\$4\.0k\/mo potential savings/)).toBeDefined();
     });
+  });
+
+  it('writes the amounts in the recommendations\' own currency, whatever the workspace bills in', async () => {
+    // Cost Optimization Hub names its currency; the workspace here bills in EUR.
+    setDisplayCurrency({ kind: 'single', code: 'EUR' });
+    try {
+      renderSavings();
+      expect(await screen.findByText(/\$4\.0k\/mo potential savings/)).toBeDefined();
+      expect(document.body.textContent).not.toContain('€');
+    } finally {
+      setDisplayCurrency({ kind: 'unknown' });
+    }
+  });
+
+  it('says so when the recommendations come in more than one currency, and writes no sign', async () => {
+    renderSavingsWith(result => ({
+      ...result,
+      currency: {
+        kind: 'mixed',
+        codes: ['CNY', 'USD'],
+        providers: [{ provider: asProviderName('aws-cn'), codes: ['CNY'] }, { provider: asProviderName('aws-main'), codes: ['USD'] }],
+      },
+    }));
+    expect(await screen.findByText(/These recommendations are in more than one currency \(aws-cn in CNY, aws-main in USD\)/)).toBeDefined();
+    expect(screen.getByText(/· 4\.0k\/mo potential savings/)).toBeDefined();
+    expect(document.body.textContent).not.toContain('$');
   });
 
   it('displays action type filter badges', async () => {
@@ -144,7 +186,7 @@ class SyncingApi extends MockCostApi {
   };
 }
 
-const NO_RECOMMENDATIONS: SavingsResult = { recommendations: [], totalMonthlySavings: asDollars(0), snapshots: [], unreadSnapshots: [] };
+const NO_RECOMMENDATIONS: SavingsResult = { recommendations: [], totalMonthlySavings: asDollars(0), snapshots: [], unreadSnapshots: [], currency: { kind: 'unknown' } };
 
 /** A completed sync that finished `agoMs` before now (the fake clock's). */
 function completed(agoMs: number, filesDownloaded: number): SyncStatus {

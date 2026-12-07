@@ -1,11 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { daysBetween, daysAgo, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD } from '../lib/dates.js';
+import { daysBeforePeriod, daysBetween, daysAgo, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD } from '../lib/dates.js';
 
 describe('daysBetween', () => {
   it('calculates inclusive days between dates', () => {
     expect(daysBetween('2024-01-01', '2024-01-01')).toBe(1);
     expect(daysBetween('2024-01-01', '2024-01-31')).toBe(31);
     expect(daysBetween('2024-01-01', '2024-12-31')).toBe(366); // 2024 is leap year
+  });
+});
+
+describe('daysBeforePeriod', () => {
+  it('gives as many days as the period holds, ending the day before it', () => {
+    expect(daysBeforePeriod({ start: '2026-03-02', end: '2026-03-25' })).toEqual({ start: '2026-02-06', end: '2026-03-01' });
+    expect(daysBeforePeriod({ start: '2026-01-01', end: '2026-01-01' })).toEqual({ start: '2025-12-31', end: '2025-12-31' });
+    // Across the leap day of 2028.
+    expect(daysBeforePeriod({ start: '2028-03-01', end: '2028-03-31' })).toEqual({ start: '2028-01-30', end: '2028-02-29' });
   });
 });
 

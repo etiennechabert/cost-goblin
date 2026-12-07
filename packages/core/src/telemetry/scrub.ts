@@ -33,7 +33,13 @@ const ARN_RE = /arn:aws:[^\s'"]+/gi;
 // underscores still matches — `acct123456789012`, `id_123456789012` — while a
 // longer digit run (a 15-digit number) is left alone rather than partly redacted.
 const ACCOUNT_RE = /(?<!\d)\d{12}(?!\d)/g;
-const AMOUNT_RE = /\$\s?\d[\d,]*(?:\.\d+)?/g;
+// An amount as the app writes one (`currencyAmountPrefix`): a currency sign
+// ("$", "€", "CA$" by its last character), or a code and a no-break space
+// ("CHF 12.50") where the currency has no sign, then the number, which the
+// views write with its minus after the sign ("€-1.5k"). The lookbehind keeps a
+// longer word's last three letters from reading as a code. An amount of a
+// workspace that mixes currencies carries no sign, and nothing here finds it.
+const AMOUNT_RE = /(?:\p{Sc}|(?<![A-Za-z])[A-Z]{3}\u00a0)\s?-?\d[\d,]*(?:\.\d+)?/gu;
 // Home directories leak the OS username. Keep the path shape (useful in stack
 // traces) but replace the user segment: /Users/jane/… → /Users/[user]/…
 const POSIX_HOME_RE = /(\/(?:Users|home)\/)([^/\\\s]+)/g;
@@ -45,8 +51,8 @@ function redactEmails(input: string): string {
   return input.replaceAll(EMAIL_RE, '[redacted-email]').replaceAll(EMAIL_RUN_HEAD_RE, '');
 }
 
-/** Redact sensitive substrings (emails, AWS account IDs, ARNs, S3 URIs, dollar
- *  amounts, home-dir usernames) from a single string. */
+/** Redact sensitive substrings (emails, AWS account IDs, ARNs, S3 URIs,
+ *  amounts of money, home-dir usernames) from a single string. */
 export function redactSensitiveString(input: string): string {
   return redactEmails(input)
     .replaceAll(S3_URI_RE, 's3://[redacted]')

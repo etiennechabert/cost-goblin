@@ -182,11 +182,12 @@ export function createHarnessDb(options: { readonly rollupBuilds?: boolean } = {
   };
 }
 
-/** The statements a request ran, without the reads of which days each month's
- *  files hold (`PeriodDayIndex`): those run once per month whatever is asked,
- *  the first time anything asks for the providers. */
+/** The statements a request ran, without the reads of which days and which
+ *  billing currencies each month's files hold (`PeriodDayIndex`): those run
+ *  once per month whatever is asked, the first time anything asks for the
+ *  providers. */
 export function queryStatements(db: HarnessDb): string[] {
-  return db.statements.filter(sql => !sql.includes(' AS day FROM '));
+  return db.statements.filter(sql => !sql.includes(' AS day FROM ') && !sql.includes(' AS currency FROM '));
 }
 
 export interface FakeSyncClient extends SyncClient {
@@ -228,6 +229,19 @@ export function gcpProviderYaml(name: string, dailyBucket = 'gs://test-focus-exp
     '    sync:',
     '      daily:',
     `        bucket: ${dailyBucket}`,
+    '        retentionDays: 365',
+    '      intervalMinutes: 60',
+  ];
+}
+
+/** YAML lines for one provider entry reading a folder of FOCUS files. */
+export function focusProviderYaml(name: string, folder: string): string[] {
+  return [
+    `  - name: ${name}`,
+    '    type: focus',
+    '    sync:',
+    '      daily:',
+    `        bucket: ${JSON.stringify(folder)}`,
     '        retentionDays: 365',
     '      intervalMinutes: 60',
   ];

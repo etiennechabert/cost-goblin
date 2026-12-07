@@ -15,6 +15,8 @@ import type {
   CostQueryParams,
   CostResult,
   DailyCostsParams,
+  ForecastParams,
+  ForecastResult,
   DailyCostsResult,
   TrendQueryParams,
   TrendResult,
@@ -29,18 +31,24 @@ import type {
   SyncStatus,
   SyncLogLine,
   SavingsResult,
+  CommitmentCoverageParams,
+  CommitmentCoverageResult,
+  CommitmentsParams,
+  CommitmentsResult,
   DataInventoryResult,
   DataTier,
   GcpIdentityResult,
   GcpProject,
   GcsBrowseResult,
   GcsDownloadCheckParams,
+  FocusFolderCheck,
   GcsDownloadCheckResult,
   AccountMappingStatus,
   SavingsPreferences,
   SavingsPreferencesUpdate,
   UIPreferences,
   UIPreferencesUpdate,
+  WorkspaceCurrency,
   PerformanceInfo,
   PerformanceSettings,
   DimensionsConfig,
@@ -155,6 +163,9 @@ const api: CostApi = {
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult> {
     return invoke<DailyCostsResult>('query:daily-costs', params);
   },
+  queryForecast(params: ForecastParams): Promise<ForecastResult> {
+    return invoke<ForecastResult>('query:forecast', params);
+  },
   queryTrends(params: TrendQueryParams): Promise<TrendResult> {
     return invoke<TrendResult>('query:trends', params);
   },
@@ -163,6 +174,12 @@ const api: CostApi = {
   },
   querySavings(): Promise<SavingsResult> {
     return invoke<SavingsResult>('query:savings');
+  },
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult> {
+    return invoke<CommitmentsResult>('query:commitments', params);
+  },
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> {
+    return invoke<CommitmentCoverageResult>('query:commitment-coverage', params);
   },
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult> {
     return invoke<EntityDetailResult>('query:entity-detail', params);
@@ -265,6 +282,12 @@ const api: CostApi = {
   scaffoldConfig(providerType?: 'aws' | 'gcp'): Promise<void> {
     return invoke<undefined>('setup:scaffold-config', providerType).then(() => undefined);
   },
+  pickFocusFolder(): Promise<string | null> {
+    return invoke<string | null>('setup:pick-focus-folder');
+  },
+  checkFocusFolder(folder: string): Promise<FocusFolderCheck> {
+    return invoke<FocusFolderCheck>('setup:check-focus-folder', folder);
+  },
   // Typed from CostApi rather than hand-copied: a copy here once lacked `type`
   // (blocking gcp writes) and later the hourly / cost-opt retention fields,
   // with no compiler error either time.
@@ -310,7 +333,7 @@ const api: CostApi = {
   discoverTagKeys(): Promise<{ tags: { key: string; sampleValues: string[]; rowCount: number; distinctCount: number; coveragePct: number }[]; samplePeriod: string }> {
     return invoke<{ tags: { key: string; sampleValues: string[]; rowCount: number; distinctCount: number; coveragePct: number }[]; samplePeriod: string }>('dimensions:discover-tags');
   },
-  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean }): Promise<ColumnValuesPreview> {
+  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean; maxLength?: number }): Promise<ColumnValuesPreview> {
     return invoke<ColumnValuesPreview>('dimensions:discover-column-values', field, opts);
   },
   getDimensionsConfig(): Promise<DimensionsConfig> {
@@ -357,6 +380,9 @@ const api: CostApi = {
   },
   revealViewsFolder(): Promise<void> {
     return invoke<undefined>('views:reveal-folder').then(() => undefined);
+  },
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency> {
+    return invoke<WorkspaceCurrency>('query:workspace-currency');
   },
   getCostScope(): Promise<CostScopeConfig> {
     return invoke<CostScopeConfig>('cost-scope:get-config');

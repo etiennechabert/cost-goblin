@@ -107,6 +107,12 @@ export function computeQueryPoolSize(): number {
  *  settings up to {@link maxRollupConcurrency}. */
 export const DEFAULT_ROLLUP_CONCURRENCY = 2;
 
+/** Files of a `focus` provider's folder asked at once which billing periods
+ *  they hold (core's `listFocusFolder`, through `focusRowReader`). Each is a
+ *  query on a fresh connection of the shared instance, outside the query pool
+ *  as a rollup build is, so `uvThreadpoolSize` counts it. */
+export const FOCUS_PROBE_CONCURRENCY = 4;
+
 /** Upper bound for the rollup-build-parallelism override: the build-pool cap.
  *  Building more partitions at once than there are fresh connections can't help. */
 export function maxRollupConcurrency(): number {

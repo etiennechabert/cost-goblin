@@ -4,7 +4,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { GCLOUD_ADC_LOGIN_COMMAND, asProviderName } from '@costgoblin/core/browser';
 import type { ProviderConfig } from '@costgoblin/core/browser';
-import { MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MOCK_MULTI_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
+import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MOCK_MULTI_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
 import { DataManagement } from '../views/data-management.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { backdropOf, expectTopLayer } from './modal-dom.js';
@@ -408,6 +408,58 @@ describe('DataManagement — GCP tier Configure', () => {
     await userEvent.setup().click(configure);
     // The wizard opens browsing the provider's own bucket.
     await waitFor(() => { expect(screen.getByText('costgoblin-focus-export')).toBeDefined(); });
+  });
+});
+
+describe('DataManagement — a folder of FOCUS files', () => {
+  it('shows the one daily tier, with no credential to name', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_FOCUS_PROVIDER] });
+    renderDataManagement(api);
+    const section = await screen.findByRole('region', { name: 'Provider azure-main' });
+    expect(within(section).getByText('folder on this computer')).toBeDefined();
+    expect(await within(section).findByText('Daily')).toBeDefined();
+    // Worded for a folder: nothing is in S3, and nothing is downloaded.
+    expect(within(section).getByText('Folder')).toBeDefined();
+    expect(within(section).queryByText('S3 Bucket')).toBeNull();
+    expect(within(section).queryByText('Hourly')).toBeNull();
+    expect(within(section).queryByText('Cost Optimization')).toBeNull();
+  });
+
+  it('reopens the folder step from Configure', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_FOCUS_PROVIDER] });
+    renderDataManagement(api);
+    const section = await screen.findByRole('region', { name: 'Provider azure-main' });
+    await userEvent.setup().click(await within(section).findByRole('button', { name: 'Configure daily' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure daily data source for azure-main' });
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Folder').value).toBe('/Users/me/exports/azure');
+    await within(dialog).findByText('FOCUS data found');
+  });
+
+  it('says why when the folder could not be read and only the synced periods are listed', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_FOCUS_PROVIDER] });
+    const inventorySpy = vi.spyOn(api, 'getDataInventory').mockResolvedValue({
+      provider: 'azure-main',
+      periods: [{ period: '2026-05', files: [], totalSize: 10, localStatus: 'repartitioned' }],
+      totalRemoteSize: 0,
+      totalLocalPeriods: 1,
+      totalRemotePeriods: 0,
+      lastSync: null,
+      local: { periods: ['2026-05'], diskBytes: 10, oldestPeriod: '2026-05', newestPeriod: '2026-05' },
+      remoteError: 'The folder /Users/me/exports/azure does not exist. If it is on an external or network drive, connect it and try again.',
+    });
+    const { user } = renderDataManagement(api);
+    const section = await screen.findByRole('region', { name: 'Provider azure-main' });
+    const alert = await within(section).findByRole('alert');
+    expect(within(alert).getByText('The folder /Users/me/exports/azure does not exist. If it is on an external or network drive, connect it and try again.')).toBeDefined();
+    // The tier stays, and with it the way to point the provider elsewhere.
+    expect(within(section).getByRole('button', { name: 'Configure daily' })).toBeDefined();
+
+    const asked = inventorySpy.mock.calls.length;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => { expect(inventorySpy.mock.calls.length).toBeGreaterThan(asked); });
   });
 });
 

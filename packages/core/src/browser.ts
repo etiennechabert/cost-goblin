@@ -12,11 +12,18 @@ export { QUERY_CANCELLED_MESSAGE, isQueryCancelled } from './query/cancellation.
 // The Trends view recomputes the change after netting its buckets, with the
 // same definition the trend SQL reports it by. No Node imports.
 export { trendPercentChange } from './query/trend-change.js';
+// The burndown widget forecasts with the function main and the MCP server use.
+// No Node imports.
+export * from './forecast/index.js';
+// The sign amounts are written with, the same in the views and in the MCP
+// answers. No Node imports.
+export { currencyAmountPrefix } from './query/billing-currency.js';
 export { buildDuckDbSandboxStatements, isDuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export type { DuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export { validateViews } from './config/views-validator.js';
 export { widgetToYaml, viewToYaml, viewsConfigToYaml } from './config/views-serialize.js';
 export { ConfigValidationError } from './config/validator.js';
+export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './config/focus-folder-path.js';
 // The wizard seeds its per-tier retention pickers from the same defaults the
 // writer and prune paths use. Pure leaf module (type-only import).
 export { DEFAULT_RETENTION_DAYS } from './sync/retention.js';
@@ -32,6 +39,14 @@ export { splitGcsLocation } from './sync/gcs-bucket-name.js';
 // enforces. Pure leaf module: the bounded executor that RUNS the patterns
 // (normalize/strip-bounded.ts, node:vm) must never be exported from here.
 export { MAX_NAME_STRIP_PATTERNS, MAX_NAME_STRIP_PATTERN_LENGTH, nameStripPatternViolations } from './config/strip-pattern-limits.js';
+export {
+  DEFAULT_SHORT_DESCRIPTION_LENGTH,
+  MAX_SHORT_DESCRIPTION_LENGTH,
+  MIN_SHORT_DESCRIPTION_LENGTH,
+  SHORT_DESCRIPTION_COLUMN,
+  parseShortDescriptionLength,
+  shortDescriptionLength,
+} from './config/short-description-length.js';
 export { GCLOUD_ADC_LOGIN_COMMAND, GCLOUD_CLI_LOGIN_COMMAND } from './config/credential-commands.js';
 // The wizard checks the optional reader field with the validator's own rule.
 export { DEFAULT_READER_ACCOUNT_ID, SERVICE_ACCOUNT_EMAIL_RULE, isServiceAccountEmail, resolveReaderInput } from './config/service-account.js';
@@ -92,6 +107,10 @@ export {
   preferredCommitmentLabel,
 } from './savings/labels.js';
 export { SAVINGS_PREFERENCES_DEFAULTS } from './savings/preferences.js';
+// The Commitments view derives its rates from the totals a query returns.
+// Leaf module (type-only imports beyond the brands).
+export { EMPTY_COMMITMENT_TOTALS, commitmentMetrics } from './commitments/metrics.js';
+export type { CommitmentMetrics } from './commitments/metrics.js';
 // Weekly and Monthly modes: pure UTC whole-period math (ISO weeks, calendar
 // months). Leaf module with no imports beyond types.
 export {

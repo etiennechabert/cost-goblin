@@ -17,21 +17,31 @@ import {
   type DigestStatus,
   type AccountMappingStatus,
   type ColumnValuesPreview,
+  type CommitmentCoverageParams,
+  type CommitmentCoverageResult,
+  type CommitmentsParams,
+  type CommitmentsResult,
   type CostApi,
   type PerformanceInfo,
   type CostResult,
+  type DailyCostsParams,
   type DailyCostsResult,
+  type ForecastParams,
+  type ForecastResult,
   type DataInventoryResult,
   type DataTier,
   type GcpIdentityResult,
   type GcpProject,
   type GcsBrowseResult,
   type GcsDownloadCheckParams,
+  type FocusFolderCheck,
   type GcsDownloadCheckResult,
   type Dimension,
   type EntityDetailResult,
   type MissingTagsResult,
   type OrgNode,
+  type FocusProviderConfig,
+  type GcpProviderConfig,
   type ProviderConfig,
   type PruneResult,
   type SavingsPreferences,
@@ -44,6 +54,7 @@ import {
   type DimensionsConfig,
   type ViewsConfig,
   type CostScopeConfig,
+  type WorkspaceCurrency,
   type CostScopePreviewRange,
   type CostScopePreviewResult,
   type ExplorerFilterValue,
@@ -83,9 +94,10 @@ import {
   type ExplorerPreferencesUpdate,
   type UIPreferences,
 } from '@costgoblin/core/browser';
-import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, SAVINGS_PREFERENCES_DEFAULTS, computeRollupEstimate, tagSqlColumn, validateCostScope } from '@costgoblin/core/browser';
-import { daysBetween } from '../lib/dates.js';
+import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, DEFAULT_LAG_DAYS, SAVINGS_PREFERENCES_DEFAULTS, computeForecast, computeRollupEstimate, tagSqlColumn, validateCostScope } from '@costgoblin/core/browser';
+import { daysAgo, daysBetween } from '../lib/dates.js';
 import { commitmentPurchase, resourceAction } from './savings-recommendations.js';
+import { mockCommitmentCoverageResult, mockCommitmentsResult } from './commitments.js';
 
 const MOCK_PEER_HOST = 'mock-peer.local';
 
@@ -247,10 +259,17 @@ const config: CostGoblinConfig = {
 /** A GCP provider on Application Default Credentials: no `credentialsProfile`,
  *  and the daily tier only. Use it (or MOCK_MIXED_PROVIDER_CONFIG) to exercise
  *  the provider-type-dependent UI. */
-export const MOCK_GCP_PROVIDER: ProviderConfig = {
+export const MOCK_GCP_PROVIDER: GcpProviderConfig = {
   name: asProviderName('gcp-main'),
   type: 'gcp',
   sync: { daily: { bucket: asBucketPath('gs://costgoblin-focus-export/focus'), retentionDays: 365 }, intervalMinutes: 60 },
+};
+
+/** A folder of FOCUS files: no credential, no bucket, the daily tier only. */
+export const MOCK_FOCUS_PROVIDER: FocusProviderConfig = {
+  name: asProviderName('azure-main'),
+  type: 'focus',
+  sync: { daily: { bucket: asBucketPath('/Users/me/exports/azure'), retentionDays: 365 }, intervalMinutes: 60 },
 };
 
 /** One AWS and one GCP provider — the shape that exercises every arm-specific
@@ -413,8 +432,32 @@ export class MockCostApi implements CostApi {
       totalCost: asDollars(days.reduce((s, d) => s + d.total, 0)),
     });
   }
+  /** Every request `queryForecast` received, oldest first. */
+  readonly forecastCalls: ForecastParams[] = [];
+  /** What main does, over this API's own daily costs: the cost scope's
+   *  freshness cutoff, then core's forecast. A subclass that answers
+   *  queryDailyCosts for the range asked gets the matching forecast. */
+  async queryForecast(params: ForecastParams): Promise<ForecastResult> {
+    this.forecastCalls.push(params);
+    const { lagDays } = await this.getCostScope();
+    // The fixture above takes no params; a subclass's override may.
+    const readDailyCosts: (dailyParams: DailyCostsParams) => Promise<DailyCostsResult> = this.queryDailyCosts.bind(this);
+    return computeForecast(
+      { period: params.dateRange, filters: params.filters, cutoff: daysAgo(lagDays ?? DEFAULT_LAG_DAYS) },
+      async (dateRange, filters) => {
+        const { days } = await readDailyCosts({ dateRange, filters, groupBy: asDimensionId('service'), granularity: 'daily', origin: params.origin });
+        return days.filter(d => d.date >= dateRange.start && d.date <= dateRange.end);
+      },
+    );
+  }
   queryTrends(): Promise<TrendResult> { return Promise.resolve(trendResult); }
   queryMissingTags(): Promise<MissingTagsResult> { return Promise.resolve(missingTagsResult); }
+  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult> {
+    return Promise.resolve(mockCommitmentsResult(params.dateRange));
+  }
+  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> {
+    return Promise.resolve(mockCommitmentCoverageResult(params.dateRange, params.groupBy));
+  }
   querySavings(): Promise<SavingsResult> {
     return Promise.resolve({
       recommendations: [
@@ -428,6 +471,7 @@ export class MockCostApi implements CostApi {
       totalMonthlySavings: asDollars(3950),
       snapshots: [{ providerName: 'aws-main', date: '2026-06-14' }],
       unreadSnapshots: [],
+      currency: { kind: 'single', code: 'USD' },
     });
   }
   queryEntityDetail(): Promise<EntityDetailResult> { return Promise.resolve(entityDetailResult); }
@@ -588,6 +632,26 @@ export class MockCostApi implements CostApi {
     return Promise.resolve();
   }
 
+  /** What the folder picker answers: a path, or null for a cancelled dialog. */
+  focusFolderPick: string | null = '/Users/me/exports/azure';
+  pickFocusFolder(): Promise<string | null> {
+    return Promise.resolve(this.focusFolderPick);
+  }
+
+  /** What every folder check answers, and the folders it was asked about. */
+  focusFolderCheck: FocusFolderCheck = {
+    ok: true,
+    fileCount: 2,
+    periods: [{ period: '2026-05', rows: 1200 }, { period: '2026-04', rows: 1100 }],
+    currencies: ['USD'],
+    issues: [],
+  };
+  readonly focusFoldersChecked: string[] = [];
+  checkFocusFolder(folder: string): Promise<FocusFolderCheck> {
+    this.focusFoldersChecked.push(folder);
+    return Promise.resolve(this.focusFolderCheck);
+  }
+
   /** Provider arms `scaffoldConfig` was asked for, oldest first — the GCP
    *  setup step is only useful if it requests the GCP template. */
   readonly scaffoldedFor: ('aws' | 'gcp')[] = [];
@@ -675,6 +739,9 @@ export class MockCostApi implements CostApi {
   }
   resetViewsConfig(): Promise<ViewsConfig> { return Promise.resolve(MOCK_VIEWS_CONFIG); }
   revealViewsFolder(): Promise<void> { return Promise.resolve(); }
+  /** What `getWorkspaceCurrency` answers. A test sets it before rendering. */
+  workspaceCurrency: WorkspaceCurrency = { kind: 'single', code: 'USD' };
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency> { return Promise.resolve(this.workspaceCurrency); }
   getCostScope(): Promise<CostScopeConfig> { return Promise.resolve(DEFAULT_COST_SCOPE); }
   /** Every config `saveCostScope` was asked to persist, oldest first. */
   readonly savedCostScopes: CostScopeConfig[] = [];

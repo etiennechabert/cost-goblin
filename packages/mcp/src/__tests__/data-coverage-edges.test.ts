@@ -84,6 +84,7 @@ describe('computeDataCoverage', () => {
     const ctx = ctxWith(janFeb, { getConfig: () => Promise.reject(new Error('costgoblin.yaml missing')) });
     const empty = {
       availableMonths: [], latestDay: null, lagDays: null, earliestDay: null, missingPeriods: [], totalDays: null,
+      currency: { kind: 'unknown' },
     };
     // With a requested range every month of it is missing; without one, none is.
     expect(await computeDataCoverage(ctx, { start: '2026-01-15', end: '2026-02-10' }))
@@ -100,7 +101,20 @@ describe('computeDataCoverage', () => {
       missingPeriods: [],
       missingInRange: ['2026-03'],
       totalDays: 51,
+      // The months are listed from disk here, which says nothing of a currency.
+      currency: { kind: 'unknown' },
     });
+  });
+
+  it('names the currency the host\'s providers bill in, with data and without', async () => {
+    const billedIn = (codes: readonly string[], availablePeriods: readonly string[]): Partial<McpContext> => ({
+      getQueryProviders: () => Promise.resolve([{ name: asProviderName('aws'), type: 'aws', availablePeriods, billingCurrencies: codes }]),
+    });
+    expect((await computeDataCoverage(ctxWith(janFeb, billedIn(['EUR'], ['2026-01', '2026-02'])))).currency).toEqual({ kind: 'single', code: 'EUR' });
+    expect((await computeDataCoverage(ctxWith(janFeb, billedIn(['USD', 'EUR'], ['2026-01'])))).currency).toEqual({
+      kind: 'mixed', codes: ['EUR', 'USD'], providers: [{ provider: 'aws', codes: ['EUR', 'USD'] }],
+    });
+    expect((await computeDataCoverage(ctxWith(janFeb, billedIn([], [])))).currency).toEqual({ kind: 'unknown' });
   });
 
   it.each([

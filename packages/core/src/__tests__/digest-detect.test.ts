@@ -327,6 +327,9 @@ describe('digest notifications', () => {
       title: 'Unusual spend on Thu, Dec 3',
       body: 'Service EC2: $900 on Thu, Dec 3, usually about $300.',
     });
+    // In the workspace's currency, and under no sign where it mixes them.
+    expect(digestNotificationText(ec2, { kind: 'single', code: 'EUR' })?.body).toBe('Service EC2: €900 on Thu, Dec 3, usually about €300.');
+    expect(digestNotificationText(ec2, { kind: 'mixed', codes: ['EUR', 'USD'], providers: [] })?.body).toBe('Service EC2: 900 on Thu, Dec 3, usually about 300.');
     expect(digestNotificationText([])).toBeNull();
   });
 });

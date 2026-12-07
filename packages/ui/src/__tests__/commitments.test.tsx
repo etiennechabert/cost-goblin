@@ -1,0 +1,322 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { asDateString, asDollars } from '@costgoblin/core/browser';
+import type { CommitmentsResult } from '@costgoblin/core/browser';
+import { CostApiProvider } from '../hooks/use-cost-api.js';
+import { PaletteProvider } from '../hooks/use-palette.js';
+import { MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
+import { MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
+import { Commitments } from '../views/commitments.js';
+import { pinDate } from './helpers/pin-date.js';
+
+function renderCommitments(api = new MockCostApi()) {
+  const user = userEvent.setup();
+  return {
+    api,
+    user,
+    ...render(
+      <CostApiProvider value={api}>
+        <PaletteProvider>
+          <Commitments />
+        </PaletteProvider>
+      </CostApiProvider>,
+    ),
+  };
+}
+
+/** The tile headed `label`: its value and detail line. */
+function tile(label: string): HTMLElement {
+  return screen.getByRole('group', { name: label });
+}
+
+async function loaded(): Promise<void> {
+  await waitFor(() => { expect(tile('Effective savings rate')).toBeDefined(); });
+}
+
+function withOverview(change: (base: CommitmentsResult) => CommitmentsResult): MockCostApi {
+  const api = new MockCostApi();
+  vi.spyOn(api, 'queryCommitments').mockImplementation(params => Promise.resolve(change(mockCommitmentsResult(params.dateRange))));
+  return api;
+}
+
+afterEach(cleanup);
+
+describe('Commitments', () => {
+  pinDate('2026-03-20T12:00:00Z');
+
+  it('asks for the picked range by day, capped by nothing of its own', async () => {
+    const api = new MockCostApi();
+    const overview = vi.spyOn(api, 'queryCommitments');
+    const coverage = vi.spyOn(api, 'queryCommitmentCoverage');
+    renderCommitments(api);
+    await loaded();
+    // The default window: the 30 days ending at the freshness lag (2 days).
+    const dateRange = { start: '2026-02-16', end: '2026-03-18' };
+    expect(overview).toHaveBeenCalledWith({ dateRange, granularity: 'daily', origin: 'commitments:overview' });
+    await waitFor(() => {
+      expect(coverage).toHaveBeenCalledWith({ dateRange, groupBy: 'service', origin: 'commitments:coverage:service' });
+    });
+  });
+
+  it('buckets the charts by the week or month picked, over the whole weeks or months', async () => {
+    const api = new MockCostApi();
+    const overview = vi.spyOn(api, 'queryCommitments');
+    const { user } = renderCommitments(api);
+    await loaded();
+    // The daily tier is all the page reads: no hourly buckets to offer.
+    expect(screen.queryByRole('button', { name: 'Hourly' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    await waitFor(() => {
+      expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-02-16', end: '2026-03-22' }, granularity: 'weekly', origin: 'commitments:overview' });
+    });
+    await user.click(screen.getByRole('button', { name: 'Monthly' }));
+    await waitFor(() => {
+      expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-02-01', end: '2026-03-31' }, granularity: 'monthly', origin: 'commitments:overview' });
+    });
+  });
+
+  // A cancel is for queries a new range replaces. One the page does not
+  // refetch after would only spend useQuery's retries.
+  it('stops the old range\'s queries, and none when the same range is picked again', async () => {
+    const api = new MockCostApi();
+    const cancel = vi.spyOn(api, 'cancelPendingQueries');
+    const { user } = renderCommitments(api);
+    await loaded();
+
+    // Closed, the picker shows its range's name once; open, the preset too.
+    await user.click(screen.getByRole('button', { name: 'Last 30 days' }));
+    const preset = screen.getAllByRole('button', { name: 'Last 30 days' }).at(-1);
+    if (preset === undefined) throw new Error('no Last 30 days preset');
+    await user.click(preset);
+    await loaded();
+    expect(cancel).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Last 30 days' }));
+    await user.click(screen.getByRole('button', { name: 'Last 90 days' }));
+    await waitFor(() => { expect(cancel).toHaveBeenCalledOnce(); });
+  });
+
+  it('derives the five headline figures from the totals', async () => {
+    renderCommitments();
+    await loaded();
+    // 14.8k of usage covered for 10k of commitment, 1k of it unused; 5.2k left on demand.
+    expect(within(tile('Effective savings rate')).getByText('24.0%')).toBeDefined();
+    expect(within(tile('Effective savings rate')).getByText('$4.8k saved on $20.0k of eligible usage')).toBeDefined();
+    expect(within(tile('Net savings')).getByText('$4.8k')).toBeDefined();
+    expect(within(tile('Net savings')).getByText('$5.8k off the covered usage, less $1.0k unused')).toBeDefined();
+    expect(within(tile('Coverage')).getByText('74.0%')).toBeDefined();
+    expect(within(tile('Utilization')).getByText('90.0%')).toBeDefined();
+    expect(within(tile('Unused commitment')).getByText('$1.0k')).toBeDefined();
+    expect(within(tile('Unused commitment')).getByText('Across 1 commitment')).toBeDefined();
+  });
+
+  it('breaks the figures down by commitment type', async () => {
+    renderCommitments();
+    await loaded();
+    const table = screen.getByRole('table', { name: 'Commitments by type' });
+    const plan = within(table).getByRole('row', { name: /^Savings Plan/ });
+    // 6k of cost, 1k unused: 83.3% used; 9k covered: 3k saved, a third.
+    expect(within(plan).getAllByRole('cell').map(c => c.textContent)).toEqual(['$6.0k', '$1.0k', '83.3%', '$9.0k', '$3.0k', '33.3%']);
+    const reservation = within(table).getByRole('row', { name: /^Reservation/ });
+    expect(within(reservation).getAllByRole('cell').map(c => c.textContent)).toEqual(['$4.0k', '$0.00', '100.0%', '$5.8k', '$1.8k', '31.0%']);
+  });
+
+  it('splits coverage by service, then by the dimension picked', async () => {
+    const { user } = renderCommitments();
+    await loaded();
+    const section = screen.getByRole('region', { name: 'Coverage by service' });
+    await waitFor(() => { expect(within(section).getByText('Amazon Elastic Compute Cloud')).toBeDefined(); });
+    const ec2 = within(section).getByRole('row', { name: /Amazon Elastic Compute Cloud/ });
+    // 9k covered of 12k eligible, bought for 5k.
+    expect(within(ec2).getAllByRole('cell').map(c => c.textContent)).toEqual(['Amazon Elastic Compute Cloud', '$12.0k', '$9.0k', '$3.0k', '75.0%', '$4.0k']);
+    // Usage with no value for the dimension is a group of its own, never covered here.
+    const none = within(section).getByRole('row', { name: /\(none\)/ });
+    expect(within(none).getAllByRole('cell').map(c => c.textContent)).toEqual(['(none)', '$200.00', '$0.00', '$200.00', '0.0%', '$0.00']);
+
+    await user.click(within(section).getByRole('button', { name: 'Team' }));
+    const byTeam = await screen.findByRole('region', { name: 'Coverage by team' });
+    await waitFor(() => { expect(within(byTeam).getByText('tag_team-a')).toBeDefined(); });
+    // A resource is its own group and the provider is the scope: neither is offered.
+    expect(within(byTeam).queryByRole('button', { name: 'Resource' })).toBeNull();
+    expect(within(byTeam).queryByRole('button', { name: 'Provider' })).toBeNull();
+  });
+
+  it('lists each commitment by its own name, and its lines when opened', async () => {
+    const { user } = renderCommitments();
+    await loaded();
+    const section = screen.getByRole('region', { name: '2 commitments' });
+    const plan = within(section).getByRole('row', { name: /sp-compute-1/ });
+    expect(within(plan).getByText('3 year No Upfront Compute Savings Plan')).toBeDefined();
+    expect(within(plan).getByText('83.3%')).toBeDefined();
+    expect(within(section).queryByText(MOCK_SAVINGS_PLAN.id)).toBeNull();
+    // The cell's value (its tooltip, and what a CSV export writes) is the
+    // whole id; only its text is shortened.
+    expect(within(plan).getByTitle(MOCK_SAVINGS_PLAN.id).textContent).toBe('sp-compute-1');
+    await user.click(within(plan).getByRole('button', { name: 'Row details' }));
+    expect(within(section).getByText(MOCK_SAVINGS_PLAN.id)).toBeDefined();
+    expect(within(section).getByText('ComputeSP:3yrNoUpfront')).toBeDefined();
+  });
+
+  it('keeps only the commitments with unused cost when asked', async () => {
+    const { user } = renderCommitments();
+    await loaded();
+    const section = screen.getByRole('region', { name: '2 commitments' });
+    expect(within(section).getByRole('row', { name: /ri-mysql-1/ })).toBeDefined();
+    await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
+    expect(within(section).queryByRole('row', { name: /ri-mysql-1/ })).toBeNull();
+    expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+  });
+
+  it('closes an opened commitment when the filter changes the rows under it', async () => {
+    // The reservation first: filtered out, the plan takes its place.
+    const { user } = renderCommitments(withOverview(base => ({ ...base, commitments: [MOCK_RESERVATION, MOCK_SAVINGS_PLAN] })));
+    await loaded();
+    const section = screen.getByRole('region', { name: '2 commitments' });
+    await user.click(within(within(section).getByRole('row', { name: /ri-mysql-1/ })).getByRole('button', { name: 'Row details' }));
+    expect(within(section).getByText(MOCK_RESERVATION.id)).toBeDefined();
+
+    await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
+    expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+    expect(within(section).queryByText(MOCK_SAVINGS_PLAN.id)).toBeNull();
+  });
+
+  it('does not call a commitment unused over a fraction of a cent', async () => {
+    const { user } = renderCommitments(withOverview(base => ({
+      ...base,
+      commitments: [MOCK_SAVINGS_PLAN, { ...MOCK_RESERVATION, unusedCost: asDollars(0.0004) }],
+    })));
+    await loaded();
+    expect(within(tile('Unused commitment')).getByText('Across 1 commitment')).toBeDefined();
+    const section = screen.getByRole('region', { name: '2 commitments' });
+    await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
+    expect(within(section).queryByRole('row', { name: /ri-mysql-1/ })).toBeNull();
+    expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+  });
+
+  it('marks unused cost in red only where it is half a cent or more', async () => {
+    renderCommitments();
+    await loaded();
+    expect(within(tile('Unused commitment')).getByText('$1.0k').className).toContain('text-negative');
+    const byType = screen.getByRole('table', { name: 'Commitments by type' });
+    expect(within(within(byType).getByRole('row', { name: /^Savings Plan/ })).getByText('$1.0k').className).toContain('text-negative');
+    cleanup();
+
+    renderCommitments(withOverview(base => ({
+      ...base,
+      totals: { ...base.totals, unusedCost: asDollars(0.0004) },
+      byType: base.byType.map(t => ({ ...t, unusedCost: asDollars(t.unusedCost > 0 ? 0.0004 : 0) })),
+      commitments: [MOCK_RESERVATION],
+      commitmentCount: 1,
+    })));
+    await loaded();
+    // A value shown as $0.00 next to "used in full" is no alarm.
+    expect(within(tile('Unused commitment')).getByText('Every commitment was used in full')).toBeDefined();
+    expect(within(tile('Unused commitment')).getByText('$0.00').className).not.toContain('text-negative');
+    const plan = within(screen.getByRole('table', { name: 'Commitments by type' })).getByRole('row', { name: /^Savings Plan/ });
+    expect(within(plan).getByText('$0.00').className).not.toContain('text-negative');
+  });
+
+  // The bars sit side by side with only the ends of the axis labelled: a day
+  // left out would close the gap it should leave.
+  it('gives every day of the range a bar, an empty one where nothing was read', async () => {
+    renderCommitments();
+    await loaded();
+    // The mock answers two days of March, for the range Feb 16 to Mar 18.
+    for (const title of ['Eligible usage, at on-demand cost', 'Commitment cost']) {
+      const chart = screen.getByRole('region', { name: title });
+      expect(within(chart).getByText('Feb 16')).toBeDefined();
+      expect(within(chart).getByText('Mar 18')).toBeDefined();
+    }
+  });
+
+  it('gives every week of the range a bar in Weekly, the newest one included', async () => {
+    const { user } = renderCommitments(withOverview(base => ({ ...base, series: base.series.slice(0, 1).map(p => ({ ...p, date: asDateString('2026-03-02') })) })));
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Weekly' }));
+    // Feb 16 to Mar 22: weeks 8 to 12, the mock answering week 10 alone.
+    await waitFor(() => {
+      const chart = screen.getByRole('region', { name: 'Commitment cost' });
+      expect(within(chart).getByText('W8 2026')).toBeDefined();
+      expect(within(chart).getByText('W12 2026')).toBeDefined();
+    });
+  });
+
+  it('says so when the list is the head of a longer one', async () => {
+    renderCommitments(withOverview(base => ({
+      ...base,
+      commitments: [MOCK_SAVINGS_PLAN, { ...MOCK_RESERVATION, unusedCost: asDollars(40) }],
+      commitmentCount: 5000,
+    })));
+    await loaded();
+    const section = screen.getByRole('region', { name: '5,000 commitments' });
+    expect(within(section).getByText(/^The 2 with the most unused cost\./)).toBeDefined();
+    // Both listed rows have an unused part, so rows past the cap may too.
+    expect(within(tile('Unused commitment')).getByText('Across 2+ commitments')).toBeDefined();
+  });
+
+  it('does not call every commitment used when the unused cost names none', async () => {
+    renderCommitments(withOverview(base => ({ ...base, commitments: [], commitmentCount: 0 })));
+    await loaded();
+    expect(within(tile('Unused commitment')).getByText('On lines that name no commitment')).toBeDefined();
+    // Nor does the empty list say none was left unused.
+    const section = screen.getByRole('region', { name: '0 commitments' });
+    expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
+    expect(within(section).queryByText('No commitment was left unused.')).toBeNull();
+  });
+
+  it('says so when the coverage split is the head of a longer one', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => Promise.resolve({
+      ...mockCommitmentCoverageResult(params.dateRange, params.groupBy),
+      entityCount: 1200,
+    }));
+    renderCommitments(api);
+    await loaded();
+    const section = screen.getByRole('region', { name: 'Coverage by service' });
+    await waitFor(() => { expect(within(section).getByText(/The 3 with the most eligible usage, of 1,200\./)).toBeDefined(); });
+  });
+
+  it('has no rate to show where nothing was committed or eligible', async () => {
+    renderCommitments(withOverview(base => ({
+      ...base,
+      totals: { usedCost: asDollars(0), unusedCost: asDollars(300), coveredOnDemandCost: asDollars(0), uncoveredOnDemandCost: asDollars(0) },
+    })));
+    await loaded();
+    expect(within(tile('Effective savings rate')).getByText('—')).toBeDefined();
+    expect(within(tile('Coverage')).getByText('—')).toBeDefined();
+    expect(within(tile('Utilization')).getByText('0.0%')).toBeDefined();
+    expect(within(tile('Net savings')).getByText('$-300.00')).toBeDefined();
+  });
+
+  it('explains an empty period instead of showing zeros', async () => {
+    renderCommitments(withOverview(base => ({
+      ...base,
+      totals: { usedCost: asDollars(0), unusedCost: asDollars(0), coveredOnDemandCost: asDollars(0), uncoveredOnDemandCost: asDollars(0) },
+      byType: [], series: [], commitments: [], commitmentCount: 0,
+    })));
+    await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
+    expect(screen.queryByRole('group', { name: 'Effective savings rate' })).toBeNull();
+  });
+
+  it('shows why the figures could not be read', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'queryCommitments').mockRejectedValue(new Error("Error invoking remote method 'query:commitments': Error: cost-scope.yaml does not load"));
+    renderCommitments(api);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('cost-scope.yaml does not load');
+  });
+
+  it('says Google Cloud commitments are not counted when the workspace has a GCP provider', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue(MOCK_MIXED_PROVIDER_CONFIG);
+    renderCommitments(api);
+    await loaded();
+    expect(await screen.findByText(/Google Cloud reports committed use discounts as credits/)).toBeDefined();
+    cleanup();
+    renderCommitments();
+    await loaded();
+    expect(screen.queryByText(/Google Cloud reports committed use discounts/)).toBeNull();
+  });
+});
