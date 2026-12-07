@@ -16,6 +16,7 @@ import { sqlEscapeString, sqlStringLiteral } from './sql-escape.js';
 import { previousTrendPeriod, trendPercentChangeSql } from './trend-change.js';
 import { providerColumnExprs, withNullableColumns, withOptionalSourceColumns } from './provider-projection.js';
 import { namesShortDescription, shortDescriptionSource } from './short-description.js';
+import { shortDescriptionLength } from '../config/short-description-length.js';
 import { periodDaysKnown, periodsForRange } from './period-days.js';
 import type { PeriodDays } from './period-days.js';
 
@@ -650,6 +651,7 @@ export function buildSource(opts: BuildSourceOptions): string {
   return shortDescriptionSource(
     union,
     reads.map(({ branch, parquetSource }) => ({ name: String(branch.name), type: branch.type, read: parquetSource })),
+    { maxLength: shortDescriptionLength(dimensions) },
   );
 }
 

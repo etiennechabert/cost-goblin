@@ -14,7 +14,8 @@ import {
   sqlStringLiteral,
 } from '../query/builder.js';
 import type { ProviderSourceBranch, ProviderSourceSpec, QueryContextOptions } from '../query/builder.js';
-import { awsShortDescriptionSql, namesShortDescription, shortDescriptionSource } from '../query/short-description.js';
+import { awsShortDescriptionSql, cutShortDescriptionSql, namesShortDescription, shortDescriptionSource } from '../query/short-description.js';
+import { shortDescriptionLength } from '../config/short-description-length.js';
 import type { DimensionsConfig } from '../types/config.js';
 import type { CostScopeConfig } from '../types/cost-scope.js';
 import type { FilterMap } from '../types/query.js';
@@ -203,7 +204,7 @@ describe('buildSource short_description', () => {
     });
   });
 
-  it('leaves a GCP description as it is, also one an AWS row would have rewritten', async () => {
+  it('removes nothing from a GCP description, also one an AWS row would have rewritten', async () => {
     expect(await costByShortDescription([branch(AWS, 'aws'), branch(GCP, 'gcp')], `WHERE provider = 'gcp-main'`))
       .toEqual({ [NAT_EU]: 256, [GCP_SKU]: 128 });
     expect(await costByShortDescription([branch(GCP, 'gcp')])).toEqual({ [NAT_EU]: 256, [GCP_SKU]: 128 });
@@ -216,7 +217,7 @@ describe('buildSource short_description', () => {
     const totals = async (joinedDescriptions: number): Promise<Record<string, number>> => {
       const result = await queryAll(conn, `
         SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
-        FROM ${shortDescriptionSource(rows, [{ name: 'aws-main', type: 'aws', read }], joinedDescriptions)}
+        FROM ${shortDescriptionSource(rows, [{ name: 'aws-main', type: 'aws', read }], { joinedDescriptions })}
         GROUP BY short_description`);
       return Object.fromEntries(result.map(r => [String(r['short_description']), Number(r['cost'])]));
     };
@@ -281,6 +282,113 @@ describe('buildSource short_description', () => {
     );
     const rows = await runPrepared(conn, filtered.sql, filtered.params);
     expect(new Set(rows.map(r => Number(r['total_cost'])))).toEqual(new Set([3]));
+  });
+});
+
+/**
+ * Either provider's short description is cut to a maximum length: 50
+ * characters, or the `maxLength` the dimension sets.
+ */
+describe('the length a short description is cut to', () => {
+  const AWS_LONG = asProviderName('aws-long');
+  const GCP_LONG = asProviderName('gcp-long');
+  // 50 characters once the price is gone: kept whole.
+  const AWS_50 = '$0.01 per GB-month of storage used in the Standard tier (50)';
+  // The same charge for two engines, alike for the first 57 characters.
+  const RDS_POSTGRES = 'USD 1.12 per RDS db.r5.xlarge Multi-AZ instance hour (or partial hour) running PostgreSQL';
+  const RDS_MYSQL = 'USD 1.10 per RDS db.r5.xlarge Multi-AZ instance hour (or partial hour) running MySQL';
+  const GCP_TO_EMEA = 'Network Internet Data Transfer Out from Americas to EMEA';
+  const GCP_TO_APAC = 'Network Internet Data Transfer Out from Americas to APAC';
+
+  const withLength = (maxLength: unknown): DimensionsConfig => ({
+    builtIn: dimensions.builtIn.map(d => (d.name === SHORT ? { ...d, maxLength: maxLength as number } : d)),
+    tags: [],
+  });
+  const totals = async (providers: readonly ProviderSourceBranch[], dims: DimensionsConfig = dimensions): Promise<Record<string, number>> => {
+    const rows = await queryAll(conn, `
+      SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
+      FROM ${buildSource({ dataDir, tier: 'daily', dimensions: dims, providers, costMetric: 'billed' })}
+      GROUP BY short_description`);
+    return Object.fromEntries(rows.map(r => [String(r['short_description']), Number(r['cost'])]));
+  };
+
+  beforeAll(async () => {
+    await writeProvider(String(AWS_LONG), [[AWS_50, 1], [RDS_POSTGRES, 2], [RDS_MYSQL, 4]]);
+    await writeProvider(String(GCP_LONG), [[GCP_SKU, 8], [GCP_TO_EMEA, 16], [GCP_TO_APAC, 32]]);
+  });
+
+  const cases: readonly (readonly [string, number, string])[] = [
+    ['short', 10, 'short'],
+    ['exactly 10', 10, 'exactly 10'],
+    ['eleven char', 10, 'eleven cha…'],
+    ['two\nlines of text', 10, 'two\nlines …'],
+    ['', 10, ''],
+  ];
+  it.each(cases)('cuts %j at %i characters to %j', async (value, maxLength, expected) => {
+    const rows = await runPrepared(conn, `SELECT ${cutShortDescriptionSql('$1', maxLength)} AS short`, [value]);
+    expect(rows[0]?.['short']).toBe(expected);
+  });
+
+  it('cuts at 50 characters, and marks what it cut', async () => {
+    expect('GB-month of storage used in the Standard tier (50)').toHaveLength(50);
+    expect(await totals([branch(AWS_LONG, 'aws')])).toEqual({
+      'GB-month of storage used in the Standard tier (50)': 1,
+      // The two engines' names are past the cut: one value.
+      'RDS db.r5.xlarge Multi-AZ instance hour (or partia…': 6,
+    });
+    expect(await totals([branch(GCP_LONG, 'gcp')])).toEqual({
+      [GCP_SKU]: 8,
+      'Network Internet Data Transfer Out from Americas t…': 48,
+    });
+  });
+
+  it('cuts both providers of a mixed workspace alike', async () => {
+    expect(await totals([branch(AWS_LONG, 'aws'), branch(GCP_LONG, 'gcp')])).toEqual({
+      'GB-month of storage used in the Standard tier (50)': 1,
+      'RDS db.r5.xlarge Multi-AZ instance hour (or partia…': 6,
+      [GCP_SKU]: 8,
+      'Network Internet Data Transfer Out from Americas t…': 48,
+    });
+  });
+
+  it('cuts where the dimension says', async () => {
+    expect(await totals([branch(GCP_LONG, 'gcp')], withLength(20))).toEqual({
+      'N2 Instance Core run…': 8,
+      'Network Internet Dat…': 48,
+    });
+    // Long enough for the whole of each.
+    expect(await totals([branch(AWS_LONG, 'aws'), branch(GCP_LONG, 'gcp')], withLength(200))).toEqual({
+      'GB-month of storage used in the Standard tier (50)': 1,
+      'RDS db.r5.xlarge Multi-AZ instance hour (or partial hour) running PostgreSQL': 2,
+      'RDS db.r5.xlarge Multi-AZ instance hour (or partial hour) running MySQL': 4,
+      [GCP_SKU]: 8,
+      [GCP_TO_EMEA]: 16,
+      [GCP_TO_APAC]: 32,
+    });
+  });
+
+  it('cuts the rows the join does not hold at the same length', async () => {
+    const read = `read_parquet(${sqlStringLiteral(join(dataDir, String(AWS_LONG), 'raw', `daily-${PERIOD}`, '*.parquet'))})`;
+    const rows = `SELECT 'aws-long' AS provider, COALESCE(ChargeDescription, '') AS description, BilledCost AS cost FROM ${read}`;
+    const result = await queryAll(conn, `
+      SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
+      FROM ${shortDescriptionSource(rows, [{ name: 'aws-long', type: 'aws', read }], { maxLength: 20, joinedDescriptions: 0 })}
+      GROUP BY short_description`);
+    expect(Object.fromEntries(result.map(r => [String(r['short_description']), Number(r['cost'])]))).toEqual({
+      'GB-month of storage …': 1,
+      'RDS db.r5.xlarge Mul…': 6,
+    });
+  });
+
+  it('reads a length outside 10 to 200, or no whole number, as the default', () => {
+    expect(shortDescriptionLength(dimensions)).toBe(50);
+    expect(shortDescriptionLength(withLength(10))).toBe(10);
+    expect(shortDescriptionLength(withLength(200))).toBe(200);
+    for (const invalid of [9, 201, 0, -5, 20.5, Number.NaN, '30', null]) {
+      expect(shortDescriptionLength(withLength(invalid))).toBe(50);
+    }
+    // The length is the column's: a dimension on another column sets none.
+    expect(shortDescriptionLength({ builtIn: [{ name: asDimensionId('description'), label: 'Description', field: 'description', maxLength: 20 }] })).toBe(50);
   });
 });
 

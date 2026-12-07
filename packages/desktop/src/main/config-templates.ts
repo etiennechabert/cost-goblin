@@ -18,15 +18,14 @@ export type TemplateProviderType = 'aws' | 'gcp';
  *  x_ServiceCode from x_ServiceId, opaque ids that only restate SKU and
  *  Service. AWS does fill ChargeDescription, but with one sentence per price,
  *  and SKU Meter already breaks an AWS service down, so Description stays out
- *  of an AWS-only workspace. Short Description is that sentence without its
- *  price, region and ids; Google's descriptions have none of those, so on GCP
- *  it only restates Description. Shared by the setup writer (which omits them for
+ *  of an AWS-only workspace: Short Description, which every provider fills,
+ *  is what an AWS service breaks down into. Shared by the setup writer (which omits them for
  *  that provider type) and the default-dimension merge (which drops them from,
  *  and never re-adds them to, a workspace whose every provider is one that
  *  cannot fill them). */
 export const PROVIDER_ABSENT_DIMENSIONS: Record<TemplateProviderType, ReadonlySet<string>> = {
   aws: new Set(['description']),
-  gcp: new Set(['service_category', 'service_code', 'commitment_status', 'operation', 'sku_meter', 'short_description']),
+  gcp: new Set(['service_category', 'service_code', 'commitment_status', 'operation', 'sku_meter']),
 };
 
 const AWS_PROVIDER = `  - name: aws-main

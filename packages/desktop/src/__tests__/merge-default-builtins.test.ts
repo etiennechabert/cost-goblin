@@ -67,7 +67,7 @@ describe('mergeDefaultBuiltIns provider awareness', () => {
       order: ['builtin:service_code', 'builtin:account'],
     };
     const gcpOnly = mergeDefaultBuiltIns(carried, ['gcp']);
-    expect(names(gcpOnly)).toEqual(['account', 'region', 'service', 'provider', 'charge_category', 'pricing_category', 'description', 'resource_id']);
+    expect(names(gcpOnly)).toEqual(['account', 'region', 'service', 'provider', 'charge_category', 'pricing_category', 'description', 'short_description', 'resource_id']);
     expect(gcpOnly.order).toEqual(carried.order);
     // One provider that can fill them is enough to keep them, enabled as they were.
     const mixed = mergeDefaultBuiltIns(carried, ['aws', 'gcp']);
@@ -111,13 +111,18 @@ describe('mergeDefaultBuiltIns: Description', () => {
 describe('mergeDefaultBuiltIns: Short Description', () => {
   const shortDescription = (d: DimensionsConfig): BuiltInDimension | undefined => d.builtIn.find(b => b.name === 'short_description');
 
-  it('gives an AWS workspace the dimension, off so the rollup does not carry it', () => {
-    expect(shortDescription(mergeDefaultBuiltIns(GCP_WIZARD_DIMS, ['aws']))).toMatchObject({ label: 'Short Description', field: 'short_description', enabled: false });
-    expect(shortDescription(mergeDefaultBuiltIns(GCP_WIZARD_DIMS, ['aws', 'gcp']))).toBeDefined();
+  it.each([[['aws']], [['gcp']], [['aws', 'gcp']]] as const)('gives a %j workspace the dimension, off so the rollup does not carry it', (providerTypes) => {
+    expect(shortDescription(mergeDefaultBuiltIns(GCP_WIZARD_DIMS, providerTypes))).toMatchObject({ label: 'Short Description', field: 'short_description', enabled: false });
   });
 
-  it('leaves it out of a GCP-only workspace, where it would restate Description', () => {
-    expect(shortDescription(mergeDefaultBuiltIns(GCP_WIZARD_DIMS, ['gcp']))).toBeUndefined();
+  it('keeps the length and the switch the user set', () => {
+    const set: DimensionsConfig = {
+      ...GCP_WIZARD_DIMS,
+      builtIn: [...GCP_WIZARD_DIMS.builtIn, { name: asDimensionId('short_description'), label: 'Short Description', field: 'short_description', maxLength: 30 }],
+    };
+    const merged = shortDescription(mergeDefaultBuiltIns(set, ['gcp']));
+    expect(merged?.maxLength).toBe(30);
+    expect(merged?.enabled).toBeUndefined();
   });
 });
 

@@ -1,4 +1,5 @@
 import type { ProviderType } from '../types/config.js';
+import { DEFAULT_SHORT_DESCRIPTION_LENGTH, SHORT_DESCRIPTION_COLUMN, parseShortDescriptionLength } from '../config/short-description-length.js';
 import { rewritesChargeDescription } from './provider-projection.js';
 import { sqlStringLiteral } from './sql-escape.js';
 
@@ -18,8 +19,13 @@ import { sqlStringLiteral } from './sql-escape.js';
  * "$0.048 per GB Data Processed by NAT Gateways" reads
  * "GB Data Processed by NAT Gateways" at any price, in any region.
  *
- * Google's ChargeDescription is the SKU's name, with no price in it: a GCP
- * row's short description is its description.
+ * Google's ChargeDescription is the SKU's name, with no price in it: nothing
+ * is removed from a GCP row's.
+ *
+ * Either is then cut to a maximum length (50 characters unless the dimension
+ * sets its own), with an ellipsis where it was longer. The cut is what makes
+ * the column a dimension on GCP, and it is blunt on purpose: descriptions
+ * that differ only past it become one value.
  */
 
 /** A rewrite of the description: every match of `pattern` (RE2) becomes
@@ -51,7 +57,7 @@ const AWS_REWRITES: readonly Rewrite[] = [
   { pattern: String.raw`^AWS Marketplace (hourly )?software usage\|[^|]*\|`, replacement: '' },
   // "Tax for product code AmazonEC2 usage type EUC1-…": the service and the
   // meter are dimensions of their own.
-  { pattern: String.raw`^Tax for product code .*$`, replacement: 'Tax' },
+  { pattern: '^Tax for product code .*$', replacement: 'Tax' },
   // The unit price that opens the sentence, with the "per" or "for" after it:
   // "$0.048 per GB…", "USD 0.14 per …", "$ 8.057 per …", "0.000001 per …",
   // "5.00 USD per …". A number with no currency is a price only before "per"
@@ -97,6 +103,18 @@ export function awsShortDescriptionSql(raw: string): string {
   return `COALESCE(NULLIF(${expr}, ''), ${raw}, '')`;
 }
 
+/** What ends a short description that was cut. */
+export const SHORT_DESCRIPTION_ELLIPSIS = '…';
+
+/** `value` (a SQL expression) cut to `maxLength` characters, with the
+ *  ellipsis where it was longer. One regular expression, so `value` is
+ *  written, and run, once: on AWS it is the whole rewrite. */
+export function cutShortDescriptionSql(value: string, maxLength: number): string {
+  const length = parseShortDescriptionLength(maxLength) ?? DEFAULT_SHORT_DESCRIPTION_LENGTH;
+  const pattern = String.raw`(?s)^(.{${String(length)}}).+$`;
+  return `regexp_replace(${value}, ${sqlStringLiteral(pattern)}, ${sqlStringLiteral(String.raw`\1` + SHORT_DESCRIPTION_ELLIPSIS)})`;
+}
+
 /** A provider branch of the source, as the short description needs it: the
  *  provider's name and type, and the `read_parquet(...)` of its files. */
 export interface ShortDescriptionBranch {
@@ -104,9 +122,6 @@ export interface ShortDescriptionBranch {
   readonly type: ProviderType;
   readonly read: string;
 }
-
-/** The column `shortDescriptionSource` adds to the source. */
-export const SHORT_DESCRIPTION_COLUMN = 'short_description';
 
 /**
  * True when one of the SQL fragments a query writes around its source names
@@ -162,17 +177,23 @@ const JOINED_DESCRIPTIONS = 100_000;
  *   A line item without a description never gets there: the join holds no
  *   NULL to match it, so the CASE answers '' for it first.
  *
- * `joinedDescriptions` is that LIMIT, for a test of the rows past it.
+ * A description that is not rewritten (a GCP row's) is only cut, on the row:
+ * one cheap expression, with no join behind it.
+ *
+ * `maxLength` is the cut (`shortDescriptionLength`). `joinedDescriptions` is
+ * the LIMIT, for a test of the rows past it.
  */
 export function shortDescriptionSource(
   rows: string,
   branches: readonly ShortDescriptionBranch[],
-  joinedDescriptions: number = JOINED_DESCRIPTIONS,
+  options: { readonly maxLength?: number; readonly joinedDescriptions?: number } = {},
 ): string {
+  const { maxLength = DEFAULT_SHORT_DESCRIPTION_LENGTH, joinedDescriptions = JOINED_DESCRIPTIONS } = options;
   const rewritten = branches.filter(b => rewritesChargeDescription(b.type));
+  const asWritten = cutShortDescriptionSql('src_rows.description', maxLength);
   if (rewritten.length === 0) {
     return `(
-    SELECT src_rows.*, src_rows.description AS ${SHORT_DESCRIPTION_COLUMN}
+    SELECT src_rows.*, ${asWritten} AS ${SHORT_DESCRIPTION_COLUMN}
     FROM (
     ${rows}
     ) AS src_rows
@@ -181,20 +202,21 @@ export function shortDescriptionSource(
   const descriptions = rewritten
     .map(b => `SELECT ChargeDescription AS sd_raw FROM ${b.read}`)
     .join('\n        UNION ALL\n        ');
-  const joined = `CASE WHEN src_rows.description = '' THEN '' WHEN short_descriptions.sd_raw IS NULL THEN ${awsShortDescriptionSql('src_rows.description')} ELSE short_descriptions.sd_short END`;
+  const onItsOwn = cutShortDescriptionSql(awsShortDescriptionSql('src_rows.description'), maxLength);
+  const joined = `CASE WHEN src_rows.description = '' THEN '' WHEN short_descriptions.sd_raw IS NULL THEN ${onItsOwn} ELSE short_descriptions.sd_short END`;
   // Only the rewritten providers' rows take the join's value: another
-  // provider's description that happens to equal one of theirs stays as is.
+  // provider's description that happens to equal one of theirs is only cut.
   const names = rewritten.map(b => sqlStringLiteral(b.name)).join(', ');
   const shortDescription = rewritten.length === branches.length
     ? joined
-    : `CASE WHEN src_rows.provider IN (${names}) THEN ${joined} ELSE src_rows.description END`;
+    : `CASE WHEN src_rows.provider IN (${names}) THEN ${joined} ELSE ${asWritten} END`;
   return `(
     SELECT src_rows.*, ${shortDescription} AS ${SHORT_DESCRIPTION_COLUMN}
     FROM (
     ${rows}
     ) AS src_rows
     LEFT JOIN (
-      SELECT sd_raw, ${awsShortDescriptionSql('sd_raw')} AS sd_short
+      SELECT sd_raw, ${cutShortDescriptionSql(awsShortDescriptionSql('sd_raw'), maxLength)} AS sd_short
       FROM (
         SELECT sd_raw FROM (
         ${descriptions}

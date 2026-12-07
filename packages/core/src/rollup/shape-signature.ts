@@ -4,6 +4,7 @@ import { isDraftCondition } from '../types/cost-scope.js';
 import { tagDimColumn, tagSqlColumn } from '../types/branded.js';
 import { normalizeTagValue, resolveAlias } from '../normalize/normalize.js';
 import { SOURCE_PROJECTION_REVISION } from '../query/provider-projection.js';
+import { DEFAULT_SHORT_DESCRIPTION_LENGTH, SHORT_DESCRIPTION_COLUMN, shortDescriptionLength } from '../config/short-description-length.js';
 import { canonicalJson, sha256Hex } from './digest.js';
 
 /** Bump to invalidate every persisted rollup partition (e.g. when the stored
@@ -122,6 +123,13 @@ export function computeShapeSignature(input: ShapeSignatureInput): string {
     .filter(d => d.field !== 'provider')
     .map(d => ({ kind: 'builtin', name: d.name, field: d.field }))
     .sort((a, b) => a.name.localeCompare(b.name));
+  // The cut is made where the source is read, so the length is in the stored
+  // values. Only when the column is in the grain, and only a length other
+  // than the default, so a dimension left as it came adds nothing.
+  const cutLength = shortDescriptionLength(dimensions);
+  const shortDescriptionCut = builtinDims.some(d => d.field === SHORT_DESCRIPTION_COLUMN) && cutLength !== DEFAULT_SHORT_DESCRIPTION_LENGTH
+    ? cutLength
+    : null;
 
   const tagDims = dimensions.tags
     .filter(isEnabled)
@@ -162,6 +170,7 @@ export function computeShapeSignature(input: ShapeSignatureInput): string {
     costMetric,
     exclusionRules,
     ...(marketplace === null ? {} : { marketplaceAttribution: marketplace }),
+    ...(shortDescriptionCut === null ? {} : { shortDescriptionLength: shortDescriptionCut }),
     ...(projectionRevision === 0 ? {} : { sourceProjection: { providerType: input.providerType, revision: projectionRevision } }),
     orgAccountsDigest,
   }));
