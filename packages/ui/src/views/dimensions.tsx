@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronUp, ChevronDown, GripVertical, Lock, Database, AlertTriangle, EyeOff } from 'lucide-react';
 import type { BuiltInDimension, ColumnValuesPreview, DimensionsConfig, TagDimension, ConceptType, NormalizationRule, RollupGrainEstimate, RollupSizeBand, StripPatternIssues } from '@costgoblin/core/browser';
-import { asDimensionId, DEFAULT_SHORT_DESCRIPTION_LENGTH, describeTagSource, findTagIdCollisions, hasTagSource, MAX_SHORT_DESCRIPTION_LENGTH, MIN_SHORT_DESCRIPTION_LENGTH, nameStripPatternViolations, OU_PATH_SOURCE_KEY, parseShortDescriptionLength, SHORT_DESCRIPTION_COLUMN, tagDimColumn, tagSqlColumn } from '@costgoblin/core/browser';
+import { asDimensionId, DEFAULT_SHORT_DESCRIPTION_LENGTH, describeTagSource, findTagIdCollisions, hasTagSource, MAX_SHORT_DESCRIPTION_LENGTH, MIN_SHORT_DESCRIPTION_LENGTH, nameStripPatternViolations, OU_PATH_SOURCE_KEY, parseShortDescriptionLength, SHORT_DESCRIPTION_COLUMN, shortDescriptionLength, tagDimColumn, tagSqlColumn } from '@costgoblin/core/browser';
 import { formatBytes } from '../components/format.js';
 
 const OU_PATH_LABEL = 'OU Path';
@@ -414,6 +414,16 @@ function readTypedLength(text: string): TypedLength {
   return length === undefined ? { kind: 'invalid' } : { kind: 'valid', length };
 }
 
+/** The length a preview of the field's text is cut at: the one typed, the
+ *  default for an empty field, and none for text that is no length. */
+function previewLengthOf(typed: TypedLength): number | undefined {
+  switch (typed.kind) {
+    case 'valid': return typed.length;
+    case 'default': return DEFAULT_SHORT_DESCRIPTION_LENGTH;
+    case 'invalid': return undefined;
+  }
+}
+
 const TRANSFORM_FREE_FIELDS = new Set(['service', 'service_category']);
 
 /** The preview runs strip patterns in the main process under a time budget —
@@ -549,12 +559,17 @@ function BuiltInEditor({ dim, onSave, onCancel, onDisable, revealSeq, accountTag
   const normalize: NormalizationRule | undefined = state.normalize.length > 0 ? state.normalize as NormalizationRule : undefined;
   // The length is checked on the live text (so Save disables at once); the
   // preview follows the rested text, and keeps its last answer while that is
-  // no length.
+  // no length. It is always asked at a length, the default for an empty
+  // field: asked without one, the main process cuts at the length
+  // dimensions.yaml holds, which is not the one in the field once it changed.
   const isShortDescriptionDim = dim.field === SHORT_DESCRIPTION_COLUMN;
   const typedLength = readTypedLength(state.maxLength);
   const lengthInvalid = isShortDescriptionDim && typedLength.kind === 'invalid';
-  const restedLength = readTypedLength(useDebouncedValue(state.maxLength, LENGTH_PREVIEW_DEBOUNCE_MS));
-  const previewLength = isShortDescriptionDim && restedLength.kind === 'valid' ? restedLength.length : undefined;
+  const restedLength = previewLengthOf(readTypedLength(useDebouncedValue(state.maxLength, LENGTH_PREVIEW_DEBOUNCE_MS)));
+  // The last length the rested text held, adjusted during render.
+  const [lastRestedLength, setLastRestedLength] = useState(restedLength ?? DEFAULT_SHORT_DESCRIPTION_LENGTH);
+  if (restedLength !== undefined && restedLength !== lastRestedLength) setLastRestedLength(restedLength);
+  const previewLength = isShortDescriptionDim ? restedLength ?? lastRestedLength : undefined;
   const discoverOptions = {
     ...buildDiscoverOptions(dim, state, normalize, previewStripPatternList),
     ...(previewLength === undefined ? {} : { maxLength: previewLength }),
@@ -685,7 +700,7 @@ function BuiltInEditor({ dim, onSave, onCancel, onDisable, revealSeq, accountTag
         </p>
       ) : (
         <p className="text-[11px] text-text-muted leading-tight">
-          A longer description is cut here and ends in …. Descriptions that differ only past the cut become one value: a shorter length gives fewer, broader values.
+          A longer description is cut here and ends in …. Descriptions that differ only past the cut become one value: a shorter length gives fewer, broader values. A filter, view or cost-scope rule that names a cut value has to be set again after the length changes.
         </p>
       )}
     </div>
@@ -1878,7 +1893,9 @@ export function withoutSourcelessTags(config: DimensionsConfig): DimensionsConfi
 
 /** A digest of the ENABLED grain columns. Drives the estimate refetch: it
  *  changes when a dim is toggled (the grain changes) but not when a dim is
- *  reordered or relabelled (those never touch stored bytes). */
+ *  reordered or relabelled (those never touch stored bytes). The length the
+ *  Short Description is cut to is part of it while that column is in the
+ *  grain: a shorter cut stores fewer values. */
 function grainSignature(config: DimensionsConfig): string {
   const cols: string[] = [];
   for (const d of config.builtIn) {
@@ -1887,7 +1904,8 @@ function grainSignature(config: DimensionsConfig): string {
     if (d.displayField !== undefined && d.displayField.length > 0) cols.push(d.displayField);
   }
   for (const t of config.tags) if (t.enabled !== false) cols.push(tagSqlColumn(t));
-  return [...new Set(cols)].sort((a, b) => a.localeCompare(b)).join(',');
+  const columns = [...new Set(cols)].sort((a, b) => a.localeCompare(b)).join(',');
+  return cols.includes(SHORT_DESCRIPTION_COLUMN) ? `${columns}|${String(shortDescriptionLength(config))}` : columns;
 }
 
 const SIZE_BAND_LABEL: Record<RollupSizeBand, string> = {

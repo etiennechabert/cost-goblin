@@ -140,6 +140,9 @@ describe('awsShortDescriptionSql', () => {
     // Not a region: the area's name ends another word, or is no word of its own.
     ['$0.40 per million requests to a QUEUE (FIFO)', 'million requests to a QUEUE (FIFO)'],
     ['$0.01 per GB data transfer into EU (Ireland)', 'GB data transfer into'],
+    // "region" after the name goes with it, in either case, as a whole word.
+    ['$0.003 per Configuration Item recorded in EU (Ireland) Region', 'Configuration Item recorded'],
+    ['$0.01 per GB - US East (N. Virginia) regional data transfer', 'GB regional data transfer'],
     // A Spot price's zone.
     [SPOT_ZONE_4, 'r6id.16xlarge Linux/UNIX Spot Instance-hour'],
     // Marketplace boilerplate, tax, and ids.
@@ -300,8 +303,8 @@ describe('the length a short description is cut to', () => {
   const GCP_TO_EMEA = 'Network Internet Data Transfer Out from Americas to EMEA';
   const GCP_TO_APAC = 'Network Internet Data Transfer Out from Americas to APAC';
 
-  const withLength = (maxLength: unknown): DimensionsConfig => ({
-    builtIn: dimensions.builtIn.map(d => (d.name === SHORT ? { ...d, maxLength: maxLength as number } : d)),
+  const withLength = (maxLength: number): DimensionsConfig => ({
+    builtIn: dimensions.builtIn.map(d => (d.name === SHORT ? { ...d, maxLength } : d)),
     tags: [],
   });
   const totals = async (providers: readonly ProviderSourceBranch[], dims: DimensionsConfig = dimensions): Promise<Record<string, number>> => {
@@ -384,7 +387,7 @@ describe('the length a short description is cut to', () => {
     expect(shortDescriptionLength(dimensions)).toBe(50);
     expect(shortDescriptionLength(withLength(10))).toBe(10);
     expect(shortDescriptionLength(withLength(200))).toBe(200);
-    for (const invalid of [9, 201, 0, -5, 20.5, Number.NaN, '30', null]) {
+    for (const invalid of [9, 201, 0, -5, 20.5, Number.NaN]) {
       expect(shortDescriptionLength(withLength(invalid))).toBe(50);
     }
     // The length is the column's: a dimension on another column sets none.

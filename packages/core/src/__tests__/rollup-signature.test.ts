@@ -73,6 +73,27 @@ describe('computeShapeSignature', () => {
     expect(sig({ dimensions: withShort({ enabled: false, maxLength: 30 }) })).toBe(sig());
   });
 
+  // A rule on the column drops rows at build time by the cut values, so the
+  // length decides which ones, also while the dimension is off.
+  it('CHANGES with the Short Description length while an enabled rule reads the column, the dimension off', () => {
+    const off = (maxLength?: number): DimensionsConfig => ({
+      ...baseDims(),
+      builtIn: [...baseDims().builtIn, {
+        name: asDimensionId('short_description'), label: 'Short Description', field: 'short_description', enabled: false,
+        ...(maxLength === undefined ? {} : { maxLength }),
+      }],
+    });
+    const onShort = (enabled: boolean): ExclusionRule[] => [{
+      id: 'nat', name: 'NAT', enabled, builtIn: false,
+      conditions: [{ dimensionId: asDimensionId('short_description'), values: ['GB Data Processed by NAT Gateways'] }],
+    }];
+    const atDefault = sig({ dimensions: off(), rules: onShort(true) });
+    expect(sig({ dimensions: off(30), rules: onShort(true) })).not.toBe(atDefault);
+    expect(sig({ dimensions: off(50), rules: onShort(true) })).toBe(atDefault);
+    // A rule that is off drops nothing: the length stays out.
+    expect(sig({ dimensions: off(30), rules: onShort(false) })).toBe(sig({ dimensions: off(), rules: onShort(false) }));
+  });
+
   it('CHANGES on metric, org-accounts, and added enabled rule', () => {
     expect(sig({ costMetric: 'effective' })).not.toBe(sig());
     expect(sig({ orgAccountsDigest: 'orgY' })).not.toBe(sig());

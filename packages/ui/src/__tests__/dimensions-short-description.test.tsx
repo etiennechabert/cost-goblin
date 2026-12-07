@@ -6,6 +6,7 @@ import type { BuiltInDimension, CostApi, DimensionsConfig } from '@costgoblin/co
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { DimensionsView } from '../views/dimensions.js';
+import { openBuiltInEditor } from './helpers/dimensions-editor.js';
 
 /** The Short Description dimension cuts its values to a maximum length, 50
  *  characters unless the dimension sets its own. Its editor has the field for
@@ -21,6 +22,7 @@ function renderView(shortDim: BuiltInDimension) {
   const config: DimensionsConfig = { builtIn: [shortDim, SERVICE], tags: [] };
   vi.spyOn(api, 'getDimensionsConfig').mockResolvedValue(config);
   const discover = vi.spyOn(api, 'discoverColumnValues');
+  const estimate = vi.spyOn(api, 'estimateRollupGrain');
   const save = vi.spyOn(api, 'saveDimensionsConfig');
   const user = userEvent.setup();
   render(
@@ -28,23 +30,17 @@ function renderView(shortDim: BuiltInDimension) {
       <DimensionsView />
     </CostApiProvider>,
   );
-  return { discover, save, user };
-}
-
-/** The row is the only button whose text carries the lowercase field. */
-async function openEditor(user: ReturnType<typeof userEvent.setup>, field: string): Promise<void> {
-  const row = await waitFor(() => {
-    const found = screen.getAllByRole('button').find(b => b.textContent.includes(field));
-    if (found === undefined) throw new Error(`${field} row not rendered yet`);
-    return found;
-  });
-  await user.click(row);
-  await screen.findByLabelText('Display Label');
+  return { discover, estimate, save, user };
 }
 
 async function saveAndApply(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await user.click(await screen.findByRole('button', { name: /Apply & rebuild/ }));
+}
+
+/** Longer than the length field's debounce. */
+function pastDebounce(): Promise<void> {
+  return new Promise(resolve => { setTimeout(resolve, 600); });
 }
 
 afterEach(() => {
@@ -55,11 +51,11 @@ afterEach(() => {
 describe('BuiltInEditor — Short Description dimension', () => {
   it('previews at the default until a length is typed, then at that length, and saves it', async () => {
     const { discover, save, user } = renderView(SHORT);
-    await openEditor(user, 'short_description');
+    await openBuiltInEditor(user, 'short_description');
     const field = screen.getByLabelText<HTMLInputElement>(LENGTH);
     expect(field.value).toBe('');
     expect(field.placeholder).toBe('50');
-    await waitFor(() => { expect(discover).toHaveBeenLastCalledWith('short_description', {}); });
+    await waitFor(() => { expect(discover).toHaveBeenLastCalledWith('short_description', { maxLength: 50 }); });
 
     await user.type(field, '30');
     await waitFor(() => { expect(discover).toHaveBeenLastCalledWith('short_description', { maxLength: 30 }); });
@@ -71,7 +67,7 @@ describe('BuiltInEditor — Short Description dimension', () => {
 
   it('opens on the saved length, and saves the default as no length at all', async () => {
     const { save, user } = renderView({ ...SHORT, maxLength: 80 });
-    await openEditor(user, 'short_description');
+    await openBuiltInEditor(user, 'short_description');
     const field = screen.getByLabelText<HTMLInputElement>(LENGTH);
     expect(field.value).toBe('80');
 
@@ -84,7 +80,7 @@ describe('BuiltInEditor — Short Description dimension', () => {
 
   it.each(['9', '201', '30.5', 'forty'])('refuses %s: says why, keeps Save off and the preview where it was', async (typed) => {
     const { discover, save, user } = renderView(SHORT);
-    await openEditor(user, 'short_description');
+    await openBuiltInEditor(user, 'short_description');
     await waitFor(() => { expect(discover).toHaveBeenCalled(); });
     const asked = discover.mock.calls.length;
 
@@ -93,15 +89,48 @@ describe('BuiltInEditor — Short Description dimension', () => {
     const saveButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
     expect(saveButton.disabled).toBe(true);
     expect(saveButton.title).toBe('Fix the maximum length first');
-    // Longer than the field's debounce: no preview was asked at a length that is none.
-    await new Promise(resolve => { setTimeout(resolve, 600); });
-    expect(discover.mock.calls.slice(asked).every(([, opts]) => opts?.maxLength === undefined)).toBe(true);
+    // No preview was asked for text that is no length.
+    await pastDebounce();
+    expect(discover).toHaveBeenCalledTimes(asked);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  // Asked without a length, the main process cuts at the one dimensions.yaml
+  // holds: an emptied field has to ask for the default by its number.
+  it('previews an emptied field at the default, whatever length is saved, and keeps the last length under text that is none', async () => {
+    const { discover, user } = renderView({ ...SHORT, maxLength: 80 });
+    await openBuiltInEditor(user, 'short_description');
+    const field = screen.getByLabelText(LENGTH);
+    await waitFor(() => { expect(discover).toHaveBeenLastCalledWith('short_description', { maxLength: 80 }); });
+
+    await user.clear(field);
+    await waitFor(() => { expect(discover).toHaveBeenLastCalledWith('short_description', { maxLength: 50 }); });
+
+    await user.type(field, '30');
+    await waitFor(() => { expect(discover).toHaveBeenLastCalledWith('short_description', { maxLength: 30 }); });
+    const asked = discover.mock.calls.length;
+    await user.type(field, '0');
+    await screen.findByRole('alert');
+    await pastDebounce();
+    expect(discover).toHaveBeenCalledTimes(asked);
+  });
+
+  // A shorter cut stores fewer values: the rollup estimate is for one length.
+  it('asks for a new rollup estimate once the length changes', async () => {
+    const { estimate, user } = renderView(SHORT);
+    await openBuiltInEditor(user, 'short_description');
+    await waitFor(() => { expect(estimate).toHaveBeenCalled(); });
+    const asked = estimate.mock.calls.length;
+
+    await user.type(screen.getByLabelText(LENGTH), '30');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(estimate.mock.calls.length).toBeGreaterThan(asked); });
+    expect(estimate.mock.calls.at(-1)?.[0].builtIn[0]).toEqual({ ...SHORT, maxLength: 30 });
   });
 
   it('offers no length on another dimension', async () => {
     const { user } = renderView(SHORT);
-    await openEditor(user, 'service');
+    await openBuiltInEditor(user, 'service');
     expect(screen.queryByLabelText(LENGTH)).toBeNull();
   });
 });

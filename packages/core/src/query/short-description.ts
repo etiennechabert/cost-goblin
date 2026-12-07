@@ -74,9 +74,10 @@ const AWS_REWRITES: readonly Rewrite[] = [
   { pattern: String.raw`,\s*(credit id|application type|credit from account):.*$`, replacement: '' },
   // The region, with the word that leads to it: "in EU (Ireland)",
   // "- US East (N. Virginia)", "recorded in EU (Dublin) region". Whole words
-  // only: "QUEUE (FIFO)" ends in "EU (" and names no region.
+  // only: "QUEUE (FIFO)" ends in "EU (" and names no region, and the
+  // "regional" after one keeps its first letters.
   {
-    pattern: String.raw`\s*(\b(?i:in|for|from|to)\s+|-\s+|,\s+)?(the\s+)?\b(${AWS_REGION_AREAS})\s?\([^)]+\)(\s+region)?`,
+    pattern: String.raw`\s*(\b(?i:in|for|from|to)\s+|-\s+|,\s+)?(the\s+)?\b(${AWS_REGION_AREAS})\s?\([^)]+\)(\s+(?i:region)\b)?`,
     replacement: '',
     all: true,
   },

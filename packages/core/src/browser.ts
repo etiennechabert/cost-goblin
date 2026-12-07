@@ -41,6 +41,7 @@ export {
   MIN_SHORT_DESCRIPTION_LENGTH,
   SHORT_DESCRIPTION_COLUMN,
   parseShortDescriptionLength,
+  shortDescriptionLength,
 } from './config/short-description-length.js';
 export { GCLOUD_ADC_LOGIN_COMMAND, GCLOUD_CLI_LOGIN_COMMAND } from './config/credential-commands.js';
 // The wizard checks the optional reader field with the validator's own rule.

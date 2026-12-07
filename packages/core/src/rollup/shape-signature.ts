@@ -66,6 +66,17 @@ function missingForSignature(c: ExclusionCondition, dims: DimensionsConfig): { m
   return onTag || matchMissing ? { matchMissing } : {};
 }
 
+/** True when a rule a partition build applies has a condition on a built-in
+ *  dimension that reads `column`: the rows that build drops then depend on
+ *  how the source writes the column, whether or not it is in the grain. */
+function appliedRuleReads(column: string, rules: readonly ExclusionRule[], dims: DimensionsConfig): boolean {
+  return rules.some(r => r.enabled && !matchesNothingAtBuild(r, dims) && r.conditions.some((c) => {
+    if (isDraftCondition(c)) return false;
+    const dim = findDim(c.dimensionId, dims);
+    return dim !== undefined && 'field' in dim && dim.field === column;
+  }));
+}
+
 export interface ShapeSignatureInput {
   /** Type of the provider whose rollup this is: it picks how that provider's
    *  raw columns are read into the stored ones (SOURCE_PROJECTION_REVISION). */
@@ -124,10 +135,14 @@ export function computeShapeSignature(input: ShapeSignatureInput): string {
     .map(d => ({ kind: 'builtin', name: d.name, field: d.field }))
     .sort((a, b) => a.name.localeCompare(b.name));
   // The cut is made where the source is read, so the length is in the stored
-  // values. Only when the column is in the grain, and only a length other
-  // than the default, so a dimension left as it came adds nothing.
+  // values, and in which rows an exclusion rule on the column drops at build
+  // time. Only when the column is in the grain or such a rule reads it (the
+  // dimension can be off then), and only a length other than the default, so
+  // a dimension left as it came adds nothing.
   const cutLength = shortDescriptionLength(dimensions);
-  const shortDescriptionCut = builtinDims.some(d => d.field === SHORT_DESCRIPTION_COLUMN) && cutLength !== DEFAULT_SHORT_DESCRIPTION_LENGTH
+  const readsShortDescription = builtinDims.some(d => d.field === SHORT_DESCRIPTION_COLUMN)
+    || appliedRuleReads(SHORT_DESCRIPTION_COLUMN, rules, dimensions);
+  const shortDescriptionCut = readsShortDescription && cutLength !== DEFAULT_SHORT_DESCRIPTION_LENGTH
     ? cutLength
     : null;
 
