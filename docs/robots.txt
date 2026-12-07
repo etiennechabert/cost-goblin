@@ -1,0 +1,5 @@
+# costgoblin.com: every page here is public.
+User-agent: *
+Allow: /
+
+Sitemap: https://costgoblin.com/sitemap.xml

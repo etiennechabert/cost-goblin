@@ -3,16 +3,41 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CostGoblin — Cloud cost visibility on your machine</title>
-  <meta name="description" content="CostGoblin is a free, open-source desktop app that syncs your AWS billing data locally and queries it with DuckDB. No servers, no SaaS fees, no third-party data sharing.">
-  <meta property="og:title" content="CostGoblin — Cloud cost visibility on your machine">
-  <meta property="og:description" content="Free desktop app for cloud cost analytics. Syncs AWS billing locally, queries with DuckDB. Your data never leaves your laptop.">
+  <title>CostGoblin: free, local cloud cost analytics for AWS and GCP</title>
+  <meta name="description" content="Free, open-source desktop app for cloud cost analytics. Reads AWS, Google Cloud and Azure billing exports on your own machine. Budgets, forecasts, no SaaS.">
+  <link rel="canonical" href="https://costgoblin.com/">
+  <meta property="og:title" content="CostGoblin: free, local cloud cost analytics for AWS and GCP">
+  <meta property="og:description" content="Free desktop app for cloud cost analytics. Syncs AWS and Google Cloud billing to your machine and queries it with DuckDB. Your data never leaves your laptop.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://costgoblin.com">
+  <meta property="og:url" content="https://costgoblin.com/">
+  <meta property="og:site_name" content="CostGoblin">
+  <meta property="og:image" content="https://costgoblin.com/screenshots/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="CostGoblin's cost overview dashboard: daily spend by service, with account, region and service breakdowns">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="CostGoblin — Cloud cost visibility on your machine">
+  <meta name="twitter:title" content="CostGoblin: free, local cloud cost analytics for AWS and GCP">
   <meta name="twitter:description" content="Free desktop app for cloud cost analytics. Your data stays local.">
-  <link rel="icon" href="goblin.png">
+  <meta name="twitter:image" content="https://costgoblin.com/screenshots/og-image.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="goblin-320.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "CostGoblin",
+    "url": "https://costgoblin.com/",
+    "description": "Free, open-source desktop app for cloud cost analytics. Reads AWS, Google Cloud and Azure billing exports on your own machine. Budgets, forecasts, no SaaS.",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "macOS, Windows, Linux",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+    "image": "https://costgoblin.com/screenshots/og-image.png",
+    "screenshot": "https://costgoblin.com/screenshots/cost-overview.png",
+    "downloadUrl": "https://github.com/etiennechabert/cost-goblin/releases/latest",
+    "sameAs": ["https://github.com/etiennechabert/cost-goblin"]
+  }
+  </script>
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
   <link href="https://fonts.bunny.net/css?family=dm-mono:400,500|outfit:300,400,500,600,700&display=swap" rel="stylesheet">
@@ -682,7 +707,7 @@
 
     .showcase-tabs {
       display: grid;
-      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 0;
       border-top: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
@@ -708,6 +733,15 @@
     }
     .showcase-tab + .showcase-tab {
       border-left: 1px solid var(--border);
+    }
+    /* Twelve tabs in two rows of six: a row starts without a left border,
+       and the second row draws the line between the two. */
+    .showcase-tab:nth-child(6n + 1) {
+      border-left: 0;
+    }
+    .showcase-tab:nth-child(n + 7) {
+      margin-top: 0;
+      box-shadow: 0 -1px 0 var(--border);
     }
     .showcase-tab-num {
       font-family: var(--font-mono);
@@ -785,6 +819,9 @@
       font-size: 10px;
       filter: drop-shadow(0 0 4px var(--emerald-glow-strong));
     }
+    .slide-badge--new::before {
+      content: none;
+    }
 
     .emerald-em {
       color: var(--emerald);
@@ -852,6 +889,16 @@
       color: var(--text-dim);
       line-height: 1.7;
       max-width: 380px;
+    }
+    .showcase-text p.showcase-more {
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+    .showcase-more a {
+      color: var(--emerald);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      cursor: zoom-in;
     }
 
     .showcase-img {
@@ -1435,6 +1482,23 @@
       border-color: rgba(52, 211, 153, 0.28);
     }
 
+    .roadmap-badge.shipped {
+      color: var(--text-dim);
+      border-color: var(--border);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .roadmap-card.shipped {
+      border-style: solid;
+      border-color: var(--border);
+    }
+
+    .roadmap-card a {
+      color: var(--emerald);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
     .roadmap-card h4 {
       font-size: 16px;
       font-weight: 600;
@@ -1873,6 +1937,17 @@
 
     /* Mirrors the in-app Azure tile: dimmed as a wash rather than desaturated,
        so the brand colour still reads as the recognition cue. */
+    .integration-other {
+      margin-top: 20px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--text-muted);
+    }
+    .integration-other strong {
+      color: var(--text-dim);
+      font-weight: 500;
+    }
+
     .integration-card--soon {
       cursor: default;
       opacity: 0.45;
@@ -2054,6 +2129,7 @@
         scroll-snap-align: start;
       }
       .showcase-tab + .showcase-tab { border-left: 1px solid var(--border); }
+      .showcase-tab:nth-child(n + 7) { margin-top: -1px; box-shadow: none; }
       .download-grid { grid-template-columns: 1fr; }
       .terminal-line { flex-direction: column; gap: 2px; }
       .t-tool { min-width: auto; }
@@ -2093,10 +2169,10 @@
   <!-- HERO -->
   <section class="hero">
     <div class="hero-badge"><span class="dot"></span> Free &amp; open source</div>
-    <div class="hero-icon"><img src="goblin.png" alt="CostGoblin mascot" width="160" height="160"></div>
+    <div class="hero-icon"><img src="goblin-320.png" alt="CostGoblin mascot" width="160" height="132"></div>
     <h1>Know every dollar<br>in your <span>cloud</span>, <span>for free</span>.</h1>
     <p class="hero-sub">
-      CostGoblin syncs your AWS billing data locally and queries it with DuckDB.
+      CostGoblin syncs your AWS and Google Cloud billing data to your machine and queries it with DuckDB.
       No servers. No SaaS fees. Your data never leaves your machine.
     </p>
     <div class="hero-actions">
@@ -2114,7 +2190,7 @@
     </div>
     <div class="hero-screenshot">
       <div class="hero-screenshot-inner">
-        <a href="screenshots/hero-final-service.png" data-lightbox><img src="screenshots/hero-final-service.png" alt="CostGoblin dashboard filtered by environment with AWS Service filter open, showing cost breakdown with stacked bar chart and pie charts" width="1440" height="900" loading="eager"></a>
+        <a href="screenshots/hero-final-service.png" data-lightbox><img src="screenshots/hero-final-service.png" alt="CostGoblin cost overview dashboard with one service highlighted across the daily cost chart and the account, region and service breakdowns" width="1440" height="900" loading="eager"></a>
       </div>
     </div>
   </section>
@@ -2126,7 +2202,7 @@
         <div class="section-label">Why CostGoblin<a class="anchor-link" href="#why" aria-label="Copy link to the Why CostGoblin section"></a></div>
         <h2 class="positioning-title">A new kind of <span class="hl">developer tool</span>:<br>cloud cost, on your laptop.</h2>
         <p class="positioning-intro">
-          Cloud cost visibility shouldn't be a finance-only perk. CostGoblin is a desktop app for <span class="hl-soft">anyone curious about their AWS bill</span> — and especially the engineers, architects, and small teams who can act on what they see.
+          Cloud cost visibility shouldn't be a finance-only perk. CostGoblin is a desktop app for <span class="hl-soft">anyone curious about their cloud bill</span> — and especially the engineers, architects, and small teams who can act on what they see.
         </p>
         <p class="positioning-actions">
           Delete the orphaned RDS instance. Right-size the cluster. Kill the forgotten NAT gateway.
@@ -2167,7 +2243,7 @@
         <div class="compare-row">
           <div class="compare-cell compare-label">Onboarding</div>
           <div class="compare-cell compare-them">Sales call, MSA, cross-account IAM role</div>
-          <div class="compare-cell compare-us">Download the app, point at your S3 prefix</div>
+          <div class="compare-cell compare-us">Download the app, point it at your billing export</div>
         </div>
 
         <div class="compare-row">
@@ -2179,7 +2255,7 @@
         <div class="compare-row">
           <div class="compare-cell compare-label">Data pipeline</div>
           <div class="compare-cell compare-them">Proprietary collector &amp; schema</div>
-          <div class="compare-cell compare-us">Native AWS FOCUS 1.2 &amp; Cost Optimization Hub</div>
+          <div class="compare-cell compare-us">Native FOCUS 1.2 exports: AWS, Google Cloud, Azure</div>
         </div>
 
         <div class="compare-row">
@@ -2195,7 +2271,7 @@
         <span class="stack-divider">·</span>
         <span class="stack-item">Apache Parquet storage</span>
         <span class="stack-divider">·</span>
-        <span class="stack-item">Native AWS FOCUS 1.2</span>
+        <span class="stack-item">Native FOCUS 1.2</span>
         <span class="stack-divider">·</span>
         <span class="stack-item">Offline-capable</span>
       </div>
@@ -2208,7 +2284,7 @@
       <div class="showcase-header" data-animate>
         <div class="section-label">What it does<a class="anchor-link" href="#showcase" aria-label="Copy link to the Features section"></a></div>
         <h2 class="section-title">Cloud cost visibility<br>without the cloud</h2>
-        <p class="showcase-intro">Seven views, one local DuckDB. From raw line items to AI-driven Q&amp;A — every dollar accounted for, every query in milliseconds.</p>
+        <p class="showcase-intro">Dashboards, a weekly digest, budgets, commitments and raw line items, all on one local DuckDB. Every dollar accounted for, every query in milliseconds.</p>
       </div>
       <div class="showcase-gallery" data-animate>
         <div class="showcase-tabs" role="tablist" aria-label="Feature gallery">
@@ -2216,32 +2292,48 @@
             <span class="showcase-tab-num">01</span>
             <span class="showcase-tab-label">Overview</span>
           </button>
-          <button id="feature-dimensions" class="showcase-tab" role="tab" aria-selected="false" data-slide="1">
+          <button id="feature-digest" class="showcase-tab" role="tab" aria-selected="false" data-slide="1">
             <span class="showcase-tab-num">02</span>
+            <span class="showcase-tab-label">Digest</span>
+          </button>
+          <button id="feature-dimensions" class="showcase-tab" role="tab" aria-selected="false" data-slide="2">
+            <span class="showcase-tab-num">03</span>
             <span class="showcase-tab-label">Dimensions <span class="tab-star" aria-hidden="true">★</span></span>
           </button>
-          <button id="feature-views" class="showcase-tab" role="tab" aria-selected="false" data-slide="2">
-            <span class="showcase-tab-num">03</span>
+          <button id="feature-views" class="showcase-tab" role="tab" aria-selected="false" data-slide="3">
+            <span class="showcase-tab-num">04</span>
             <span class="showcase-tab-label">Views</span>
           </button>
-          <button id="feature-trends" class="showcase-tab" role="tab" aria-selected="false" data-slide="3">
-            <span class="showcase-tab-num">04</span>
+          <button id="feature-trends" class="showcase-tab" role="tab" aria-selected="false" data-slide="4">
+            <span class="showcase-tab-num">05</span>
             <span class="showcase-tab-label">Trends</span>
           </button>
-          <button id="feature-tags" class="showcase-tab" role="tab" aria-selected="false" data-slide="4">
-            <span class="showcase-tab-num">05</span>
+          <button id="feature-budgets" class="showcase-tab" role="tab" aria-selected="false" data-slide="5">
+            <span class="showcase-tab-num">06</span>
+            <span class="showcase-tab-label">Budgets</span>
+          </button>
+          <button id="feature-commitments" class="showcase-tab" role="tab" aria-selected="false" data-slide="6">
+            <span class="showcase-tab-num">07</span>
+            <span class="showcase-tab-label">Commitments</span>
+          </button>
+          <button id="feature-tags" class="showcase-tab" role="tab" aria-selected="false" data-slide="7">
+            <span class="showcase-tab-num">08</span>
             <span class="showcase-tab-label">Tags</span>
           </button>
-          <button id="feature-optimization" class="showcase-tab" role="tab" aria-selected="false" data-slide="5">
-            <span class="showcase-tab-num">06</span>
+          <button id="feature-optimization" class="showcase-tab" role="tab" aria-selected="false" data-slide="8">
+            <span class="showcase-tab-num">09</span>
             <span class="showcase-tab-label">Optimization</span>
           </button>
-          <button id="feature-explorer" class="showcase-tab" role="tab" aria-selected="false" data-slide="6">
-            <span class="showcase-tab-num">07</span>
+          <button id="feature-explorer" class="showcase-tab" role="tab" aria-selected="false" data-slide="9">
+            <span class="showcase-tab-num">10</span>
             <span class="showcase-tab-label">Explorer</span>
           </button>
-          <button id="feature-mcp-server" class="showcase-tab" role="tab" aria-selected="false" data-slide="7">
-            <span class="showcase-tab-num">08</span>
+          <button id="feature-sources" class="showcase-tab" role="tab" aria-selected="false" data-slide="10">
+            <span class="showcase-tab-num">11</span>
+            <span class="showcase-tab-label">Sources</span>
+          </button>
+          <button id="feature-mcp-server" class="showcase-tab" role="tab" aria-selected="false" data-slide="11">
+            <span class="showcase-tab-num">12</span>
             <span class="showcase-tab-label">MCP Server</span>
           </button>
         </div>
@@ -2254,11 +2346,23 @@
               <p>Cost trends, top services, biggest movers, and your most expensive dimensions — all on the landing screen. Filter by team, environment, region, or any custom tag and the whole view recomputes in milliseconds.</p>
             </div>
             <div class="showcase-img">
-              <a href="screenshots/cost-overview.png" data-lightbox><img src="screenshots/cost-overview.png" alt="CostGoblin cost overview dashboard showing daily spend, top services, and dimension breakdowns" width="1440" height="900" loading="lazy"></a>
+              <a href="screenshots/cost-overview.png" data-lightbox><img src="screenshots/cost-overview.png" alt="CostGoblin cost overview dashboard showing total cost, daily spend by service, and account, region and service breakdowns" width="1440" height="900" loading="lazy"></a>
             </div>
           </div>
 
           <div class="showcase-slide" data-slide="1">
+            <div class="showcase-text">
+              <div class="slide-badge slide-badge--new">New in v0.10</div>
+              <div class="section-label">Digest<a class="anchor-link" href="#feature-digest" aria-label="Copy link to the Digest feature"></a></div>
+              <h3>What changed in your bill this week?</h3>
+              <p>After each sync, CostGoblin checks every service, account, team and tag for days that cost far more or less than usual, and ranks the biggest movers against the period before. Step week by week or month by month, and get a desktop notification when a sync finds new unusual spend. There are <strong>no thresholds to set up</strong>.</p>
+            </div>
+            <div class="showcase-img">
+              <a href="screenshots/digest.png" data-lightbox><img src="screenshots/digest.png" alt="CostGoblin digest for one week: the week&rsquo;s total against the week before, and a list of unusual days by account, team and product, each with a sparkline, what it cost and what it usually costs" width="1440" height="900" loading="lazy"></a>
+            </div>
+          </div>
+
+          <div class="showcase-slide" data-slide="2">
             <div class="showcase-text">
               <div class="slide-badge">Power feature</div>
               <div class="section-label">Dimensions<a class="anchor-link" href="#feature-dimensions" aria-label="Copy link to the Dimensions feature"></a></div>
@@ -2270,7 +2374,7 @@
             </div>
           </div>
 
-          <div class="showcase-slide" data-slide="2">
+          <div class="showcase-slide" data-slide="3">
             <div class="showcase-text">
               <div class="section-label">Views<a class="anchor-link" href="#feature-views" aria-label="Copy link to the Views feature"></a></div>
               <h3>Build your own dashboards</h3>
@@ -2281,7 +2385,7 @@
             </div>
           </div>
 
-          <div class="showcase-slide" data-slide="3">
+          <div class="showcase-slide" data-slide="4">
             <div class="showcase-text">
               <div class="section-label">Trends<a class="anchor-link" href="#feature-trends" aria-label="Copy link to the Trends feature"></a></div>
               <h3>Spot what's moving, fast</h3>
@@ -2292,7 +2396,32 @@
             </div>
           </div>
 
-          <div class="showcase-slide" data-slide="4">
+          <div class="showcase-slide" data-slide="5">
+            <div class="showcase-text">
+              <div class="slide-badge slide-badge--new">New in v0.10</div>
+              <div class="section-label">Budgets &amp; forecast<a class="anchor-link" href="#feature-budgets" aria-label="Copy link to the Budgets feature"></a></div>
+              <h3>Budgets that know where the month is heading</h3>
+              <p>Give a team, an account or a service a monthly budget. Each one is checked against a month-end forecast, so a budget reads <strong>at risk</strong> or <strong>forecast over</strong> while there is still time to act. Suggest budgets drafts them for you from what each value cost in recent months.</p>
+              <p class="showcase-more">Also: <a href="screenshots/budgets-pacing.png" data-lightbox title="CostGoblin pacing chart for one budget: the month&rsquo;s spend so far, the forecast and its likely range, the month before, and the budget as a line">the pacing chart</a> &middot; <a href="screenshots/budgets-suggest.png" data-lightbox title="CostGoblin Suggest budgets dialog: a proposed monthly budget for each of the ten costliest services, from their average month plus 10%">Suggest budgets</a></p>
+            </div>
+            <div class="showcase-img">
+              <a href="screenshots/budgets.png" data-lightbox><img src="screenshots/budgets.png" alt="CostGoblin budgets page: one card per service with the spend so far, the month-end forecast, its likely range and a standing such as At risk or Forecast over budget" width="1440" height="900" loading="lazy"></a>
+            </div>
+          </div>
+
+          <div class="showcase-slide" data-slide="6">
+            <div class="showcase-text">
+              <div class="slide-badge slide-badge--new">New in v0.10</div>
+              <div class="section-label">Commitments<a class="anchor-link" href="#feature-commitments" aria-label="Copy link to the Commitments feature"></a></div>
+              <h3>Are your reservations and savings plans paying off?</h3>
+              <p>Findings tells you what to buy. This page tells you how what you already bought performs: coverage, utilization, unused commitment and effective savings rate over any date range. Split coverage by service, account or tag, and open each reservation or savings plan to see what it cost, what went unused and what it saved.</p>
+            </div>
+            <div class="showcase-img">
+              <a href="screenshots/commitments.png" data-lightbox><img src="screenshots/commitments.png" alt="CostGoblin commitments page: effective savings rate, net savings, coverage, utilization and unused commitment, with charts of covered usage and of used against unused commitment cost" width="1440" height="900" loading="lazy"></a>
+            </div>
+          </div>
+
+          <div class="showcase-slide" data-slide="7">
             <div class="showcase-text">
               <div class="section-label">Tags (Missing)<a class="anchor-link" href="#feature-tags" aria-label="Copy link to the Tags feature"></a></div>
               <h3>Find untagged spend instantly</h3>
@@ -2303,7 +2432,7 @@
             </div>
           </div>
 
-          <div class="showcase-slide" data-slide="5">
+          <div class="showcase-slide" data-slide="8">
             <div class="showcase-text">
               <div class="section-label">Cost Optimization<a class="anchor-link" href="#feature-optimization" aria-label="Copy link to the Optimization feature"></a></div>
               <h3>Actionable savings, ranked</h3>
@@ -2314,7 +2443,7 @@
             </div>
           </div>
 
-          <div class="showcase-slide" data-slide="6">
+          <div class="showcase-slide" data-slide="9">
             <div class="showcase-text">
               <div class="section-label">Explorer<a class="anchor-link" href="#feature-explorer" aria-label="Copy link to the Explorer feature"></a></div>
               <h3>Drill into every line item</h3>
@@ -2325,11 +2454,23 @@
             </div>
           </div>
 
-          <div class="showcase-slide" data-slide="7">
+          <div class="showcase-slide" data-slide="10">
+            <div class="showcase-text">
+              <div class="slide-badge slide-badge--new">New in v0.10</div>
+              <div class="section-label">Data sources<a class="anchor-link" href="#feature-sources" aria-label="Copy link to the Sources feature"></a></div>
+              <h3>AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</h3>
+              <p>Sync FOCUS&nbsp;1.2 exports from S3 and Cloud Storage, or point CostGoblin at a folder of FOCUS files: a downloaded Azure Cost Management export, or any other vendor&rsquo;s. Amounts show in the currency you are billed in, and a workspace that mixes AWS in dollars with Google Cloud in another currency is <strong>totalled in US dollars</strong>, at the exchange rate in Google&rsquo;s own export.</p>
+            </div>
+            <div class="showcase-img">
+              <a href="screenshots/sources.png" data-lightbox><img src="screenshots/sources.png" alt="CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files" width="1440" height="900" loading="lazy"></a>
+            </div>
+          </div>
+
+          <div class="showcase-slide" data-slide="11">
             <div class="showcase-text">
               <div class="section-label">MCP Server<a class="anchor-link" href="#feature-mcp-server" aria-label="Copy link to the MCP Server feature"></a></div>
               <h3>Talk to your costs with AI</h3>
-              <p>Connect any AI assistant via the Model Context Protocol. 10 tools let agents query costs, explore trends, and drill into details — all backed by your local DuckDB data.</p>
+              <p>Connect any AI assistant via the Model Context Protocol. 15 tools let agents query costs, explore trends, check budgets and forecasts, and drill into details — all backed by your local DuckDB data.</p>
             </div>
             <div class="showcase-terminal">
               <div class="terminal-bar">
@@ -2344,8 +2485,10 @@
                 <div class="terminal-line"><span class="t-tool">query_costs</span> <span class="t-desc">Breakdown by any dimension</span></div>
                 <div class="terminal-line"><span class="t-tool">query_trends</span> <span class="t-desc">Period-over-period changes</span></div>
                 <div class="terminal-line"><span class="t-tool">query_daily_costs</span> <span class="t-desc">Time series by group</span></div>
+                <div class="terminal-line"><span class="t-tool">get_spend_forecast</span> <span class="t-desc">Where the month will end</span></div>
+                <div class="terminal-line"><span class="t-tool">get_budgets</span> <span class="t-desc">Budgets against the forecast</span></div>
                 <div class="terminal-line"><span class="t-tool">run_sql</span> <span class="t-desc">Ad-hoc SQL with pre-built costs CTE</span></div>
-                <div class="t-more">...and 5 more tools</div>
+                <div class="t-more">...and 8 more tools</div>
               </div>
             </div>
           </div>
@@ -2355,8 +2498,10 @@
       <div class="showcase-plus" data-animate>
         <div class="showcase-plus-label">Plus</div>
         <ul class="showcase-plus-list">
-          <li><span class="dot"></span> S3 billing sync to local Parquet</li>
+          <li><span class="dot"></span> S3 and Cloud Storage sync to local Parquet</li>
           <li><span class="dot"></span> Multi-account AWS org tree</li>
+          <li><span class="dot"></span> Month-end forecast on any dashboard</li>
+          <li><span class="dot"></span> Mixed currencies totalled in US dollars</li>
           <li><span class="dot"></span> CSV export &amp; YAML dashboard sharing</li>
           <li><span class="dot"></span> Offline-first, zero servers</li>
         </ul>
@@ -2368,7 +2513,7 @@
   <section class="download" id="download">
     <div class="container">
       <div class="section-label">Download<a class="anchor-link" href="#download" aria-label="Copy link to the Download section"></a></div>
-      <div class="section-title">Get CostGoblin<span id="version-download" style="display:none"></span></div>
+      <h2 class="section-title">Get CostGoblin<span id="version-download" style="display:none"></span></h2>
       <div class="download-grid">
 
         <!-- macOS -->
@@ -2422,8 +2567,8 @@
   <section class="get-started" id="get-started">
     <div class="container">
       <div class="section-label">Get started<a class="anchor-link" href="#get-started" aria-label="Copy link to the Setup section"></a></div>
-      <div class="section-title">Connect your billing data</div>
-      <p class="integration-intro">CostGoblin reads FOCUS&nbsp;1.2 exports straight from your own cloud storage. Nothing leaves your machine, and no third party ever sees your bill. Pick your cloud for the setup guide.</p>
+      <h2 class="section-title">Connect your billing data</h2>
+      <p class="integration-intro">CostGoblin reads FOCUS&nbsp;1.2 exports straight from your own cloud storage, or from a folder on your machine. Nothing leaves it, and no third party ever sees your bill. Pick your cloud for the setup guide.</p>
 
       <div class="integration-choice">
         <a href="#get-started-aws" class="integration-card" aria-haspopup="dialog">
@@ -2448,7 +2593,7 @@
           <span class="integration-card-cta">Setup guide &rarr;</span>
         </a>
 
-        <div class="integration-card integration-card--soon" aria-disabled="true">
+        <a href="#get-started-azure" class="integration-card" aria-haspopup="dialog">
           <svg class="integration-card-mark" viewBox="0 0 96 96" aria-hidden="true">
             <defs>
               <linearGradient id="lp-azure-body" x1="-1032.172" x2="-1059.213" y1="145.312" y2="65.426" gradientTransform="matrix(1 0 0 -1 1075 158)" gradientUnits="userSpaceOnUse">
@@ -2467,10 +2612,11 @@
             <path fill="url(#lp-azure-fold)" d="M66.595 9.364a4.145 4.145 0 0 0-3.928-2.82H33.648a4.146 4.146 0 0 1 3.928 2.82l25.184 74.62a4.146 4.146 0 0 1-3.928 5.472h29.02a4.146 4.146 0 0 0 3.927-5.472z"/>
           </svg>
           <span class="integration-card-name">Azure Integration</span>
-          <span class="integration-card-sub">FOCUS 1.2 export &rarr; Blob Storage</span>
-          <span class="integration-card-cta integration-card-cta--soon">Coming soon</span>
-        </div>
+          <span class="integration-card-sub">FOCUS export &rarr; a folder on your machine</span>
+          <span class="integration-card-cta">Setup guide &rarr;</span>
+        </a>
       </div>
+      <p class="integration-other">Another vendor? Any folder of FOCUS&nbsp;1.2 files works, as Parquet, CSV or gzipped CSV: in <strong>Data &amp; Sync</strong>, choose <strong>Add Provider</strong>, then <strong>Open a folder of FOCUS 1.2 files</strong>.</p>
     </div>
   </section>
 
@@ -2478,22 +2624,22 @@
   <section class="roadmap" id="roadmap">
     <div class="container">
       <div class="section-label">Roadmap<a class="anchor-link" href="#roadmap" aria-label="Copy link to the Roadmap section"></a></div>
-      <div class="section-title">What's next</div>
+      <h2 class="section-title">What's next</h2>
       <div class="roadmap-grid">
         <div class="roadmap-card in-progress" data-animate>
           <div class="roadmap-badge in-progress">In progress</div>
           <h4>Multi-cloud</h4>
-          <p>GCP billing lands alongside AWS in v0.7 &mdash; FOCUS&nbsp;1.2 from BigQuery via Cloud Storage. Azure next. One interface for all your cloud spend.</p>
+          <p>AWS and Google Cloud sync from your own storage. Since v0.10, Azure and any other FOCUS&nbsp;1.2 vendor load from a folder of export files. One interface for all your cloud spend.</p>
         </div>
-        <div class="roadmap-card" data-animate>
-          <div class="roadmap-badge">Planned</div>
+        <div class="roadmap-card shipped" data-animate>
+          <div class="roadmap-badge shipped">Shipped in v0.10</div>
           <h4>Anomaly detection</h4>
-          <p>Automatic alerts when spending deviates from historical patterns. Catch surprises before the bill lands.</p>
+          <p>The <a href="#feature-digest">Digest</a> flags days that cost far more or less than usual, and notifies you when a sync finds new ones. Catch surprises before the bill lands.</p>
         </div>
-        <div class="roadmap-card" data-animate>
-          <div class="roadmap-badge">Planned</div>
+        <div class="roadmap-card shipped" data-animate>
+          <div class="roadmap-badge shipped">Shipped in v0.10</div>
           <h4>Team budgets</h4>
-          <p>Set spending targets per team, product, or environment. Track burn rate against budget in real time.</p>
+          <p>Monthly <a href="#feature-budgets">budgets</a> per team, account or service, each checked against a month-end forecast.</p>
         </div>
         <div class="roadmap-card" data-animate>
           <div class="roadmap-badge">Planned</div>
@@ -2850,6 +2996,56 @@ gcloud auth application-default login
     </div>
   </div>
 
+  <div class="provider-modal" id="get-started-azure" role="dialog" aria-modal="true" aria-labelledby="get-started-azure-title">
+    <div class="provider-modal-panel">
+      <button type="button" class="provider-modal-close" aria-label="Close">&times;</button>
+      <div class="provider-modal-head">
+        <h3 id="get-started-azure-title">Set up your Azure cost export</h3>
+        <a class="anchor-link" href="#get-started-azure" aria-label="Copy link to the Azure setup guide"></a>
+        <span class="provider-modal-sub">FOCUS export &rarr; a folder on your machine</span>
+      </div>
+
+      <div class="get-started-steps">
+
+        <div class="step" id="get-started-azure-export">
+          <div class="step-header">
+            <span class="step-num">1</span>
+            <h4>Create the FOCUS export</h4>
+            <a class="anchor-link" href="#get-started-azure-export" aria-label="Copy link to the step &ldquo;Create the FOCUS export&rdquo;"></a>
+          </div>
+          <p>In the Azure portal: <strong>Cost Management</strong> &rarr; <strong>Exports</strong> &rarr; <strong>Create</strong>, and pick the <strong>Cost and usage details (FOCUS)</strong> template. Choose the newest FOCUS version on offer, <strong>Parquet</strong> or <strong>CSV</strong> as the format, and a storage account, container and directory to write to.</p>
+          <div class="step-note">Microsoft's walkthrough: <a href="https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-improved-exports" target="_blank" rel="noopener">Create and manage Cost Management exports</a>. FOCUS exports aren't offered at the management group scope, so create one per billing account or subscription.</div>
+        </div>
+
+        <div class="step" id="get-started-azure-download">
+          <div class="step-header">
+            <span class="step-num">2</span>
+            <h4>Download the export folder</h4>
+            <a class="anchor-link" href="#get-started-azure-download" aria-label="Copy link to the step &ldquo;Download the export folder&rdquo;"></a>
+          </div>
+          <p>CostGoblin reads the export from a folder on your machine. Download the export's directory from the storage account with Azure Storage Explorer, or with <em>azcopy</em>:</p>
+          <div class="code-block">
+azcopy login
+azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.windows.net/<span class="code-file">container</span>/<span class="code-dir">directory</span>" \
+  <span class="code-dir">~/exports/azure</span> --recursive
+          </div>
+          <div class="step-note">Run the same command again whenever you want newer data. Keep the folders as Azure writes them: CostGoblin reads any layout, and when an export keeps one folder per run it reads only the latest run of each month.</div>
+        </div>
+
+        <div class="step" id="get-started-azure-connect">
+          <div class="step-header">
+            <span class="step-num">3</span>
+            <h4>Connect CostGoblin</h4>
+            <a class="anchor-link" href="#get-started-azure-connect" aria-label="Copy link to the step &ldquo;Connect CostGoblin&rdquo;"></a>
+          </div>
+          <p>In <strong>Data &amp; Sync</strong>, choose <strong>Add Provider</strong> &rarr; <strong>Azure</strong>, pick the folder and press <strong>Check</strong>: the wizard lists the billing periods and the currency it found. Then sync. No Azure credential is asked for, since CostGoblin only reads the files.</p>
+          <div class="step-note">Azure support is new in v0.10. It reads a downloaded export; syncing straight from Blob Storage isn't built yet. If your export doesn't load as expected, <a href="https://github.com/etiennechabert/cost-goblin/issues/532" target="_blank" rel="noopener">tell us on GitHub</a>.</div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
   <div class="lightbox" id="lightbox">
     <button class="lightbox-close" aria-label="Close">&times;</button>
     <img id="lightbox-img" src="" alt="">
@@ -2868,7 +3064,7 @@ gcloud auth application-default login
       link.addEventListener('click', (e) => {
         e.preventDefault();
         lightboxImg.src = link.href;
-        lightboxImg.alt = link.querySelector('img')?.alt || '';
+        lightboxImg.alt = link.querySelector('img')?.alt || link.title || '';
         lightbox.classList.add('open');
         document.body.style.overflow = 'hidden';
       });
