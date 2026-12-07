@@ -73,7 +73,7 @@ describe('costgoblin.com anchors', () => {
 
   it('anchors each setup guide, opened from its card, and each of its steps', () => {
     const guides = [...page.querySelectorAll('.provider-modal')];
-    expect(guides.map((guide) => guide.id)).toEqual(['get-started-aws', 'get-started-gcp']);
+    expect(guides.map((guide) => guide.id)).toEqual(['get-started-aws', 'get-started-gcp', 'get-started-azure']);
     for (const guide of guides) {
       expect(page.querySelector(`a.integration-card[href="#${guide.id}"]`), guide.id).not.toBeNull();
       // Beside the title rather than in it, which would put "Copy link" in the dialog's name.
@@ -103,6 +103,18 @@ describe('costgoblin.com anchors', () => {
     // The setup wizard's "GCP setup guide" link, in every release since v0.7.
     expect(links.map((link) => link.anchor)).toContain('get-started-gcp');
     for (const { file, anchor } of links) expect(ids, `${file} links #${anchor}`).toContain(anchor);
+  });
+});
+
+describe('costgoblin.com icons', () => {
+  it('are square: Google shows no other favicon in its results, and a home screen stretches one that is not', () => {
+    const icons = [...page.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')];
+    expect(icons.map((icon) => icon.getAttribute('rel'))).toEqual(['icon', 'apple-touch-icon']);
+    for (const icon of icons) {
+      const png = readFileSync(join(repoRoot, 'docs', icon.getAttribute('href')));
+      // A PNG's header holds its width, then its height.
+      expect(png.readUInt32BE(16), icon.getAttribute('href')).toBe(png.readUInt32BE(20));
+    }
   });
 });
 
@@ -321,7 +333,44 @@ describe('costgoblin.com feature tabs follow the URL', () => {
     document
       .getElementById('feature-trends')
       .dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    expect(window.location.hash).toBe('#feature-tags');
+    expect(window.location.hash).toBe('#feature-budgets');
+  });
+
+  it('lays the tabs out in whole rows, each tab with the slide at its place', () => {
+    const { document } = loadPage();
+    const tabs = [...document.querySelectorAll('.showcase-tab')];
+    const slides = [...document.querySelectorAll('.showcase-slide')];
+    // The script pairs tabs and slides by position, and the styles break the row every six tabs.
+    expect(tabs.length % 6).toBe(0);
+    expect(slides.map((slide) => slide.dataset.slide)).toEqual(tabs.map((tab) => tab.dataset.slide));
+    expect(tabs.map((tab) => tab.dataset.slide)).toEqual(tabs.map((_, i) => String(i)));
+  });
+
+  it('opens a screenshot linked from a slide\'s text, described by the link', () => {
+    const { document } = loadPage();
+    const links = [...document.querySelectorAll('.showcase-more a[data-lightbox]')];
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect(existsSync(join(repoRoot, 'docs', link.getAttribute('href'))), link.getAttribute('href')).toBe(true);
+      link.click();
+      expect(document.getElementById('lightbox').classList).toContain('open');
+      expect(document.getElementById('lightbox-img').getAttribute('alt')).toBe(link.title);
+      expect(link.title).not.toBe('');
+    }
+  });
+
+  it('stops the rotation when a slide\'s screenshot opens, so the slide is still there when it closes', () => {
+    const { window, document, intervals, reveal } = loadPage();
+    const gallery = document.querySelector('.showcase-gallery');
+    reveal(gallery);
+    expect(intervals).toContain(6000);
+
+    document.querySelector('.showcase-slide.is-active a[data-lightbox]').click();
+    expect(document.getElementById('lightbox').classList).toContain('open');
+    // The lightbox covers the gallery, so the pointer leaves it: that would restart a rotation that wasn't stopped.
+    intervals.length = 0;
+    gallery.dispatchEvent(new window.MouseEvent('mouseleave'));
+    expect(intervals).not.toContain(6000);
   });
 });
 
