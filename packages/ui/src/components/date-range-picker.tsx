@@ -13,7 +13,7 @@ import {
   periodStart,
   widenToPeriods,
 } from '@costgoblin/core/browser';
-import { daysAgo, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD, getLastYear, previousCalendarPeriod, shiftDay } from '../lib/dates.js';
+import { daysAgo, daysBeforePeriod, getThisMonth, getLastMonth, getCurrentQuarter, getLastQuarter, getYTD, getLastYear, previousCalendarPeriod, shiftDay } from '../lib/dates.js';
 import type { CalendarPeriod } from '../lib/dates.js';
 import { shouldAutoSwitchToHourly } from '../lib/drag-select.js';
 import { useHourlyRetentionDays } from '../hooks/use-hourly-configured.js';
@@ -188,9 +188,20 @@ interface DateRangePickerProps {
   readonly granularity: Granularity;
   /** `lastNDays` is set when a "Last N days" preset was picked, so a consumer
    *  can keep that window relative (e.g. to a lag it lets the user edit).
-   *  `calendarPeriod` is set when "This month", "This quarter" or "This year"
-   *  was picked and the range stops before the period's last day. */
+   *  `calendarPeriod` is set when the range stops before the last day of the
+   *  period that was picked: "This month", "This quarter" or "This year", or
+   *  a custom range that ends in the future (see `allowFutureEnd`). */
   readonly onChange: (range: DateRange, granularity: Granularity, lastNDays?: number, calendarPeriod?: CalendarPeriod) => void;
+  /** Lets a Daily or Hourly custom range end after the newest day with data.
+   *  The range reported still stops at that day, like the queries it runs,
+   *  and `calendarPeriod` carries the days picked. For a view whose widgets
+   *  project a period to its last day; it passes `calendarPeriod` back. */
+  readonly allowFutureEnd?: boolean;
+  /** The period `value` is the start of, as `onChange` last reported it for
+   *  this value. With it the picker shows a custom range's own last day,
+   *  tells that range from a preset with the same days so far, and keeps the
+   *  period when a mode switch leaves the days as they are. */
+  readonly calendarPeriod?: CalendarPeriod | undefined;
   /** For views that only read the daily tier: hides the Daily/Hourly toggle,
    *  and the presets that default to hourly (Last 7 days) pick daily. */
   readonly hideHourly?: boolean;
@@ -237,7 +248,7 @@ export function getDefaultDateRange(lagDays: number = DEFAULT_LAG_DAYS): DateRan
   return lastNDaysRange(30, lagDays);
 }
 
-export function DateRangePicker({ value, granularity, onChange, hideHourly, lagDays = DEFAULT_LAG_DAYS, compareEnabled, onCompareChange }: DateRangePickerProps) {
+export function DateRangePicker({ value, granularity, onChange, hideHourly, lagDays = DEFAULT_LAG_DAYS, compareEnabled, onCompareChange, allowFutureEnd, calendarPeriod }: DateRangePickerProps) {
   const hourlyRetentionDays = useHourlyRetentionDays();
   const hourlyAvailable = hideHourly !== true && hourlyRetentionDays !== null;
   const oldestDaily = useOldestDailyPeriod(granularity === 'monthly');
@@ -275,6 +286,15 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
     return calendar !== undefined && calendar.period.end > range.end ? calendar : undefined;
   }
 
+  /** Whether `value` is this preset's range. A view that reports the period
+   *  its range is the start of also tells a custom range that ends in the
+   *  future from the preset with the same days so far. */
+  function isPresetRange(preset: Preset): boolean {
+    const range = getPresetRange(preset);
+    if (value.start !== range.start || value.end !== range.end || granularity !== resolveGranularity(range, preset.granularity)) return false;
+    return calendarPeriod === undefined || calendarPeriodOf(preset, range)?.period.end === calendarPeriod.period.end;
+  }
+
   function isPresetAvailable(preset: Preset): boolean {
     const range = getPresetRange(preset);
     return range.start <= latestDate && range.start <= range.end;
@@ -289,23 +309,23 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
   }
 
   const hasHourBounds = value.startHour !== undefined && value.endHour !== undefined;
+  // The last day of a custom range that ends in the future, which `value`
+  // stops short of.
+  const pickedEnd = calendarPeriod !== undefined && !isPeriodGranularity(granularity) ? calendarPeriod.period.end : value.end;
+  // The second click of a custom range may land after the newest day with
+  // data. The first may not: a range that starts there has nothing to show.
+  const pickingFutureEnd = allowFutureEnd === true && !isPeriodGranularity(granularity)
+    && draftRange?.from !== undefined && draftRange.to === undefined;
 
   function getActiveLabel(): string {
     if (hasHourBounds && value.startHour !== undefined && value.endHour !== undefined) {
       const base = `${formatHourBound(value.startHour)} → ${formatHourBound(value.endHour)}`;
       return compareEnabled === true ? `${base} vs prev` : base;
     }
-    let label: string | undefined;
-    for (const preset of presets) {
-      const range = getPresetRange(preset);
-      if (value.start === range.start && value.end === range.end && granularity === resolveGranularity(range, preset.granularity)) {
-        label = preset.label;
-        break;
-      }
-    }
+    const label = presets.find(isPresetRange)?.label;
     const base = label ?? (isPeriodGranularity(granularity)
       ? `${formatPeriodLabel(value.start, granularity)} – ${formatPeriodLabel(value.end, granularity)}`
-      : `${value.start} → ${value.end}`);
+      : `${value.start} → ${pickedEnd}`);
     return compareEnabled === true ? `${base} vs prev` : base;
   }
 
@@ -333,6 +353,14 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
     // active hour bounds no longer apply. Weekly and Monthly stretch the days
     // to whole periods.
     const picked = isPeriodGranularity(granularity) ? widenToPeriods(range, granularity) : range;
+    if (allowFutureEnd === true && !isPeriodGranularity(granularity) && picked.end > latestDate) {
+      // A range that starts after the newest day has nothing to show. The
+      // calendar does not offer one: a first click there is disabled.
+      if (picked.start > latestDate) return;
+      const shown = { start: picked.start, end: latestDate };
+      onChange(shown, resolveGranularity(shown, granularity), undefined, { period: picked, previous: daysBeforePeriod(picked) });
+      return;
+    }
     onChange(picked, resolveGranularity(picked, granularity));
   }
 
@@ -359,13 +387,16 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
   function handleGranularityToggle(next: Granularity) {
     if (next === granularity) return;
     if (next === 'hourly' && !hourlyAvailable) return;
-    onChange(switchGranularity(value, granularity, next, { newestDay: latestDate, hourlyRetentionDays }), next);
+    const range = switchGranularity(value, granularity, next, { newestDay: latestDate, hourlyRetentionDays });
+    // Daily to Hourly and back keeps the days, and with them the period they
+    // are the start of.
+    const samePeriod = calendarPeriod !== undefined && range.start === value.start && range.end === value.end && range.startHour === undefined;
+    if (samePeriod) onChange(range, next, undefined, calendarPeriod);
+    else onChange(range, next);
   }
 
   function isActivePreset(preset: Preset): boolean {
-    if (hasHourBounds) return false;
-    const range = getPresetRange(preset);
-    return value.start === range.start && value.end === range.end && granularity === resolveGranularity(range, preset.granularity);
+    return !hasHourBounds && isPresetRange(preset);
   }
 
   return (
@@ -466,7 +497,7 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
                   </div>
                   <div className="flex items-center gap-1">
                     <span className="text-text-muted">To</span>
-                    <span className="font-medium text-text-secondary">{value.end}</span>
+                    <span className="font-medium text-text-secondary">{pickedEnd}</span>
                   </div>
                 </div>
                 {granularity === 'monthly' ? (
@@ -480,23 +511,29 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
                     mode="range"
                     required={false}
                     resetOnSelect
-                    selected={draftRange ?? { from: parseDay(value.start), to: parseDay(value.end) }}
+                    selected={draftRange ?? { from: parseDay(value.start), to: parseDay(pickedEnd) }}
                     onSelect={handleRangeSelect}
                     defaultMonth={parseDay(value.end)}
-                    disabled={(date) => formatDay(date) > latestDate}
+                    disabled={(date) => !pickingFutureEnd && formatDay(date) > latestDate}
+                    // The month arrows are absolutely positioned with no
+                    // positioned ancestor but the popover, where they sit over
+                    // the middle rows' first and last days: anchor them to the
+                    // calendar, on the caption row, and above the caption,
+                    // which spans the row and would take their clicks.
+                    className="relative [&_nav_button]:top-3 [&_nav_button]:z-10 [&_nav_button:first-child]:left-3 [&_nav_button:last-child]:right-3"
                     {...(granularity === 'weekly' ? {
                       ISOWeek: true,
                       showWeekNumber: true,
-                      // The month arrows are absolutely positioned with no
-                      // positioned ancestor but the popover: anchor them to the
-                      // calendar, on the caption row, so they stay clear of the
-                      // week-number and Sunday columns.
-                      className: 'relative [&_nav_button]:top-3 [&_nav_button:first-child]:left-3 [&_nav_button:last-child]:right-3',
                       modifiers: { weekHighlight: draftWeeks ?? [] },
                       modifiersClassNames: { weekHighlight: '[&:not([aria-selected])]:bg-accent/20 rounded-md' },
                     } : {})}
                     autoFocus
                   />
+                )}
+                {allowFutureEnd === true && !isPeriodGranularity(granularity) && (
+                  <p className="px-3 pt-1 text-[10px] leading-snug text-text-muted">
+                    Pick a start day, then an end day. An end in the future projects the spend up to it.
+                  </p>
                 )}
               </div>
             )}

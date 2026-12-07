@@ -385,6 +385,25 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
     await waitFor(() => { expect(previous()).toEqual({ start: '2026-02-12', end: '2026-02-26' }); });
   });
 
+  it('projects a custom range that ends in the future to its last day', async () => {
+    // Pinned to March 15, lag 2: the newest day with data is March 13.
+    const { api, user } = renderView(view([{ id: 'pacing', type: 'burndown', size: 'large' }]));
+    await waitFor(() => { expect(api.forecastCalls.at(-1)?.dateRange).toEqual({ start: DEFAULT_START, end: DEFAULT_END }); });
+
+    await user.click(screen.getByRole('button', { name: /Last 30 days/ }));
+    await user.click(screen.getByText('Custom range…'));
+    await user.click(screen.getByRole('button', { name: /March 2nd, 2026/ }));
+    await user.click(screen.getByRole('button', { name: /March 25th, 2026/ }));
+
+    // The widgets read the days there are; the burndown paces the 24 picked,
+    // against the 24 before them.
+    await waitFor(() => { expect(api.forecastCalls.at(-1)?.dateRange).toEqual({ start: '2026-03-02', end: '2026-03-25' }); });
+    const last = (origin: string): unknown => api.dailyCalls.filter(c => c.origin === origin).at(-1)?.dateRange;
+    await waitFor(() => { expect(last('widget:burndown')).toEqual({ start: '2026-03-02', end: '2026-03-13' }); });
+    await waitFor(() => { expect(last('widget:burndown/prev')).toEqual({ start: '2026-02-06', end: '2026-03-01' }); });
+    expect(screen.getByRole('button', { name: /2026-03-02 → 2026-03-25/ })).toBeDefined();
+  });
+
   it('shows the dashboard as configured when the dimensions fail to load', async () => {
     class NoDimensionsApi extends ViewApi {
       override getDimensions(): Promise<Dimension[]> {

@@ -73,7 +73,7 @@ const QUESTION_VIEWS: readonly Omit<ViewSpec, 'builtIn'>[] = [
   {
     id: 'spend-pacing',
     name: 'Spend pacing',
-    description: 'Cumulative spend against the previous period and the daily run rate behind it. Pick This month, This quarter or This year to project where it lands',
+    description: 'Cumulative spend against the previous period and the daily run rate behind it. A range that ends in the future, such as This month or a custom range, is projected to its last day',
     rows: [
       {
         widgets: [

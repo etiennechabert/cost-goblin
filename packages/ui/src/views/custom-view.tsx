@@ -336,6 +336,8 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
             lagDays={lagDays}
             compareEnabled={compareEnabled}
             onCompareChange={setCompareEnabled}
+            allowFutureEnd
+            calendarPeriod={calendarPeriod}
           />
         </div>
       </div>

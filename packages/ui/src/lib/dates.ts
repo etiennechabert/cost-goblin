@@ -160,15 +160,22 @@ export function getLastYear(): { start: DateString; end: DateString } {
   };
 }
 
-/** A calendar period (a month, a quarter, a year) that the picked range is
- *  the start of, and the period of the same kind just before it. The date
- *  picker reports it with "This month", "This quarter" and "This year", whose
- *  ranges stop at the newest day with data: the range alone does not say which
- *  of the three it is (in February, This quarter and This year are the same
- *  days). */
+/** A period that the picked range is the start of, and the period to compare
+ *  it with. The date picker reports one with a range that stops at the newest
+ *  day with data while the period goes on:
+ *  - "This month", "This quarter" and "This year", with the month, quarter or
+ *    year before. The range alone does not say which of the three it is (in
+ *    February, This quarter and This year are the same days).
+ *  - a custom range whose last day is in the future, with the days just
+ *    before it, as many as it holds. */
 export interface CalendarPeriod {
   readonly period: { readonly start: DateString; readonly end: DateString };
   readonly previous: { readonly start: DateString; readonly end: DateString };
+}
+
+/** The days just before `period`, as many as it holds. */
+export function daysBeforePeriod(period: { readonly start: string; readonly end: string }): { start: DateString; end: DateString } {
+  return { start: shiftDay(period.start, -daysBetween(period.start, period.end)), end: shiftDay(period.start, -1) };
 }
 
 /** The calendar period of `months` months just before the one starting on

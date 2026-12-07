@@ -55,12 +55,14 @@ export function BurndownWidget({ spec, dateRange, previousDateRange, calendarPer
   const budget = spec.type === 'burndown' ? spec.budget : undefined;
   const fk = filtersKey(globalFilters);
 
-  // "This month" reaches the widget cut at the newest day the freshness lag
-  // allows. Its pacing is the whole month's: the axis runs to the month's last
-  // day, the forecast says where it ends, and it is compared with last month.
-  // Any other range is paced as picked, against the days just before it. A
-  // range zoomed to hours keeps the hour bounds of its comparison: the same
-  // hours before it, not the whole days they fall on.
+  // A range that ends in the future ("This month", or a custom range with a
+  // later end) reaches the widget cut at the newest day the freshness lag
+  // allows, with the period picked beside it. Its pacing is the whole
+  // period's: the axis runs to the period's last day, the forecast says where
+  // it ends, and it is compared with the period before. Any other range is
+  // paced as picked, against the days just before it. A range zoomed to hours
+  // keeps the hour bounds of its comparison: the same hours before it, not the
+  // whole days they fall on.
   const toDate = dateRange.startHour === undefined && calendarPeriod?.period.start === dateRange.start ? calendarPeriod : null;
   const periodEndDay = toDate?.period.end ?? dateRange.end;
   const comparison: DateRange = toDate === null ? previousDateRange : toDate.previous;
