@@ -42,6 +42,14 @@ describe('validateBudgets', () => {
     expect(Object.keys(validateBudgets(raw, new Set(['tag_user_team'])).budgets[0]?.filters ?? {})).toEqual(['tag_user_team']);
   });
 
+  it('keeps a filter whose key is a property every object has, for the budget to report it as unknown', () => {
+    // Assigned to a plain object, `__proto__` would set its prototype and the
+    // budget would read as one for the whole bill.
+    const filters: unknown = JSON.parse('{"__proto__": ["x"], "constructor": ["y"]}');
+    const [read] = validateBudgets({ budgets: [{ id: 'a', name: 'A', monthlyAmount: 1, filters }] }).budgets;
+    expect(Object.entries(read?.filters ?? {})).toEqual([['__proto__', ['x']], ['constructor', ['y']]]);
+  });
+
   it.each([
     ['a document that is not an object', [], 'budgets must be an object'],
     ['no budgets list', {}, 'budgets.budgets must be an array'],
@@ -58,6 +66,7 @@ describe('validateBudgets', () => {
     ['a filter that is not a list', { budgets: [{ id: 'a', name: 'A', monthlyAmount: 1, filters: { service: 'EC2' } }] }, 'budgets[0].filters.service must be an array'],
     ['a filter with no value', { budgets: [{ id: 'a', name: 'A', monthlyAmount: 1, filters: { service: [] } }] }, 'budgets[0].filters.service must list at least one value'],
     ['a filter value that is not a string', { budgets: [{ id: 'a', name: 'A', monthlyAmount: 1, filters: { service: [5] } }] }, 'budgets[0].filters.service[0] must be a string'],
+    ['a filter under the id a dimension had before a rename and the one it has now', { budgets: [{ id: 'a', name: 'A', monthlyAmount: 1, filters: { tag_user_team: ['x'], tag_team: ['y'] } }] }, 'budgets[0].filters names the dimension "tag_team" twice'],
     ['two budgets with one id', { budgets: [{ id: 'a', name: 'A', monthlyAmount: 1 }, { id: 'a', name: 'B', monthlyAmount: 2 }] }, 'budgets: two budgets share the id "a"'],
     ['more budgets than a workspace holds', { budgets: Array.from({ length: MAX_BUDGETS + 1 }, (_, i) => ({ id: String(i), name: 'A', monthlyAmount: 1 })) }, 'budgets.budgets holds more than 100 budgets'],
   ])('refuses %s', (_label, raw, message) => {

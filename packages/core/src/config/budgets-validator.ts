@@ -12,20 +12,29 @@ export const MAX_BUDGETS = 100;
 function validateFilters(raw: unknown, ctx: string, liveDimensionIds: ReadonlySet<string> | undefined): Budget['filters'] {
   if (raw === undefined || raw === null) return {};
   assertObject(raw, ctx);
-  const filters: Partial<Record<DimensionId, readonly TagValue[]>> = {};
+  // Collected in a Map, not assigned to an object: the ids come from a file
+  // that can be shared, and assigning the key `__proto__` sets the object's
+  // prototype, so that filter would vanish and the budget read as one for
+  // the whole bill.
+  const filters = new Map<DimensionId, readonly TagValue[]>();
   for (const [rawId, values] of Object.entries(raw)) {
     // A budget written before a dimension was renamed keeps reading (#515).
-    const id = migrateLegacyDimensionId(rawId, liveDimensionIds);
+    const id = asDimensionId(migrateLegacyDimensionId(rawId, liveDimensionIds));
     assertArray(values, `${ctx}.${id}`);
     if (values.length === 0) {
       throw new ConfigValidationError(`${ctx}.${id} must list at least one value`);
     }
-    filters[asDimensionId(id)] = values.map((value, i) => {
+    // An id from before a rename beside the one it became: neither list is
+    // the filter, so it is refused rather than one of them dropped.
+    if (filters.has(id)) {
+      throw new ConfigValidationError(`${ctx} names the dimension "${id}" twice`);
+    }
+    filters.set(id, values.map((value, i) => {
       assertString(value, `${ctx}.${id}[${String(i)}]`);
       return asTagValue(value);
-    });
+    }));
   }
-  return filters;
+  return Object.fromEntries(filters);
 }
 
 function validateBudget(raw: unknown, ctx: string, liveDimensionIds: ReadonlySet<string> | undefined): Budget {

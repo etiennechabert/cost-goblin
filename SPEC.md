@@ -846,10 +846,10 @@ A monthly amount for the whole bill or for part of it, checked each month agains
 - *Over budget*: the spend so far already is.
 
 **Where it shows:**
-- The Budgets page (top bar, next to Baselines): one card per budget with the spend so far, the forecast, the likely range and the standing; steps month by month into the past; adds, edits and deletes budgets. A budget whose filter names a dimension that has since been removed shows that on its own card, and the others still answer.
+- The Budgets page (top bar, next to Baselines): one card per budget with the spend so far, the forecast, the likely range and the standing; steps month by month into the past; adds, edits and deletes budgets. A budget whose filter names a dimension that has since been removed shows that on its own card, and the others still answer. The editor lists a filter on a dimension that was removed or turned off under the filter bar, which has no chip for it, with a button to take it out.
 - The MCP tool `get_budgets` (default: the month today is in). Budgets are created in the app only.
 
-A save refuses a filter on a dimension the workspace does not have. Budgets are not part of a sharing bundle yet. The burndown widget's own `budget` number (views.yaml) is separate: it is a line on one chart.
+A save refuses a filter on a dimension the workspace does not have. Budgets are not part of a sharing bundle yet, and a workspace created from a copy of another's config starts without them: the amounts belong to one bill. The burndown widget's own `budget` number (views.yaml) is separate: it is a line on one chart.
 
 Implementation: `packages/core/src/budgets/` (`budgetStanding`, `computeBudgetStatuses`) over `computeForecast`, behind `CostApi.getBudgets` / `saveBudgets` / `queryBudgetStatus`.
 

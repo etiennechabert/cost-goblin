@@ -32,7 +32,7 @@ const METHOD_NOTE = `*Forecast = spend so far + the median day of the last ${Str
   + 'A one-off charge that has not landed yet (a commitment purchase, a credit) is not predicted.*';
 
 /** The calendar month holding `day`. */
-export function monthOf(day: DateString): DateRange {
+function monthOf(day: DateString): DateRange {
   const [year, month] = [Number(day.slice(0, 4)), Number(day.slice(5, 7))];
   return {
     start: asDateString(`${day.slice(0, 7)}-01`),

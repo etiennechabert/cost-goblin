@@ -44,9 +44,15 @@ interface FilterBarProps {
    *  filter bar can show a "Reset defaults" affordance once the user's
    *  current selection has drifted away from the defaults. */
   defaults?: FilterMap | undefined;
+  /** A picker opened on a dimension with no filter ticks every value. With
+   *  this set, applying it with every value still ticked leaves the
+   *  dimension unfiltered, where it otherwise becomes a filter listing them
+   *  all. For filters that are kept (a budget's): the list would freeze the
+   *  values there are today, and leave out the ones that appear later. */
+  allTickedIsNoFilter?: boolean | undefined;
 }
 
-export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues, defaults }: Readonly<FilterBarProps>) {
+export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues, defaults, allTickedIsNoFilter }: Readonly<FilterBarProps>) {
   const [openDimId, setOpenDimId] = useState<DimensionId | null>(null);
   const [dropdown, setDropdown] = useState<DropdownState>({ status: 'closed' });
   const [search, setSearch] = useState('');
@@ -132,7 +138,10 @@ export function FilterBar({ dimensions, filters, onFilterChange, getFilterValues
   }
 
   function handleApply(dimId: DimensionId) {
-    if (draft.length === 0) {
+    const unfiltered = (filters[dimId] ?? []).length === 0;
+    const everyValueTicked = dropdown.status === 'ready' && dropdown.values.length === draft.length
+      && dropdown.values.every(v => draft.includes(v.value));
+    if (draft.length === 0 || (allTickedIsNoFilter === true && unfiltered && everyValueTicked)) {
       onFilterChange(withoutFilter(dimId));
     } else {
       onFilterChange({ ...filters, [dimId]: draft.map(v => asTagValue(v)) });

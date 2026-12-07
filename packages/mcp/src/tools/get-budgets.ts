@@ -1,6 +1,7 @@
 import { asDateString, computeBudgetStatuses, daysBefore, freshnessCutoff, logger, monthRange } from '@costgoblin/core';
 import type { Budget, BudgetMonthStatus, BudgetStanding } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
+import { redactHome } from '../formatters/neutralize.js';
 import type { Cell, Column, StructuredResult, Table } from '../formatters/result.js';
 import { readDailyTotals } from './get-spend-forecast.js';
 import { computeDataCoverage, resolveFormat, structuredToolResult } from './tool-helpers.js';
@@ -27,7 +28,9 @@ function scopeOf(budget: Budget): string {
 /** Budget, Scope, Budget amount, Spent, Forecast, Likely high, Forecast vs budget, Status. */
 function budgetRow(budget: Budget, status: BudgetMonthStatus): Cell[] {
   const head: Cell[] = [budget.name, scopeOf(budget), budget.monthlyAmount];
-  if (status.kind === 'error') return [...head, null, null, null, null, `Could not be read: ${status.message}`];
+  // The message is a query error, which can hold a local path: it gets the
+  // redaction toolError gives the errors that fail a whole call.
+  if (status.kind === 'error') return [...head, null, null, null, null, `Could not be read: ${redactHome(status.message)}`];
   const { forecast } = status;
   if (forecast.status === 'no-data') return [...head, null, null, null, null, STANDING_LABELS['no-data']];
   if (forecast.status === 'complete') {

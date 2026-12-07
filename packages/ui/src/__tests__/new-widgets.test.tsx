@@ -189,10 +189,13 @@ describe('burndown widget forecast', () => {
 
   it('paces This month over the whole month: projected to its last day, against last month', async () => {
     const api = new FlatDailyApi('2026-03-13');
-    renderBurndown(api, MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
+    const { container } = renderBurndown(api, MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
     // 13 days at $100, then 18 days left at the $100 median day.
     expect(await screen.findByText('Projected $3.1k · $100.00 over')).toBeDefined();
     expect(await screen.findByText('Projection')).toBeDefined();
+    // Days that all cost the same leave a range with no height: it has no
+    // outline, which would run along the dashed projection line.
+    await waitFor(() => { expect(container.querySelector('[data-testid="burndown-projection-range"]')?.getAttribute('stroke')).toBe('none'); });
     // The axis ends on the month's last day, and the comparison is February.
     expect(await screen.findByText('Mar 31')).toBeDefined();
     expect(api.rangeOf('widget:burndown')).toEqual(MARCH_TO_DATE);

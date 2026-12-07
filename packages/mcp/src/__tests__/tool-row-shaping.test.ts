@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asBucketPath, asDimensionId, asDollars, asProviderName, asTagValue, DEFAULT_PLACEHOLDER_PATTERNS } from '@costgoblin/core';
 import type { Budget, CostGoblinConfig, CostScopeConfig, DimensionsConfig } from '@costgoblin/core';
@@ -647,6 +647,22 @@ describe('get_budgets', () => {
       { budget: 'Compute', scope: 'service: EC2', monthly_budget: 2000, spent: 1860, forecast: 1860, likely_high: null, vs_budget: -140, status: 'Within budget' },
     ]);
     expect(result.notes).toEqual(['*The month is over: these are its actual totals, not forecasts.*']);
+  });
+
+  it("reports a budget that cannot be read on its own row, without the home directory of the error's path", async () => {
+    const base = withBudgets([budget('All', 3000), budget('Compute', 1500, 'EC2')]);
+    const ctx: McpContext = {
+      ...base.ctx,
+      runPreparedQuery: (sql, params) => (params.includes('EC2')
+        ? Promise.reject(new Error(`IO Error: Cannot open file "${homedir()}/data/aws/raw/daily-2026-02/a.parquet"`))
+        : base.ctx.runPreparedQuery(sql, params)),
+    };
+    const rowsOf = tableRows(json(await getBudgets(ctx, { format: 'json' })), 'Budgets');
+    expect(rowsOf[0]).toMatchObject({ budget: 'All', status: 'On track' });
+    expect(rowsOf[1]).toEqual({
+      budget: 'Compute', scope: 'service: EC2', monthly_budget: 1500, spent: null, forecast: null, likely_high: null, vs_budget: null,
+      status: 'Could not be read: IO Error: Cannot open file "~/data/aws/raw/daily-2026-02/a.parquet"',
+    });
   });
 
   it('says so when no budget is set, without a query', async () => {

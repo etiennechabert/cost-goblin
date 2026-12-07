@@ -1,21 +1,35 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Budget, Dimension, DimensionId, FilterMap } from '@costgoblin/core/browser';
 import { asDollars, MAX_BUDGET_NAME_LENGTH } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
+import { daysAgo } from '../lib/dates.js';
+import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
 import { FilterBar } from './filter-bar.js';
 import { TitledModal } from './titled-modal.js';
 import { Button } from './ui/button.js';
 
 const FIELD = 'w-full rounded-md border border-border bg-bg-primary px-3 py-1.5 text-sm text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
+/** How far back the filter pickers look for a dimension's values. Asked
+ *  without a range, the values are read from every billing period on disk,
+ *  which no rollup serves. */
+const FILTER_VALUES_DAYS = 90;
+
 /** A monthly amount as typed ("12,500", "$3000.50", "€ 3000"), or null when
  *  it is not an amount above zero. A leading currency sign is dropped: the
- *  amount is in the currency the workspace bills in, whatever sign is typed. */
+ *  amount is in the currency the workspace bills in, whatever sign is typed.
+ *  A comma counts only where it groups thousands: "2500,50" is a decimal
+ *  comma, and dropping it would read 250050. */
 export function parseMonthlyAmount(typed: string): number | null {
-  const cleaned = typed.trim().replace(/^\p{Sc}\s*/u, '').replaceAll(',', '');
-  if (!/^\d+(\.\d+)?$/.test(cleaned)) return null;
-  const amount = Number(cleaned);
+  const cleaned = typed.trim().replace(/^\p{Sc}\s*/u, '');
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(cleaned)) return null;
+  const amount = Number(cleaned.replaceAll(',', ''));
   return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
+/** The filters of the dimensions `keep` accepts. */
+function pickFilters(filters: FilterMap, keep: (dimensionId: string) => boolean): FilterMap {
+  return Object.fromEntries(Object.entries(filters).filter(([id]) => keep(id)));
 }
 
 /** Filters with every emptied dimension dropped: a budget's filter lists at
@@ -24,15 +38,44 @@ function withoutEmpty(filters: FilterMap): FilterMap {
   return Object.fromEntries(Object.entries(filters).filter(([, values]) => values !== undefined && values.length > 0));
 }
 
-/** The dialog that adds a budget (`initial` null) or edits one. `onSave`
- *  rejects with why a save failed, which the dialog shows and stays open on. */
+/** A filter on a dimension the filter bar has no chip for, with the button
+ *  that takes it out. The button is named "Remove <dimension>" by reference
+ *  to the row's text, not with an `aria-label`: a click's telemetry
+ *  breadcrumb records that attribute, and a tag's name is the user's own. */
+function UnlistedFilter({ dimensionId, values, onRemove }: Readonly<{
+  dimensionId: string;
+  values: readonly string[];
+  onRemove: () => void;
+}>) {
+  const nameId = useId();
+  const buttonId = useId();
+  return (
+    <li className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-xs text-text-secondary">
+      <span className="min-w-0 flex-1 break-words">
+        <span id={nameId} className="font-medium text-text-primary">{dimensionId}</span>
+        {': '}
+        {values.map(v => (v === '' ? EMPTY_VALUE_LABEL : v)).join(', ')}
+        <span className="block text-text-muted">This dimension is turned off or no longer exists.</span>
+      </span>
+      <Button id={buttonId} type="button" variant="ghost" size="sm" aria-labelledby={`${buttonId} ${nameId}`} onClick={onRemove}>
+        Remove
+      </Button>
+    </li>
+  );
+}
+
+/** The dialog that adds a budget (`initial` null) or edits one. `dimensions`
+ *  are the ones a filter can be picked on, null until they are known.
+ *  `onSave` rejects with why a save failed, which the dialog shows and stays
+ *  open on. */
 export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<{
   initial: Budget | null;
-  dimensions: readonly Dimension[];
+  dimensions: readonly Dimension[] | null;
   onSave: (budget: Budget) => Promise<void>;
   onClose: () => void;
 }>) {
   const api = useCostApi();
+  const formId = useId();
   const nameId = useId();
   const amountId = useId();
   const [name, setName] = useState(initial?.name ?? '');
@@ -41,16 +84,47 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const filterAreaRef = useRef<HTMLDivElement>(null);
 
   const trimmedName = name.trim();
   const parsedAmount = parseMonthlyAmount(amount);
   const nameError = trimmedName.length === 0 ? 'Give the budget a name.' : null;
   const amountError = parsedAmount === null ? 'Enter an amount above 0, such as 2500.' : null;
 
+  // The filter bar has a chip for each dimension it is given, and rebuilds the
+  // filters from those chips when one is cleared. A budget can also filter on
+  // a dimension it is not given: one turned off, or removed, since the budget
+  // was saved. Those are kept apart, listed under the bar, and stay until
+  // removed there: a save refuses a removed dimension, so there has to be a
+  // way to take its filter out.
+  const offeredIds = useMemo(() => new Set((dimensions ?? []).map(d => String(getDimensionId(d)))), [dimensions]);
+  const activeFilters = withoutEmpty(filters);
+  const unlisted = dimensions === null ? [] : Object.entries(activeFilters).filter(([id]) => !offeredIds.has(id));
+
+  function changeListedFilters(next: FilterMap): void {
+    setFilters(prev => ({ ...pickFilters(prev, id => !offeredIds.has(id)), ...next }));
+  }
+
+  // Escape in a filter picker's search box closes the picker, which the box
+  // does itself. The dialog listens for Escape too, on the document and in
+  // the capture phase, and would close with it, dropping what was typed. A
+  // listener on the window runs before the dialog's: marking the key handled
+  // there keeps the dialog open, and the key still reaches the search box.
+  useEffect(() => {
+    function keepDialogOpen(event: KeyboardEvent): void {
+      const { target } = event;
+      if (event.key !== 'Escape' || !(target instanceof HTMLInputElement) || target.type !== 'text') return;
+      if (filterAreaRef.current?.contains(target) === true) event.preventDefault();
+    }
+    globalThis.addEventListener('keydown', keepDialogOpen, true);
+    return () => { globalThis.removeEventListener('keydown', keepDialogOpen, true); };
+  }, []);
+
   function getFilterValues(dimensionId: DimensionId, currentFilters: FilterMap) {
     const plain: Record<string, readonly string[]> = {};
     for (const [id, values] of Object.entries(currentFilters)) if (values !== undefined) plain[id] = values;
-    return api.getFilterValues(dimensionId, plain, undefined, undefined, `budgets:filter:${dimensionId}`);
+    const recent = { start: daysAgo(FILTER_VALUES_DAYS), end: daysAgo(0) };
+    return api.getFilterValues(dimensionId, plain, recent, undefined, `budgets:filter:${dimensionId}`);
   }
 
   function submit(event: React.SyntheticEvent): void {
@@ -63,7 +137,7 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
       id: initial?.id ?? crypto.randomUUID(),
       name: trimmedName,
       monthlyAmount: asDollars(parsedAmount),
-      filters: withoutEmpty(filters),
+      filters: activeFilters,
     }).catch((err: unknown) => {
       setSaveError(err instanceof Error ? err.message : String(err));
       setSaving(false);
@@ -72,7 +146,7 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
 
   return (
     <TitledModal title={initial === null ? 'Add budget' : 'Edit budget'} onClose={onClose} dismissable={!saving}>
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <div className="flex flex-col gap-1">
           <label htmlFor={nameId} className="text-xs font-medium text-text-secondary">Name</label>
           <input
@@ -99,27 +173,48 @@ export function BudgetEditor({ initial, dimensions, onSave, onClose }: Readonly<
           />
           {submitted && amountError !== null && <p className="text-xs text-negative">{amountError}</p>}
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-text-secondary">Covers</span>
-          <p className="text-xs text-text-muted">
-            {Object.keys(withoutEmpty(filters)).length === 0
-              ? 'The whole bill. Pick values below to budget a team, an account or a service instead.'
-              : 'The spend matching every filter below.'}
-          </p>
-          {dimensions.length > 0 && (
-            <FilterBar dimensions={[...dimensions]} filters={filters} onFilterChange={setFilters} getFilterValues={getFilterValues} />
-          )}
-        </div>
-        {saveError !== null && (
-          <p role="alert" className="rounded-lg border border-negative/50 bg-negative-muted px-3 py-2 text-xs text-negative">
-            Couldn&apos;t save the budget: {saveError}
-          </p>
-        )}
-        <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
-        </div>
       </form>
+      {/* Outside the form: a filter picker's checkboxes are inputs, and Enter
+          on an input of a form submits it. The budget would be saved while
+          the picker is still open, without the values being picked. */}
+      <div ref={filterAreaRef} className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-text-secondary">Covers</span>
+        <p className="text-xs text-text-muted">
+          {Object.keys(activeFilters).length === 0
+            ? 'The whole bill. Pick values below to budget a team, an account or a service instead.'
+            : 'The spend matching every filter below.'}
+        </p>
+        {dimensions !== null && dimensions.length > 0 && (
+          <FilterBar
+            dimensions={[...dimensions]}
+            filters={pickFilters(filters, id => offeredIds.has(id))}
+            onFilterChange={changeListedFilters}
+            getFilterValues={getFilterValues}
+            allTickedIsNoFilter
+          />
+        )}
+        {unlisted.length > 0 && (
+          <ul className="mt-1 flex flex-col gap-1">
+            {unlisted.map(([id, values]) => (
+              <UnlistedFilter
+                key={id}
+                dimensionId={id}
+                values={values ?? []}
+                onRemove={() => { setFilters(prev => pickFilters(prev, other => other !== id)); }}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+      {saveError !== null && (
+        <p role="alert" className="rounded-lg border border-negative/50 bg-negative-muted px-3 py-2 text-xs text-negative">
+          Couldn&apos;t save the budget: {saveError}
+        </p>
+      )}
+      <div className="flex items-center justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+      </div>
     </TitledModal>
   );
 }

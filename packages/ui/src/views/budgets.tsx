@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Budget, BudgetMonthStatus, BudgetsConfig, BudgetStanding, BudgetStatusResult, Dimension } from '@costgoblin/core/browser';
 import { MAX_BUDGETS, shiftMonth } from '@costgoblin/core/browser';
@@ -77,8 +77,13 @@ function BudgetMeter({ amount, spent, total, tone }: Readonly<{ amount: number; 
   );
 }
 
-function StatusLine({ budget, status }: Readonly<{ budget: Budget; status: BudgetMonthStatus | null }>) {
-  if (status === null) return <p className="text-xs text-text-muted">Reading the month…</p>;
+/** What a card shows of its month: the budget's own status, `reading` while
+ *  the month is being read, or `unread` when the read of the whole month
+ *  failed, which the page reports once, above the cards. */
+type CardStatus = BudgetMonthStatus | 'reading' | 'unread';
+
+function StatusLine({ budget, status }: Readonly<{ budget: Budget; status: Exclude<CardStatus, 'unread'> }>) {
+  if (status === 'reading') return <p className="text-xs text-text-muted">Reading the month…</p>;
   if (status.kind === 'error') {
     return <p role="alert" className="text-xs text-warning">Couldn&apos;t read this budget: {status.message}</p>;
   }
@@ -113,25 +118,44 @@ function StatusLine({ budget, status }: Readonly<{ budget: Budget; status: Budge
 
 function BudgetCard({ budget, status, dimensionLabels, onEdit, onDelete }: Readonly<{
   budget: Budget;
-  status: BudgetMonthStatus | null;
+  status: CardStatus;
   dimensionLabels: ReadonlyMap<string, string>;
   onEdit: () => void;
   onDelete: () => void;
 }>) {
   const scope = Object.entries(budget.filters);
-  const standing = status?.kind === 'forecast' ? STANDING[status.standing] : null;
+  const standing = typeof status === 'object' && status.kind === 'forecast' ? STANDING[status.standing] : null;
+  // The buttons are named "Edit <name>" and "Delete <name>" by reference to
+  // the heading, not with the name in an `aria-label`: a click's telemetry
+  // breadcrumb records that attribute, and a budget's name is the user's own.
+  const nameId = useId();
+  const editId = useId();
+  const deleteId = useId();
   return (
     <li className="rounded-xl border border-border bg-bg-secondary/50 px-4 py-3" data-testid="budget-card">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-text-primary">{budget.name}</h3>
+        <h3 id={nameId} className="text-sm font-semibold text-text-primary">{budget.name}</h3>
         {scope.length === 0 && <span className="rounded border border-border px-1.5 py-0.5 text-[11px] text-text-muted">Whole bill</span>}
         {scope.map(([id, values]) => {
           const shown = (values ?? []).map(v => (v === '' ? EMPTY_VALUE_LABEL : v));
+          const more = shown.length - SCOPE_VALUES_SHOWN;
+          // The whole list shows on hover as text of its own, not as a
+          // `title`: a click's telemetry breadcrumb records that attribute,
+          // and the values are the user's accounts and tags.
           return (
-            <span key={id} className="rounded border border-border px-1.5 py-0.5 text-[11px] text-text-secondary" title={shown.length > SCOPE_VALUES_SHOWN ? shown.join(', ') : undefined}>
+            <span key={id} className="group relative rounded border border-border px-1.5 py-0.5 text-[11px] text-text-secondary">
               <span className="text-text-muted">{dimensionLabels.get(id) ?? id}:</span>{' '}
               {shown.slice(0, SCOPE_VALUES_SHOWN).join(', ')}
-              {shown.length > SCOPE_VALUES_SHOWN && ` +${String(shown.length - SCOPE_VALUES_SHOWN)} more`}
+              {more > 0 && ` +${String(more)} more`}
+              {more > 0 && (
+                <span
+                  role="tooltip"
+                  data-testid="budget-scope-values"
+                  className="pointer-events-none absolute left-0 top-full z-10 mt-1 hidden w-max max-w-xs rounded-md border border-border bg-bg-primary px-2 py-1 text-text-secondary shadow-lg group-hover:block"
+                >
+                  {shown.join(', ')}
+                </span>
+              )}
             </span>
           );
         })}
@@ -141,17 +165,19 @@ function BudgetCard({ budget, status, dimensionLabels, onEdit, onDelete }: Reado
           )}
           <span className="text-sm font-semibold tabular-nums text-text-primary">{formatDollars(budget.monthlyAmount)}</span>
           <span className="text-xs text-text-muted">/ month</span>
-          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${budget.name}`} onClick={onEdit}>
+          <Button id={editId} variant="ghost" size="icon" className="h-7 w-7" aria-label="Edit" aria-labelledby={`${editId} ${nameId}`} onClick={onEdit}>
             <Pencil size={14} />
           </Button>
-          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Delete ${budget.name}`} onClick={onDelete}>
+          <Button id={deleteId} variant="ghost" size="icon" className="h-7 w-7" aria-label="Delete" aria-labelledby={`${deleteId} ${nameId}`} onClick={onDelete}>
             <Trash2 size={14} />
           </Button>
         </span>
       </div>
-      <div className="mt-3">
-        <StatusLine budget={budget} status={status} />
-      </div>
+      {status !== 'unread' && (
+        <div className="mt-3">
+          <StatusLine budget={budget} status={status} />
+        </div>
+      )}
     </li>
   );
 }
@@ -180,6 +206,19 @@ export function Budgets() {
   const dimensions = useMemo(() => (dimensionsQuery.status === 'success' ? dimensionsQuery.data : []), [dimensionsQuery]);
   const dimensionLabels = useMemo(() => new Map(dimensions.map(d => [String(getDimensionId(d)), d.label])), [dimensions]);
 
+  // A month's statuses are a chain of queries in the main process, one budget
+  // after another. Stepping to another month, or saving, starts a new chain:
+  // the one still running is cancelled rather than left to run to its end
+  // beside it. Not on mount, when nothing of this page is running yet.
+  const cancelReadyRef = useRef(false);
+  useEffect(() => {
+    if (!cancelReadyRef.current) {
+      cancelReadyRef.current = true;
+      return;
+    }
+    api.cancelPendingQueries().catch(() => undefined);
+  }, [month, saved, api]);
+
   const budgetCount = config?.budgets.length ?? 0;
   const statusQuery = useQuery<BudgetStatusResult | null>(
     () => (budgetCount === 0 ? Promise.resolve(null) : api.queryBudgetStatus({ month, origin: 'view:budgets' })),
@@ -204,6 +243,8 @@ export function Budgets() {
     const nextConfig: BudgetsConfig = { budgets: next };
     await api.saveBudgets(nextConfig);
     setSaved(nextConfig);
+    // A delete that failed earlier is not what the list shows any more.
+    setDeleteError(null);
   }
 
   async function saveEdited(budget: Budget): Promise<void> {
@@ -215,10 +256,9 @@ export function Budgets() {
 
   function confirmDelete(budget: Budget): void {
     setEditing({ kind: 'none' });
-    save((config?.budgets ?? []).filter(b => b.id !== budget.id)).then(
-      () => { setDeleteError(null); },
-      (err: unknown) => { setDeleteError(err instanceof Error ? err.message : String(err)); },
-    );
+    save((config?.budgets ?? []).filter(b => b.id !== budget.id)).catch((err: unknown) => {
+      setDeleteError(err instanceof Error ? err.message : String(err));
+    });
   }
 
   const previousMonth = shiftMonth(month, -1);
@@ -306,7 +346,7 @@ export function Budgets() {
             <BudgetCard
               key={budget.id}
               budget={budget}
-              status={statusQuery.status === 'error' ? { kind: 'error', message: statusQuery.error.message } : statuses.get(budget.id) ?? null}
+              status={statusQuery.status === 'error' ? 'unread' : statuses.get(budget.id) ?? 'reading'}
               dimensionLabels={dimensionLabels}
               onEdit={() => { setEditing({ kind: 'edit', budget }); }}
               onDelete={() => { setEditing({ kind: 'delete', budget }); }}
@@ -318,7 +358,7 @@ export function Budgets() {
       {(editing.kind === 'new' || editing.kind === 'edit') && (
         <BudgetEditor
           initial={editing.kind === 'edit' ? editing.budget : null}
-          dimensions={dimensions}
+          dimensions={dimensionsQuery.status === 'success' ? dimensions : null}
           onSave={saveEdited}
           onClose={() => { setEditing({ kind: 'none' }); }}
         />

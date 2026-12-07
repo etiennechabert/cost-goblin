@@ -1,8 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { asDimensionId, asDollars, asTagValue } from '@costgoblin/core/browser';
-import type { Budget, BudgetsConfig, DailyCostsParams } from '@costgoblin/core/browser';
+import type { Budget, BudgetsConfig, BudgetStatusResult, DailyCostsParams } from '@costgoblin/core/browser';
 import { parseMonthlyAmount } from '../components/budget-editor.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { Budgets } from '../views/budgets.js';
@@ -71,20 +71,27 @@ describe('Budgets page', () => {
     const flat = api([{ id: 'svc', name: 'Core services', monthlyAmount: asDollars(700), filters: { [asDimensionId('service')]: services } }]);
     renderBudgets(flat);
     const chip = (await within(await card('Core services')).findByText('Service:')).parentElement;
-    expect(chip?.textContent).toBe('Service: EC2, RDS, S3 +2 more');
-    expect(chip?.getAttribute('title')).toBe('EC2, RDS, S3, Lambda, DynamoDB');
+    const all = chip?.querySelector('[data-testid="budget-scope-values"]');
+    // The whole list is the chip's hover text: no attribute holds the values.
+    expect(all?.textContent).toBe('EC2, RDS, S3, Lambda, DynamoDB');
+    expect(chip?.textContent).toBe(`Service: EC2, RDS, S3 +2 more${all?.textContent ?? ''}`);
+    expect(chip?.getAttribute('title')).toBeNull();
   });
 
   it('steps back to a finished month and reports its total, and cannot step past the current month', async () => {
     const flat = api([budget('all', 'Whole company', 3000)]);
+    const cancel = vi.spyOn(flat, 'cancelPendingQueries');
     const user = userEvent.setup();
     renderBudgets(flat);
     await within(await card('Whole company')).findByText('Forecast over budget');
     expect(screen.getByRole('button', { name: 'Next month' })).toHaveProperty('disabled', true);
     expect(screen.queryByRole('button', { name: 'This month' })).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Previous month' }));
     expect(await screen.findByText('February 2026')).toBeDefined();
+    // The month left behind is a chain of queries in main: it is cancelled.
+    expect(cancel).toHaveBeenCalledTimes(1);
     const all = within(await card('Whole company'));
     expect(await all.findByText('Within budget')).toBeDefined();
     expect(all.getByText(/Total/).textContent).toBe('Total $2.8k of $3.0k · $200.00 under budget');
@@ -160,6 +167,95 @@ describe('Budgets page', () => {
     expect(screen.getByText('No budgets yet')).toBeDefined();
   });
 
+  describe('filter pickers in the dialog', () => {
+    class TeamsApi extends FlatDailyApi {
+      readonly filterRanges: ({ start: string; end: string } | undefined)[] = [];
+      override getFilterValues(_dimensionId?: string, _filters?: Record<string, readonly string[]>, dateRange?: { start: string; end: string }) {
+        this.filterRanges.push(dateRange);
+        return Promise.resolve([{ value: 'payments', label: 'payments', count: 500 }, { value: 'search', label: 'search', count: 100 }]);
+      }
+    }
+
+    /** The Add budget dialog with a name and an amount typed: a budget a submit would save. */
+    async function completeDialog(flat: TeamsApi, user: ReturnType<typeof userEvent.setup>) {
+      renderBudgets(flat);
+      await screen.findByText('No budgets yet');
+      await user.click(screen.getByRole('button', { name: 'Add budget' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Add budget' }));
+      await user.type(dialog.getByLabelText('Name'), 'Teams');
+      await user.type(dialog.getByLabelText('Monthly amount'), '900');
+      return dialog;
+    }
+
+    it('does not save the budget on Enter while a value of a picker has the focus', async () => {
+      const flat = new TeamsApi('2026-03-13');
+      const user = userEvent.setup();
+      const dialog = await completeDialog(flat, user);
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      // Unticking a value leaves the focus on its checkbox. Enter there would
+      // submit a form the picker sat in, with the pick not applied yet.
+      await user.click(await dialog.findByRole('checkbox', { name: 'search' }));
+      await user.keyboard('{Enter}');
+      expect(flat.savedBudgets).toEqual([]);
+
+      await user.click(dialog.getByRole('button', { name: 'Apply' }));
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+      expect(flat.savedBudgets[0]?.budgets[0]).toMatchObject({ name: 'Teams', monthlyAmount: 900, filters: { tag_team: ['payments'] } });
+      // The values were not read from every billing period on disk: from the
+      // 90 days up to today.
+      expect(flat.filterRanges).toEqual([{ start: '2025-12-15', end: '2026-03-15' }]);
+    });
+
+    it('keeps a budget for the whole bill when a picker is applied with every value still ticked', async () => {
+      const flat = new TeamsApi('2026-03-13');
+      const user = userEvent.setup();
+      const dialog = await completeDialog(flat, user);
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      // An unfiltered dimension opens with every value ticked. Saved as a
+      // list, today's teams would be the budget, and a new team outside it.
+      await dialog.findByRole('checkbox', { name: 'search' });
+      await user.click(dialog.getByRole('button', { name: 'Apply' }));
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(flat.savedBudgets).toHaveLength(1); });
+      expect(flat.savedBudgets[0]?.budgets[0]?.filters).toEqual({});
+    });
+
+    it("closes the picker, not the dialog, on Escape in the picker's search box", async () => {
+      const flat = new TeamsApi('2026-03-13');
+      const user = userEvent.setup();
+      const dialog = await completeDialog(flat, user);
+      await user.click(dialog.getByRole('button', { name: 'Team' }));
+      await user.type(dialog.getByPlaceholderText('Search Team…'), 'pay{Escape}');
+      expect(screen.queryByPlaceholderText('Search Team…')).toBeNull();
+      expect(dialog.getByLabelText('Name')).toHaveProperty('value', 'Teams');
+      // With no picker open, Escape closes the dialog as before.
+      await user.type(dialog.getByLabelText('Name'), '{Escape}');
+      await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    });
+  });
+
+  it('lists a filter on a dimension the filter bar does not offer, keeps it, and removes it on request', async () => {
+    const gone = asDimensionId('tag_gone');
+    const stale: Budget = { id: 'old', name: 'Old scope', monthlyAmount: asDollars(700), filters: { [gone]: [asTagValue('x')], [TEAM]: [asTagValue('payments')] } };
+    const flat = api([stale]);
+    const user = userEvent.setup();
+    renderBudgets(flat);
+    await user.click(await screen.findByRole('button', { name: 'Edit Old scope' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit budget' }));
+    expect((await dialog.findByText('This dimension is turned off or no longer exists.')).parentElement?.textContent).toContain('tag_gone: x');
+
+    // Clearing a filter of the bar leaves the other one in place.
+    await user.click(dialog.getByRole('button', { name: 'Clear Team filter' }));
+    expect(dialog.getByText('The spend matching every filter below.')).toBeDefined();
+    await user.click(dialog.getByRole('button', { name: 'Remove tag_gone' }));
+    expect(dialog.getByText(/^The whole bill\./)).toBeDefined();
+    expect(dialog.queryByText('This dimension is turned off or no longer exists.')).toBeNull();
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(flat.savedBudgets).toEqual([{ budgets: [{ ...stale, filters: {} }] }]); });
+  });
+
   it('deletes a budget after a confirmation', async () => {
     const flat = api([budget('all', 'Whole company', 3000), budget('pay', 'Payments', 700, 'payments')]);
     const user = userEvent.setup();
@@ -195,6 +291,20 @@ describe('Budgets page', () => {
     expect(await screen.findByRole('heading', { name: 'Whole company' })).toBeDefined();
   });
 
+  it('reports a month that cannot be read once, above the cards', async () => {
+    class UnreadableMonthApi extends FlatDailyApi {
+      override queryBudgetStatus(): Promise<BudgetStatusResult> {
+        return Promise.reject(new Error("Error invoking remote method 'budgets:status': Error: The query engine stopped unexpectedly"));
+      }
+    }
+    const flat = new UnreadableMonthApi('2026-03-13');
+    flat.budgets = { budgets: [budget('all', 'Whole company', 3000), budget('pay', 'Payments', 700, 'payments')] };
+    renderBudgets(flat);
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't read March 2026: Error invoking remote method 'budgets:status': Error: The query engine stopped unexpectedly");
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getAllByTestId('budget-card')).toHaveLength(2);
+  });
+
   it("shows one budget's read error on its own card", async () => {
     class OneBadApi extends FlatDailyApi {
       override queryDailyCosts(params?: DailyCostsParams) {
@@ -221,7 +331,9 @@ describe('parseMonthlyAmount', () => {
     expect(parseMonthlyAmount(typed)).toBe(amount);
   });
 
-  it.each(['', '0', '-5', 'abc', '1e3', '12.', '.5', '1 000', 'Infinity'])('refuses %j', (typed) => {
+  // A comma that groups no thousands is a decimal comma: dropped, "2500,50"
+  // would read 250050.
+  it.each(['', '0', '-5', 'abc', '1e3', '12.', '.5', '1 000', 'Infinity', '2500,50', '1,5', '2.500,50', '12,34,567', ',500'])('refuses %j', (typed) => {
     expect(parseMonthlyAmount(typed)).toBeNull();
   });
 });
