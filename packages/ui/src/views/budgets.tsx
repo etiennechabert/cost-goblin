@@ -246,14 +246,15 @@ function BudgetPacingChart({ budget, month, cutoff, dimensions }: Readonly<{
   }
   // The days that can be read, with the whole month beside them while it
   // goes on: the chart then runs to the month's last day and projects it.
-  const readableEnd = cutoff < period.end ? cutoff : period.end;
+  const monthGoesOn = cutoff < period.end;
+  const readableEnd = monthGoesOn ? cutoff : period.end;
   const spec: WidgetSpec = { id: `budget-${budget.id}`, type: 'burndown', size: 'full', title: 'Spend against the budget', budget: budget.monthlyAmount };
   return (
     <BurndownWidget
       spec={spec}
       dateRange={{ start: period.start, end: readableEnd }}
       previousDateRange={previous}
-      calendarPeriod={readableEnd < period.end ? { period, previous } : undefined}
+      calendarPeriod={monthGoesOn ? { period, previous } : undefined}
       compareEnabled
       granularity="daily"
       globalFilters={budget.filters}
@@ -456,7 +457,7 @@ export function Budgets() {
           </>
         )}
         {opened === null && selection !== null && (
-          <div className="flex items-center gap-2" role="group" aria-label="Selected budgets">
+          <fieldset className="m-0 flex min-w-0 items-center gap-2 border-0 p-0" aria-label="Selected budgets">
             <span className="text-sm tabular-nums text-text-secondary" aria-live="polite">{String(selectedCount)} selected</span>
             <Button
               variant="ghost"
@@ -474,7 +475,7 @@ export function Budgets() {
               <Trash2 size={14} /> Delete
             </Button>
             <Button variant="outline" size="sm" onClick={() => { setSelection(null); }}>Done</Button>
-          </div>
+          </fieldset>
         )}
       </div>
 
