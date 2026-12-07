@@ -9,6 +9,7 @@ import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CustomView } from '../views/custom-view.js';
 import { setReducedMotion } from './setup.js';
+import { findBurndownSubtitle } from './helpers/burndown.js';
 import { FlatDailyApi } from './helpers/flat-daily-api.js';
 import { pinDate } from './helpers/pin-date.js';
 import type { CalendarPeriod } from '../lib/dates.js';
@@ -191,7 +192,7 @@ describe('burndown widget forecast', () => {
     const api = new FlatDailyApi('2026-03-13');
     const { container } = renderBurndown(api, MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
     // 13 days at $100, then 18 days left at the $100 median day.
-    expect(await screen.findByText('Projected $3.1k · $100.00 over')).toBeDefined();
+    expect(await findBurndownSubtitle('Projected $3.1k · $100.00 over')).toBeDefined();
     expect(await screen.findByText('Projection')).toBeDefined();
     // Days that all cost the same leave a range with no height: it has no
     // outline, which would run along the dashed projection line.
@@ -214,9 +215,38 @@ describe('burndown widget forecast', () => {
     }
     const { container } = renderBurndown(new UnevenDaysApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
     // $1,300 so far, then 18 days left at $80, $100 or $150.
-    expect(await screen.findByText('Projected $3.1k · likely $2.7k to $4.0k · $100.00 over')).toBeDefined();
+    expect(await findBurndownSubtitle('Projected $3.1k · likely $2.7k to $4.0k · $100.00 over')).toBeDefined();
     // On a long axis the range is a few pixels tall: its outline keeps it in sight.
     await waitFor(() => { expect(container.querySelector('[data-testid="burndown-projection-range"]')?.getAttribute('stroke')).toContain('/ 0.4'); });
+  });
+
+  it('says in the header how the period stands against its budget', async () => {
+    // $1,300 so far, then 18 days left at $80, $100 or $150: $2.7k to $4.0k around $3.1k.
+    class UnevenDaysApi extends FlatDailyApi {
+      override async queryForecast(params: ForecastParams): Promise<ForecastResult> {
+        const result = await super.queryForecast(params);
+        if (result.forecast.status !== 'projected') return result;
+        return { ...result, forecast: { ...result.forecast, lowRate: asDollars(80), highRate: asDollars(150) } };
+      }
+    }
+    const gap = (): HTMLElement => screen.getByTestId('burndown-budget-gap');
+
+    // The projection fits, the high end of its range does not: at risk.
+    const atRisk = renderBurndown(new UnevenDaysApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH, { budget: 3500, calendarPeriod: THIS_MONTH });
+    await findBurndownSubtitle('Projected $3.1k · likely $2.7k to $4.0k · $400.00 under, up to $500.00 over');
+    expect(gap().className).toContain('text-warning');
+    atRisk.unmount();
+
+    // Even the high end fits: on track.
+    const onTrack = renderBurndown(new UnevenDaysApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH, { budget: 4500, calendarPeriod: THIS_MONTH });
+    await findBurndownSubtitle('Projected $3.1k · likely $2.7k to $4.0k · $1.4k under');
+    expect(gap().className).toContain('text-positive');
+    onTrack.unmount();
+
+    // The projection itself is over.
+    renderBurndown(new UnevenDaysApi('2026-03-13'), MARCH_TO_DATE, BEFORE_MARCH, { budget: 3000, calendarPeriod: THIS_MONTH });
+    await findBurndownSubtitle('Projected $3.1k · likely $2.7k to $4.0k · $100.00 over');
+    expect(gap().className).toContain('text-negative');
   });
 
   it('paces the period the picker reported, whichever the range could be read as', async () => {
@@ -267,7 +297,7 @@ describe('burndown widget forecast', () => {
   it('shows the total, not a projection, for a range that is over', async () => {
     const api = new FlatDailyApi('2026-03-13');
     renderBurndown(api, FEBRUARY, JANUARY, { budget: 3000 });
-    expect(await screen.findByText('Total $2.8k · $200.00 under')).toBeDefined();
+    expect(await findBurndownSubtitle('Total $2.8k · $200.00 under')).toBeDefined();
     expect(screen.queryByText('Projection')).toBeNull();
     expect(api.rangeOf('widget:burndown/prev')).toEqual(JANUARY);
     // Nor for a range that ends today without a calendar period picked: the

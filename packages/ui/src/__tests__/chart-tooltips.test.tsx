@@ -200,6 +200,64 @@ describe('BurndownChart', () => {
     expect(actual.textContent).not.toContain('Spend so far');
   });
 
+  describe('against a budget', () => {
+    // $400 after day 4 of 10, projected to $1,000, likely $700 to $1,600.
+    function withBudget(budget: number, projected: number | null = 1000) {
+      return renderChart(
+        <BurndownChart
+          current={current}
+          totalDays={10}
+          projected={projected}
+          projectedRange={{ low: 700, high: 1600 }}
+          budget={budget}
+          periodStart="2026-09-15"
+          title="Pacing"
+        />,
+      );
+    }
+    const overMarks = (container: HTMLElement): Element | null => container.querySelector('[data-testid="burndown-over-budget"]');
+    const strokes = (group: Element | null): (string | null)[] => [...(group?.querySelectorAll('path') ?? [])].map(p => p.getAttribute('stroke'));
+
+    it('draws nothing above the budget line when even the high end of the range fits', async () => {
+      const { container } = withBudget(2000);
+      await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
+      // The zone above the line is there, as a strip nothing reaches.
+      expect(Number(container.querySelector('[data-testid="burndown-over-zone"]')?.getAttribute('height'))).toBeGreaterThan(0);
+      expect(overMarks(container)).toBeNull();
+      expect(screen.queryByText('Over budget')).toBeNull();
+      expect(container.querySelector('[data-testid="burndown-projection-end"]')?.getAttribute('fill')).toBe('var(--color-accent)');
+    });
+
+    it('draws the part of the range above the line in amber when the projection fits', async () => {
+      const { container } = withBudget(1200);
+      await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
+      const over = overMarks(container);
+      expect(over?.querySelector('polygon')?.getAttribute('fill')).toContain('var(--color-warning)');
+      expect(over?.getAttribute('clip-path')).toMatch(/-over\)$/);
+      expect(screen.getByText('Over budget')).toBeDefined();
+      // The projection ends under the line, in its own color.
+      expect(container.querySelector('[data-testid="burndown-projection-end"]')?.getAttribute('fill')).toBe('var(--color-accent)');
+    });
+
+    it('draws what is above the line in red when the projection is over, and names it so in the tooltip', async () => {
+      const { container } = withBudget(800);
+      const last = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
+      expect(last.textContent).toContain('Projected$1.0k');
+      expect(strokes(overMarks(container))).toEqual(['var(--color-negative)', 'var(--color-negative)']);
+      expect(container.querySelector('[data-testid="burndown-projection-end"]')?.getAttribute('fill')).toBe('var(--color-negative)');
+      // The spend so far ($400) is under the line: its dot keeps its color.
+      const dots = [...container.querySelectorAll('svg > circle')].map(c => c.getAttribute('fill'));
+      expect(dots).toEqual(['var(--color-accent)', 'var(--color-negative)']);
+    });
+
+    it('draws a spend that is already over in red, with or without a projection', async () => {
+      const { container } = withBudget(300, null);
+      await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 1 * DAY_PX);
+      expect(strokes(overMarks(container))).toEqual(['var(--color-negative)']);
+      expect(container.querySelector('svg > circle')?.getAttribute('fill')).toBe('var(--color-negative)');
+    });
+  });
+
   it('draws no range without a projection', async () => {
     const { container } = renderChart(
       <BurndownChart current={current} totalDays={10} projected={null} projectedRange={{ low: 700, high: 1600 }} periodStart="2026-09-15" title="Pacing" />,

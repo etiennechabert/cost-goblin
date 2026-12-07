@@ -6,6 +6,7 @@ import type { Budget, BudgetMonthStatus, BudgetsConfig, BudgetStatusParams, Budg
 import { parseMonthlyAmount } from '../components/budget-editor.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { Budgets } from '../views/budgets.js';
+import { findBurndownSubtitle } from './helpers/burndown.js';
 import { FlatDailyApi } from './helpers/flat-daily-api.js';
 import { pinDate } from './helpers/pin-date.js';
 import { setReducedMotion } from './setup.js';
@@ -208,7 +209,7 @@ describe('Budgets page', () => {
     expect(screen.queryByRole('heading', { name: 'Whole company' })).toBeNull();
     expect(await within(await card('Payments')).findByText('On track')).toBeDefined();
     // $20 a day for the team: $260 through March 13, $620 by the 31st, against $700.
-    expect(await screen.findByText('Projected $620.00 · $80.00 under')).toBeDefined();
+    expect(await findBurndownSubtitle('Projected $620.00 · $80.00 under')).toBeDefined();
     expect(flat.rangeOf('widget:burndown')).toEqual({ start: '2026-03-01', end: '2026-03-13' });
     expect(flat.rangeOf('widget:burndown/prev')).toEqual({ start: '2026-02-01', end: '2026-02-28' });
     expect(flat.forecastCalls).toEqual([
@@ -217,7 +218,7 @@ describe('Budgets page', () => {
 
     // A month that is over is charted whole, as its total.
     await user.click(screen.getByRole('button', { name: 'Previous month' }));
-    expect(await screen.findByText('Total $560.00 · $140.00 under')).toBeDefined();
+    expect(await findBurndownSubtitle('Total $560.00 · $140.00 under')).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: 'All budgets' }));
     expect(await screen.findByRole('heading', { name: 'Whole company' })).toBeDefined();
