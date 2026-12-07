@@ -340,6 +340,7 @@ describe('MCP server E2E', () => {
     expect(names).toContain('get_filter_values');
     expect(names).toContain('query_costs');
     expect(names).toContain('query_daily_costs');
+    expect(names).toContain('get_spend_forecast');
     expect(names).toContain('query_trends');
     expect(names).toContain('query_entity_detail');
     expect(names).toContain('query_missing_tags');
@@ -348,7 +349,7 @@ describe('MCP server E2E', () => {
     expect(names).toContain('list_baselines');
     expect(names).toContain('get_baseline_drift');
     expect(names).toContain('list_savings_recommendations');
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(14);
   });
 
   it('initialize returns instructions that flag tool results as untrusted', () => {
@@ -362,7 +363,7 @@ describe('MCP server E2E', () => {
 
   it('every tool description carries the untrusted-data note', async () => {
     const tools = await client.listTools();
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(14);
     for (const tool of tools) {
       expect(tool.description, tool.name).toContain(UNTRUSTED_DATA_NOTE);
     }
@@ -372,7 +373,7 @@ describe('MCP server E2E', () => {
     const client2 = await createMcpClient(port, TEST_TOKEN);
     expect(client2.sessionId).not.toBe(client.sessionId);
     const tools = await client2.listTools();
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(14);
     await client2.close();
   });
 
@@ -461,6 +462,22 @@ describe('MCP server E2E', () => {
       filters: { region: ['eu-central-1'] },
     });
     expect(text).toContain('$');
+  });
+
+  // ---------- get_spend_forecast ----------
+
+  it('get_spend_forecast reports the actual total of a finished month', async () => {
+    const jan = { start: '2026-01-01', end: '2026-01-31' };
+    const { text } = await client.callTool('get_spend_forecast', { dateRange: jan, format: 'json' });
+    const overview = await client.callTool('get_cost_overview', { dateRange: jan, format: 'json' });
+    const total = (json: string, label: string): number => {
+      const parsed: unknown = JSON.parse(json);
+      const meta = isRecord(parsed) && Array.isArray(parsed['meta']) ? parsed['meta'] : [];
+      const field: unknown = meta.find((m: unknown) => isRecord(m) && m['label'] === label);
+      return isRecord(field) && typeof field['value'] === 'number' ? field['value'] : Number.NaN;
+    };
+    expect(total(text, 'Total')).toBeGreaterThan(0);
+    expect(total(text, 'Total')).toBeCloseTo(total(overview.text, 'Total Cost'), 4);
   });
 
   // ---------- query_daily_costs ----------
@@ -874,7 +891,7 @@ describe('MCP server E2E', () => {
     const queryToken = await fetch(`${mcpUrl()}?token=${TEST_TOKEN}`, { method: 'POST', headers: sessionHeaders, body });
     expect(queryToken.status).toBe(401);
     // The session itself is untouched: the real client still works.
-    expect(await client.listTools()).toHaveLength(13);
+    expect(await client.listTools()).toHaveLength(14);
   });
 
   it.each([

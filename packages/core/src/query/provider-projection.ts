@@ -9,7 +9,8 @@ import type { ProviderType } from '../types/config.js';
  *  partition stores. The rollup shape signature records it, so that
  *  provider's rollups rebuild and no other provider's do. 0 adds nothing to
  *  the signature: a provider still at 0 keeps the one it had before revisions
- *  existed.
+ *  existed. The rules that rewrite a type's description into
+ *  `short_description` (short-description.ts) are part of its projection.
  *  gcp 1: region falls back to x_Location; pricing_category takes FOCUS's
  *  casing. */
 export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> = {
@@ -17,6 +18,20 @@ export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> 
   gcp: 1,
   focus: 0,
 };
+
+/** Whether a provider type's `short_description` is its ChargeDescription
+ *  rewritten (short-description.ts) or the description as it is. AWS writes a
+ *  sentence per price, region and reservation; Google's is the SKU's name,
+ *  with nothing to remove. A folder of FOCUS files is read as it is. */
+export function rewritesChargeDescription(type: ProviderType): boolean {
+  switch (type) {
+    case 'aws': return true;
+    case 'gcp': return false;
+    // Any vendor's files: the rewrite's rules are read off AWS's sentences,
+    // and would cut into a description written another way.
+    case 'focus': return false;
+  }
+}
 
 /** Columns the projection reads that a provider's files may lack. A column
  *  absent from every file of a glob is a binder error, not a NULL fill, and
@@ -28,6 +43,43 @@ const OPTIONAL_SOURCE_COLUMNS: Readonly<Record<ProviderType, readonly string[]>>
   gcp: ['x_Location'],
   focus: [],
 };
+
+/** The column of a provider's export that holds the exchange rate from the
+ *  US dollar to the row's billing currency, so that cost / rate is the cost
+ *  in dollars; null where the export carries none. Google writes one rate per
+ *  invoice month in `currency_conversion_rate`, and bills with it. AWS's
+ *  export has no rate: an AWS account billed in another currency cannot be
+ *  converted. Keyed on the type union, so a new provider type has to say. */
+export const USD_RATE_COLUMN: Readonly<Record<ProviderType, string | null>> = {
+  aws: null,
+  gcp: 'x_CurrencyConversionRate',
+  // FOCUS defines no exchange-rate column, and a folder's files can be any
+  // vendor's: its amounts stay as billed.
+  focus: null,
+};
+
+/** `amount` (a SQL expression in the row's billing currency) in US dollars,
+ *  by the rate in `rateColumn`. A row without a usable rate keeps its amount:
+ *  Google writes one on every row, and a cost dropped to NULL would be worse
+ *  than one left as billed. Usable is a finite number above zero: NULL and 0
+ *  divide to nothing, a negative rate turns a cost into a credit, and NaN
+ *  makes a NaN of every sum the row is in (DuckDB orders NaN above every
+ *  number, so `> 0` alone lets it through). The rate is cast because a file
+ *  may hold it as text, and reads NULL where no file of the read has the
+ *  column (`withNullableColumns`). */
+export function usdAmountExpr(amount: string, rateColumn: string, prefix: string): string {
+  const rate = `TRY_CAST(${prefix}${rateColumn} AS DOUBLE)`;
+  return `(${amount}) / CASE WHEN ${usableUsdRateSql(rateColumn, prefix)} THEN ${rate} ELSE 1 END`;
+}
+
+/** True on a row whose `rateColumn` holds a rate `usdAmountExpr` divides by:
+ *  NULL (not true) on one without. The same test decides, before any query,
+ *  whether a provider's files can be converted at all
+ *  (`buildPeriodRatelessCurrenciesQuery`). */
+export function usableUsdRateSql(rateColumn: string, prefix: string): string {
+  const rate = `TRY_CAST(${prefix}${rateColumn} AS DOUBLE)`;
+  return `(${rate} > 0 AND isfinite(${rate}))`;
+}
 
 /** A column a read may lack, and the SQL type it reads as when it does. */
 export interface NullableColumn {
@@ -45,9 +97,11 @@ export function withNullableColumns(read: string, columns: readonly NullableColu
   return `(SELECT * FROM ${read} UNION ALL BY NAME SELECT ${nulls} WHERE FALSE)`;
 }
 
-/** `read` widened with the provider's optional columns. */
-export function withOptionalSourceColumns(read: string, type: ProviderType): string {
-  return withNullableColumns(read, OPTIONAL_SOURCE_COLUMNS[type].map((name): NullableColumn => ({ name, type: 'VARCHAR' })));
+/** `read` widened with the provider's optional columns, and with
+ *  `rateColumn` when the read converts its amounts. */
+export function withOptionalSourceColumns(read: string, type: ProviderType, rateColumn: string | null = null): string {
+  const columns = OPTIONAL_SOURCE_COLUMNS[type].map((name): NullableColumn => ({ name, type: 'VARCHAR' }));
+  return withNullableColumns(read, rateColumn === null ? columns : [...columns, { name: rateColumn, type: 'DOUBLE' }]);
 }
 
 /** FOCUS's PricingCategory values, in the spec's casing. */

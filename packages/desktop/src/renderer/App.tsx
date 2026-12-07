@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { CostTrends, MissingTags, Savings, Baselines, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, ExplorerView, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
+import { CostTrends, MissingTags, Savings, Baselines, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, ExplorerView, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
 import type { NavItem, SettingsTabId } from '@costgoblin/ui';
-import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, WorkspacesInfo } from '@costgoblin/core/browser';
+import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn } from '@costgoblin/core/browser';
 import { Download, RefreshCw, TrendingUp, Lightbulb, Tag, Search, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
 import { DebugPanel, useDebugBadge } from './debug-panel.js';
@@ -457,6 +457,15 @@ function dimId(dim: Dimension): string {
 // the prior behavior) rather than hang the splash.
 const BASE_READY_TIMEOUT_MS = 90_000;
 
+/** How long the splash waits for the workspace currency. It is read from the
+ *  billing files by the query engine, which a rollup build can keep busy: the
+ *  app opens without it then, and shows it once it is known. */
+const CURRENCY_READY_TIMEOUT_MS = 3_000;
+
+function sameCurrency(a: WorkspaceCurrency, b: WorkspaceCurrency): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function defaultDateRange(): { start: string; end: string } {
   const end = new Date(Date.now() - DEFAULT_LAG_DAYS * 86_400_000);
   const start = new Date(end.getTime() - 30 * 86_400_000);
@@ -518,6 +527,7 @@ async function prewarmDimensions(
 function AppShell(): React.JSX.Element {
   const api = useCostApi();
   const confirmLeave = useConfirmLeave();
+  const hasUnsaved = useHasUnsavedChanges();
   const [view, setView] = useState<View>({ page: 'custom', viewId: OVERVIEW_SEED_VIEW.id });
   // `settingsTab === null` ⇒ view mode; a tab id ⇒ setting mode (the full-canvas
   // SettingsShell). Entering settings never touches `view`, so exiting just
@@ -560,6 +570,9 @@ function AppShell(): React.JSX.Element {
   const [stoppingSharing, setStoppingSharing] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  // The currency the synced files bill in: the sign every amount is shown
+  // with (setDisplayCurrency), and the notice for a workspace that mixes two.
+  const [currency, setCurrency] = useState<WorkspaceCurrency>({ kind: 'unknown' });
   const [clearingCache, setClearingCache] = useState(false);
   const [reloadConfirmOpen, setReloadConfirmOpen] = useState(false);
   const [workspacesInfo, setWorkspacesInfo] = useState<WorkspacesInfo | null>(null);
@@ -698,6 +711,44 @@ function AppShell(): React.JSX.Element {
     if (decision.open) setReleaseNotesOpen(true);
   }, [setupCheck.status, updateView, autoOpenRef, otherModalOpen]);
 
+  // A new sign remounts the views (see the view container), and a remount
+  // drops a draft without asking. So an answer that changes the sign is held
+  // while the page has unsaved edits, and shown once it has none.
+  const hasUnsavedRef = useRef(false);
+  const shownCurrencyRef = useRef<WorkspaceCurrency>({ kind: 'unknown' });
+  const heldCurrencyRef = useRef<WorkspaceCurrency | null>(null);
+  const showCurrency = useCallback((next: WorkspaceCurrency): void => {
+    if (hasUnsavedRef.current && currencyDisplayKey(next) !== currencyDisplayKey(shownCurrencyRef.current)) {
+      heldCurrencyRef.current = next;
+      return;
+    }
+    heldCurrencyRef.current = null;
+    shownCurrencyRef.current = next;
+    // Before the state: the views remounted by the new key (see the view
+    // container) format their amounts with it.
+    setDisplayCurrency(next);
+    setCurrency(prev => (sameCurrency(prev, next) ? prev : next));
+  }, []);
+  // A layout effect, so the ref is right before any check can land.
+  useLayoutEffect(() => {
+    hasUnsavedRef.current = hasUnsaved;
+    const held = heldCurrencyRef.current;
+    if (!hasUnsaved && held !== null) showCurrency(held);
+  }, [hasUnsaved, showCurrency]);
+
+  // Only the latest check may land, as for the cost scope below. A check that
+  // fails keeps the last answer: it says nothing about the files.
+  const currencyCheckRef = useRef(0);
+  const checkCurrency = useCallback(async (): Promise<void> => {
+    const check = ++currencyCheckRef.current;
+    try {
+      const next = await api.getWorkspaceCurrency();
+      if (check === currencyCheckRef.current) showCurrency(next);
+    } catch {
+      // Nothing to show for it: amounts keep the sign they have.
+    }
+  }, [api, showCurrency]);
+
   useEffect(() => {
     async function initialize(): Promise<void> {
       setSplashStep('Checking configuration...');
@@ -710,6 +761,12 @@ function AppShell(): React.JSX.Element {
 
       setSplashStep('Preparing cost data...');
       await api.awaitMaterializedBase(BASE_READY_TIMEOUT_MS);
+      // Known before the first view renders, so no amount shows under the
+      // wrong sign first. Bounded: a late answer still lands (checkCurrency).
+      await Promise.race([
+        checkCurrency(),
+        new Promise<void>((resolve) => { setTimeout(resolve, CURRENCY_READY_TIMEOUT_MS); }),
+      ]);
       // First launch right after the wizard (the relaunch carried a one-shot
       // flag): land on data-sync so a freshly-configured user is guided to sync,
       // rather than dropping them on an empty default dashboard.
@@ -723,7 +780,7 @@ function AppShell(): React.JSX.Element {
       void prewarmDimensions(api, () => undefined);
     }
     initialize().catch(() => undefined);
-  }, [api]);
+  }, [api, checkCurrency]);
 
   useEffect(() => {
     api.getUIPreferences().then(prefs => {
@@ -799,6 +856,13 @@ function AppShell(): React.JSX.Element {
     if (setupCheck.status !== 'ready') return;
     void checkCostScope();
   }, [setupCheck, checkCostScope, view, settingsTab, refreshNonce]);
+
+  // Read again on each page change, like the cost scope: a sync or a new
+  // provider can change it, and main answers from its index of the files.
+  useEffect(() => {
+    if (setupCheck.status !== 'ready') return;
+    void checkCurrency();
+  }, [setupCheck, checkCurrency, view, settingsTab, refreshNonce]);
 
   async function retryCostScope(): Promise<void> {
     // The page's queries failed on the file: remount it so they run again.
@@ -1247,6 +1311,7 @@ function AppShell(): React.JSX.Element {
           onReload={handleReloadView}
           onOpenPerformance={() => { enterSettings('performance'); }}
         />
+        <MixedCurrencyNotice currency={currency} />
         {/* The side columns never shrink below their content, the centre takes
             what is left and truncates. With a plain `1fr auto 1fr` a wide
             centre (a dev build's PR title, a long workspace name) squeezed the
@@ -1438,8 +1503,11 @@ function AppShell(): React.JSX.Element {
       </div>
 
       {/* View content — wrapped in a keyed container so "clear cache"
-          forces every mounted view to remount and refetch. */}
-      <div key={`refresh-${String(refreshNonce)}`}>
+          forces every mounted view to remount and refetch. A change of
+          currency sign remounts it too: amounts are formatted outside React
+          (formatDollars), so nothing else would write them again. That one
+          waits for a page with unsaved edits (showCurrency). */}
+      <div key={`refresh-${String(refreshNonce)}-${currencyDisplayKey(currency)}`}>
         {settingsTab === null ? (
           <>
             {/* Savings reads recommendations, which no cost scope applies to. */}

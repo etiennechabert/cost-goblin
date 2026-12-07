@@ -213,3 +213,6 @@ export type {
   AggregatedTableResult,
 } from './explorer.js';
 export { DEFAULT_EXPLORER_HIDDEN_COLUMNS } from './explorer.js';
+
+export type { ConversionCurrency, ProviderCurrencies, WorkspaceCurrency } from './currency.js';
+export { CONVERSION_CURRENCY, UNKNOWN_WORKSPACE_CURRENCY } from './currency.js';

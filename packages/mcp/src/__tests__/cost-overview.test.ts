@@ -57,7 +57,7 @@ function tableOf(result: JsonResult, title: string): JsonTable {
 
 /** The footer of a table listing all but `hidden`. */
 function hiddenFooter(hidden: readonly number[]): string {
-  return `*...and ${String(hidden.length)} more totaling ${formatDollars(hidden.reduce((a, b) => a + b, 0))}*`;
+  return `*...and ${String(hidden.length)} more totaling ${formatDollars(hidden.reduce((a, b) => a + b, 0), { kind: 'unknown' })}*`;
 }
 
 function num(v: unknown): number {

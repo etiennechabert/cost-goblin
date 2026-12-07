@@ -3,6 +3,14 @@ export { validateConfig, validateDimensions, validateOrgTree, ConfigValidationEr
 export type { StripPatternLimitMode, TagIdCollisionMode, ValidateDimensionsOptions } from './validator.js';
 export { MAX_NAME_STRIP_PATTERNS, MAX_NAME_STRIP_PATTERN_LENGTH, nameStripPatternViolations } from './strip-pattern-limits.js';
 export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './focus-folder-path.js';
+export {
+  DEFAULT_SHORT_DESCRIPTION_LENGTH,
+  MAX_SHORT_DESCRIPTION_LENGTH,
+  MIN_SHORT_DESCRIPTION_LENGTH,
+  SHORT_DESCRIPTION_COLUMN,
+  parseShortDescriptionLength,
+  shortDescriptionLength,
+} from './short-description-length.js';
 export { validateViews } from './views-validator.js';
 export type { InvalidTopNMode, ValidateViewsOptions } from './views-validator.js';
 export { LEGACY_DIMENSION_ID_RENAMES, dimensionIdSet, migrateLegacyDimensionId } from './legacy-renames.js';

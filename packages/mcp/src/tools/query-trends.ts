@@ -31,8 +31,9 @@ import {
 
 /** Legend for the ±100% of an entity with no previous-period cost, which an
  *  MCP client would otherwise read as a doubling or a drop to zero. Anchored
- *  on the $0 previous cost: -100% alone is also a real drop to $0. */
-const NEW_TREND_NOTE = '*+100% / -100% with a previous cost of $0 is new spend / a new credit: there is nothing to compare against.*';
+ *  on the previous cost of 0: -100% alone is also a real drop to 0. No
+ *  currency sign: the note stands in answers of any billing currency. */
+const NEW_TREND_NOTE = '*+100% / -100% with a previous cost of 0 is new spend / a new credit: there is nothing to compare against.*';
 
 function showsNewTrend(rows: readonly TrendRow[]): boolean {
   return rows.some(r => isNewTrend(r.currentCost, r.previousCost));
@@ -119,6 +120,8 @@ export async function queryTrends(
     { key: 'change', header: 'Change', type: 'change' },
   ];
 
+  // Read first: it names the currency the footers below are written in.
+  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const tables: Table[] = [];
   const notes: string[] = [];
   const shown: (readonly TrendRow[])[] = [];
@@ -128,10 +131,10 @@ export async function queryTrends(
     shown.push(visible);
     const rows: Cell[][] = visible.map(r => [r.entity, r.currentCost, r.previousCost, r.delta, r.percentChange]);
     tables.push({
-      title: `Top Increases (${formatDollars(totalIncrease)} total)`,
+      title: `Top Increases (${formatDollars(totalIncrease, coverage.currency)} total)`,
       columns: trendColumns,
       rows,
-      footer: truncateFooter(hiddenCount, hiddenCost),
+      footer: truncateFooter(hiddenCount, hiddenCost, coverage.currency),
     });
   } else {
     notes.push('*No significant increases found.*');
@@ -142,10 +145,10 @@ export async function queryTrends(
     shown.push(visible);
     const rows: Cell[][] = visible.map(r => [r.entity, r.currentCost, r.previousCost, r.delta, r.percentChange]);
     tables.push({
-      title: `Top Savings (${formatDollars(totalSavings)} total)`,
+      title: `Top Savings (${formatDollars(totalSavings, coverage.currency)} total)`,
       columns: trendColumns,
       rows,
-      footer: truncateFooter(hiddenCount, hiddenCost),
+      footer: truncateFooter(hiddenCount, hiddenCost, coverage.currency),
     });
   } else {
     notes.push('*No significant savings found.*');
@@ -162,7 +165,6 @@ export async function queryTrends(
     }
   }
 
-  const coverage = await computeDataCoverage(ctx, dateRange, cappedAt);
   const result: StructuredResult = {
     title: `Cost Trends by ${dimLabel} (${dateRange.start} to ${dateRange.end})`,
     coverage,

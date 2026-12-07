@@ -66,6 +66,7 @@ class SavingsApi extends MockCostApi {
       totalMonthlySavings: asDollars(0),
       snapshots: [{ providerName: 'aws-main', date: '2026-10-13' }],
       unreadSnapshots: [],
+      currency: { kind: 'unknown' },
     });
   }
 

@@ -8,6 +8,7 @@ import {
   freshnessCutoff,
   isStringRecord,
   logger,
+  namesShortDescription,
   providerBranchesForRange,
   resolveField,
   SecurityError,
@@ -29,6 +30,7 @@ import type {
   ExplorerSampleRow,
   ExplorerDailyRow,
   ExplorerTagColumn,
+  BuildSourceOptions,
   DimensionsConfig,
   ProviderSourceBranch,
   ProviderSourceSpec,
@@ -62,6 +64,10 @@ interface QueryContext {
   readonly empty: boolean;
   readonly providers: readonly ProviderSourceSpec[];
   readonly source: string;
+  /** `source` for a query that lists line items: without `short_description`
+   *  unless `whereStr` names it. DuckDB drops the join behind that column
+   *  from under a GROUP BY, and keeps it under a row listing. */
+  readonly rowsSource: string;
   readonly whereStr: string;
   readonly startStr: string;
   readonly endStr: string;
@@ -88,7 +94,7 @@ interface BuildFreshSourceOptions {
   readonly accountReverseMap: ReadonlyMap<string, readonly string[]>;
 }
 
-async function buildFreshSource(opts: BuildFreshSourceOptions): Promise<{ source: string; whereStr: string }> {
+async function buildFreshSource(opts: BuildFreshSourceOptions): Promise<{ source: string; rowsSource: string; whereStr: string }> {
   const { app, params, startStr, endStr, startHour, endHour, tier, branches, dimensions, filterPredicate, accountReverseMap } = opts;
   const { ctx, getQueryCostScope, getOrgAccountsPath } = app;
   const orgPath = await getOrgAccountsPath();
@@ -104,11 +110,12 @@ async function buildFreshSource(opts: BuildFreshSourceOptions): Promise<{ source
   // inherit it from the global scope instead of silently defaulting.
   const metric = resolveScopeMetric(params.costMetric, applyCostScope, scopeForExclusions);
 
-  const source = buildSource({
+  const sourceOptions: BuildSourceOptions = {
     dataDir: ctx.dataDir, tier, dimensions, orgAccountsPath: orgPath,
     providers: branches,
     costMetric: metric, marketplaceAttribution: fullScope.marketplaceAttribution,
-  });
+  };
+  const source = buildSource(sourceOptions);
   const exclusions = scopeForExclusions === undefined ? [] : buildExclusionClauses(scopeForExclusions.rules, dimensions, accountReverseMap);
 
   // When the histogram drag-zoom emits hour bounds, swap the day-level
@@ -124,7 +131,9 @@ async function buildFreshSource(opts: BuildFreshSourceOptions): Promise<{ source
     ...(filterPredicate === null ? [] : [`(${filterPredicate})`]),
     ...exclusions,
   ];
-  return { source, whereStr: `WHERE ${whereClauses.join(' AND ')}` };
+  const whereStr = `WHERE ${whereClauses.join(' AND ')}`;
+  const rowsSource = namesShortDescription([whereStr]) ? source : buildSource({ ...sourceOptions, shortDescription: false });
+  return { source, rowsSource, whereStr };
 }
 
 async function prepareQueryContext(app: AppContext, params: ExplorerBaseParams): Promise<QueryContext> {
@@ -164,7 +173,7 @@ async function prepareQueryContext(app: AppContext, params: ExplorerBaseParams):
   const shared = { providers, startStr, endStr, windowDays, tier, tagColumns, tagSqlColumns, dimensions, accountMap } as const;
 
   if (resolved === null || branches.length === 0) {
-    return { empty: true, source: '', whereStr: '', ...shared };
+    return { empty: true, source: '', rowsSource: '', whereStr: '', ...shared };
   }
 
   const accountReverseMap = buildAccountReverseMap(accountMap);
@@ -173,13 +182,13 @@ async function prepareQueryContext(app: AppContext, params: ExplorerBaseParams):
   // Explorer always reads Parquet directly — the materialized base uses a
   // slim schema (no description, usage_amount, list_cost) that Explorer's
   // aggregated table and sample rows need.
-  const { source, whereStr } = await buildFreshSource({
+  const { source, rowsSource, whereStr } = await buildFreshSource({
     app, params, startStr, endStr,
     ...(startHour === undefined ? {} : { startHour }),
     ...(endHour === undefined ? {} : { endHour }),
     tier, branches, dimensions, filterPredicate, accountReverseMap,
   });
-  return { empty: false, source, whereStr, ...shared };
+  return { empty: false, source, rowsSource, whereStr, ...shared };
 }
 
 /** A group-count request with the fields its SQL is built from in the shape
@@ -378,7 +387,7 @@ export function registerExplorerHandlers(app: AppContext): void {
         CAST(usage_amount AS DOUBLE) AS usage_amount,
         CAST(cost AS DOUBLE) AS cost,
         CAST(list_cost AS DOUBLE) AS list_cost${tagSelects.length === 0 ? '' : `,\n        ${tagSelects.join(',\n        ')}`}
-      FROM ${qc.source}
+      FROM ${namesShortDescription([orderBy]) ? qc.source : qc.rowsSource}
       ${qc.whereStr}
       ORDER BY ${orderBy}
       LIMIT ${String(rowLimit)}

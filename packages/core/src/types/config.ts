@@ -131,6 +131,11 @@ export interface BuiltInDimension {
   readonly enabled?: boolean | undefined;
   /** Short user-facing explanation shown on the Dimensions view. */
   readonly description?: string | undefined;
+  /** Short Description only (`field: short_description`): the number of
+   *  characters its values are cut to, 10 to 200. Unset reads as 50. The cut
+   *  is made where the source is read, so it is part of what a rollup
+   *  stores (`short-description.ts`). */
+  readonly maxLength?: number | undefined;
   /** Applied to field values at query time (same as tags). */
   readonly normalize?: NormalizationRule | undefined;
   /** Canonical → raw values mapping, applied at query time. */

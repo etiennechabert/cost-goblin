@@ -55,7 +55,7 @@ test.describe('a folder of FOCUS files', () => {
     await wizard.getByLabel('Folder').fill(exportDir);
     await wizard.getByRole('button', { name: 'Check', exact: true }).click();
     await expect(wizard.getByText('1 billing period (2026-05), 116 rows in 1 file')).toBeVisible({ timeout: 15_000 });
-    // The sample is billed in euros, which the app does not convert.
+    // The sample is billed in euros, which a folder's amounts stay in.
     await expect(wizard.getByText(/These files are billed in EUR/)).toBeVisible();
     await expect(wizard.getByLabel('Provider name')).toHaveValue('azure-main');
     await wizard.getByRole('button', { name: 'Complete Setup' }).click();

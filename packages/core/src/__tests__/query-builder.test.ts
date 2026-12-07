@@ -453,7 +453,9 @@ describe('buildSource with account tag fallback', () => {
       tags: [{ tagName: 'system', label: 'System', accountTagFallback: 'sb:system' }],
     };
     const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, providers });
-    expect(sql).not.toContain('LEFT JOIN');
+    // The source's one join is then the short descriptions'.
+    expect(sql).not.toContain('acct_tags');
+    expect(sql).not.toContain('read_json');
     expect(sql).not.toContain('fallback');
   });
 

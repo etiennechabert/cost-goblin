@@ -11,12 +11,14 @@ import {
   buildSource,
   buildRuleMatchExpr,
   logger,
+  namesShortDescription,
   providerBranchesForRange,
   QueryBuilder,
   tagDimColumn,
   tagSqlColumnsById,
 } from '@costgoblin/core';
 import type {
+  BuildSourceOptions,
   CostScopeConfig,
   CostScopeDailyRow,
   CostScopePreviewResult,
@@ -152,11 +154,12 @@ export function registerCostScopeHandlers(app: AppContext): void {
 
     const orgPath = await getOrgAccountsPath();
 
-    const source = buildSource({
+    const sourceOptions: BuildSourceOptions = {
       dataDir: ctx.dataDir, tier: 'daily', dimensions, orgAccountsPath: orgPath,
       providers: branches,
       costMetric: config.costMetric,
-    });
+    };
+    const source = buildSource(sourceOptions);
 
     // Pre-compute each rule's positive match expression once — used to
     // build the `excluded` predicate for the main aggregate query, each
@@ -232,6 +235,10 @@ export function registerCostScopeHandlers(app: AppContext): void {
     // empty when the user toggles "Hide excluded" on.
     const tagSelects = tagSelectItems(tagSqlColumns);
     const tagSelectSql = tagSelects.length > 0 ? tagSelects.join(',\n          ') : null;
+    // A row listing: DuckDB keeps the short-description join under it, where
+    // it drops it from under the aggregates above. The sample reads a source
+    // without the column unless a rule names it.
+    const sampleSource = namesShortDescription([excludedPredicate]) ? source : buildSource({ ...sourceOptions, shortDescription: false });
     const sampleSql = `
       WITH scoped AS (
         SELECT
@@ -242,7 +249,7 @@ export function registerCostScopeHandlers(app: AppContext): void {
           CAST(cost AS DOUBLE) AS cost,
           CAST(list_cost AS DOUBLE) AS list_cost,
           CASE WHEN (${excludedPredicate}) THEN 1 ELSE 0 END AS excluded${tagSelectSql === null ? '' : `,\n          ${tagSelectSql}`}
-        FROM ${source}
+        FROM ${sampleSource}
         WHERE ${inWindow}
       ),
       ranked AS (

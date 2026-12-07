@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { currencyAmountPrefix } from '../query/billing-currency.js';
 import { redactSensitiveString, isSensitiveKey, redactValueDeep, redactNumeric } from '../telemetry/scrub.js';
 
 describe('redactSensitiveString', () => {
@@ -52,6 +53,24 @@ describe('redactSensitiveString', () => {
 
   it('redacts dollar amounts', () => {
     expect(redactSensitiveString('spend was $1,234.56 last month')).toBe('spend was [redacted-amount] last month');
+  });
+
+  it('redacts an amount in any currency the app writes one in', () => {
+    // The sign as the app writes it (currencyAmountPrefix): a symbol, or the
+    // code and a no-break space where the currency has none.
+    const signs = ['EUR', 'GBP', 'JPY', 'INR', 'CHF', 'SEK'].map(code => currencyAmountPrefix({ kind: 'single', code }));
+    for (const sign of signs) {
+      expect(redactSensitiveString(`S3: ${sign}1,234.50 (up 25.0%)`)).toBe('S3: [redacted-amount] (up 25.0%)');
+      // The views write a credit's minus after the sign.
+      expect(redactSensitiveString(`EC2: ${sign}-1.5k`)).toBe('EC2: [redacted-amount]k');
+    }
+    // A sign that ends in the dollar's is found by it; the MCP answers put
+    // the minus first.
+    expect(redactSensitiveString('CA$12.50 and -€5.00')).toBe('CA[redacted-amount] and -[redacted-amount]');
+  });
+
+  it('leaves text that only looks like a currency code alone', () => {
+    expect(redactSensitiveString('GET 200 in 12 ms, HTTPS 443, MEMORY\u00a016')).toBe('GET 200 in 12 ms, HTTPS 443, MEMORY\u00a016');
   });
 
   it('replaces the username segment of POSIX home paths but keeps shape', () => {

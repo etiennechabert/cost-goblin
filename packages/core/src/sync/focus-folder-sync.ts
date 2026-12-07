@@ -102,15 +102,23 @@ async function rewritePeriod(conn: CanonicalizeConnection, period: FocusFolderPe
   return { rows, currencies: [...currencies], accountNames };
 }
 
-/** Says, once per sync, what the app does not do with currencies yet. The
- *  amounts of a folder billed in another currency are right; what the app
- *  shows beside them, and any total that adds another provider's, is not. */
-function warnAboutCurrencies(providerName: ProviderName, currencies: ReadonlySet<string>): void {
+/** Says, once per sync, what currency the folder bills in when that is not
+ *  the US dollar alone. A folder's amounts are kept as billed: FOCUS carries
+ *  no exchange rate, so the app cannot convert them the way it does a
+ *  provider whose export has one (`USD_RATE_COLUMN`). One currency is shown
+ *  as it is and only worth a line; several in one folder add up to a total
+ *  in no currency, which is worth a warning. */
+function reportCurrencies(providerName: ProviderName, currencies: ReadonlySet<string>): void {
   const sorted = [...currencies].sort((a, b) => a.localeCompare(b));
-  if (sorted.length === 0 || (sorted.length === 1 && sorted[0] === 'USD')) return;
+  const [only] = sorted;
+  if (only === undefined || (sorted.length === 1 && only === 'USD')) return;
+  if (sorted.length === 1) {
+    logger.info(`${String(providerName)} is billed in ${only}. Its amounts are kept as billed.`);
+    return;
+  }
   logger.warn(
-    `${String(providerName)} is billed in ${sorted.join(', ')}. CostGoblin does not convert currencies yet: `
-    + `these amounts are shown as they are, and are added as they are to any other currency in the workspace.`,
+    `${String(providerName)} holds amounts in ${sorted.join(', ')}. They are kept as billed and cannot be converted: `
+    + `a total adds them as they are.`,
   );
 }
 
@@ -194,7 +202,7 @@ export async function syncFocusFolderPeriods(
     await mergeFocusAccountNames(dataDir, providerName, accountNames).catch((err: unknown) => {
       logger.warn(`${String(providerName)}: account names not saved (${err instanceof Error ? err.message : String(err)})`);
     });
-    warnAboutCurrencies(providerName, currencies);
+    reportCurrencies(providerName, currencies);
     onProgress?.({ phase: 'done', filesTotal: periods.length, filesDone: periods.length });
     logger.info(`FOCUS folder sync complete: ${String(filesRead.size)} file(s) across ${String(done)} period(s), ${String(totalRows)} rows`);
     return { filesDownloaded: filesRead.size, rowsProcessed: totalRows };

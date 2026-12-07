@@ -10,7 +10,10 @@ import {
   type CostApi,
   type PerformanceInfo,
   type CostResult,
+  type DailyCostsParams,
   type DailyCostsResult,
+  type ForecastParams,
+  type ForecastResult,
   type DataInventoryResult,
   type DataTier,
   type GcpIdentityResult,
@@ -37,6 +40,7 @@ import {
   type DimensionsConfig,
   type ViewsConfig,
   type CostScopeConfig,
+  type WorkspaceCurrency,
   type CostScopePreviewRange,
   type CostScopePreviewResult,
   type ExplorerFilterValue,
@@ -76,8 +80,8 @@ import {
   type ExplorerPreferencesUpdate,
   type UIPreferences,
 } from '@costgoblin/core/browser';
-import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, SAVINGS_PREFERENCES_DEFAULTS, computeRollupEstimate, tagSqlColumn, validateCostScope } from '@costgoblin/core/browser';
-import { daysBetween } from '../lib/dates.js';
+import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, DEFAULT_LAG_DAYS, SAVINGS_PREFERENCES_DEFAULTS, computeForecast, computeRollupEstimate, tagSqlColumn, validateCostScope } from '@costgoblin/core/browser';
+import { daysAgo, daysBetween } from '../lib/dates.js';
 import { commitmentPurchase, resourceAction } from './savings-recommendations.js';
 
 const MOCK_PEER_HOST = 'mock-peer.local';
@@ -324,6 +328,24 @@ export class MockCostApi implements CostApi {
       totalCost: asDollars(days.reduce((s, d) => s + d.total, 0)),
     });
   }
+  /** Every request `queryForecast` received, oldest first. */
+  readonly forecastCalls: ForecastParams[] = [];
+  /** What main does, over this API's own daily costs: the cost scope's
+   *  freshness cutoff, then core's forecast. A subclass that answers
+   *  queryDailyCosts for the range asked gets the matching forecast. */
+  async queryForecast(params: ForecastParams): Promise<ForecastResult> {
+    this.forecastCalls.push(params);
+    const { lagDays } = await this.getCostScope();
+    // The fixture above takes no params; a subclass's override may.
+    const readDailyCosts: (dailyParams: DailyCostsParams) => Promise<DailyCostsResult> = this.queryDailyCosts.bind(this);
+    return computeForecast(
+      { period: params.dateRange, filters: params.filters, cutoff: daysAgo(lagDays ?? DEFAULT_LAG_DAYS) },
+      async (dateRange, filters) => {
+        const { days } = await readDailyCosts({ dateRange, filters, groupBy: asDimensionId('service'), granularity: 'daily', origin: params.origin });
+        return days.filter(d => d.date >= dateRange.start && d.date <= dateRange.end);
+      },
+    );
+  }
   queryTrends(): Promise<TrendResult> { return Promise.resolve(trendResult); }
   queryMissingTags(): Promise<MissingTagsResult> { return Promise.resolve(missingTagsResult); }
   querySavings(): Promise<SavingsResult> {
@@ -339,6 +361,7 @@ export class MockCostApi implements CostApi {
       totalMonthlySavings: asDollars(3950),
       snapshots: [{ providerName: 'aws-main', date: '2026-06-14' }],
       unreadSnapshots: [],
+      currency: { kind: 'single', code: 'USD' },
     });
   }
   queryEntityDetail(): Promise<EntityDetailResult> { return Promise.resolve(entityDetailResult); }
@@ -606,6 +629,9 @@ export class MockCostApi implements CostApi {
   }
   resetViewsConfig(): Promise<ViewsConfig> { return Promise.resolve(MOCK_VIEWS_CONFIG); }
   revealViewsFolder(): Promise<void> { return Promise.resolve(); }
+  /** What `getWorkspaceCurrency` answers. A test sets it before rendering. */
+  workspaceCurrency: WorkspaceCurrency = { kind: 'single', code: 'USD' };
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency> { return Promise.resolve(this.workspaceCurrency); }
   getCostScope(): Promise<CostScopeConfig> { return Promise.resolve(DEFAULT_COST_SCOPE); }
   /** Every config `saveCostScope` was asked to persist, oldest first. */
   readonly savedCostScopes: CostScopeConfig[] = [];

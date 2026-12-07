@@ -145,11 +145,67 @@ describe('BurndownChart', () => {
     expect(tip.textContent).toContain('Previous · Sep 7$300.00');
   });
 
+  it('dates a shorter previous period no later than its last day', async () => {
+    // A 10-day period against one that ended after 8 days: days 9 and 10 have
+    // no counterpart, and the previous total stays dated on its own last day.
+    const { container } = renderChart(
+      <BurndownChart
+        current={current}
+        previous={previous}
+        totalDays={10}
+        projected={1000}
+        periodStart="2026-09-15"
+        previousStart="2026-09-05"
+        previousEnd="2026-09-12"
+        title="Pacing"
+      />,
+    );
+    const inside = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 7 * DAY_PX);
+    expect(inside.textContent).toContain('Previous · Sep 12$300.00');
+    const past = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
+    expect(past.textContent).toContain('Previous · Sep 12$300.00');
+    expect(past.textContent).not.toContain('Sep 14');
+  });
+
   it('switches to the projection past the last data day', async () => {
     const { container } = renderBurndown();
     const tip = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
     expect(tip.textContent).toContain('Sep 24 · day 10');
     expect(tip.textContent).toContain('Projected$1.0k');
+  });
+
+  it('gives the likely range and how the projection is computed on a projected day only', async () => {
+    const { container } = renderChart(
+      <BurndownChart
+        current={current}
+        totalDays={10}
+        projected={1000}
+        projectedRange={{ low: 700, high: 1600 }}
+        projectionNote="Spend so far, plus the median day."
+        periodStart="2026-09-15"
+        title="Pacing"
+      />,
+    );
+    // Day 10 is the period's last: the range is the one given.
+    const last = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
+    expect(container.querySelector('[data-testid="burndown-projection-range"]')).not.toBeNull();
+    expect(last.textContent).toContain('Likely range$700.00 – $1.6k');
+    expect(last.textContent).toContain('Spend so far, plus the median day.');
+    // Day 7 is halfway between the last data day (day 4, $400) and the end.
+    const halfway = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 6 * DAY_PX);
+    expect(halfway.textContent).toContain('Projected$700.00');
+    expect(halfway.textContent).toContain('Likely range$550.00 – $1.0k');
+    const actual = await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 1 * DAY_PX);
+    expect(actual.textContent).not.toContain('Likely range');
+    expect(actual.textContent).not.toContain('Spend so far');
+  });
+
+  it('draws no range without a projection', async () => {
+    const { container } = renderChart(
+      <BurndownChart current={current} totalDays={10} projected={null} projectedRange={{ low: 700, high: 1600 }} periodStart="2026-09-15" title="Pacing" />,
+    );
+    await hover(container, '[data-testid="burndown-hit-area"]', PLOT_LEFT + 9 * DAY_PX);
+    expect(container.querySelector('[data-testid="burndown-projection-range"]')).toBeNull();
   });
 
   it('labels the series and dates the axis', async () => {

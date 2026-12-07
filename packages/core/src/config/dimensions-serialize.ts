@@ -7,6 +7,7 @@ function builtInToYaml(d: BuiltInDimension): Record<string, unknown> {
     field: d.field,
     ...(d.displayField === undefined ? {} : { displayField: d.displayField }),
     ...(d.description === undefined ? {} : { description: d.description }),
+    ...(d.maxLength === undefined ? {} : { maxLength: d.maxLength }),
     ...(d.normalize === undefined ? {} : { normalize: d.normalize }),
     ...(d.aliases === undefined ? {} : { aliases: Object.fromEntries(Object.entries(d.aliases).map(([k, v]) => [k, [...v]])) }),
     ...(d.useOrgAccounts === true ? { useOrgAccounts: true } : {}),

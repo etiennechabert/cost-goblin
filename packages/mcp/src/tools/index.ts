@@ -6,6 +6,7 @@ import { listDimensions } from './list-dimensions.js';
 import { getFilterValues } from './get-filter-values.js';
 import { queryCosts } from './query-costs.js';
 import { queryDailyCosts } from './query-daily-costs.js';
+import { getSpendForecast } from './get-spend-forecast.js';
 import { queryTrends } from './query-trends.js';
 import { queryEntityDetail } from './query-entity-detail.js';
 import { queryMissingTags } from './query-missing-tags.js';
@@ -139,6 +140,28 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
   );
 
   server.registerTool(
+    'get_spend_forecast',
+    {
+      description: describeTool('Forecast where a period\'s spend will end: spend so far plus the recent daily run rate for the days left, with a likely range. Use it for "where will this month land?" and to compare against a budget. A period that is already over returns its actual total.'),
+      inputSchema: {
+        dateRange: z.object({
+          start: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Must be YYYY-MM-DD').describe('First day of the period (YYYY-MM-DD)'),
+          end: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Must be YYYY-MM-DD').describe('Last day of the period (YYYY-MM-DD)'),
+        }).optional().describe('The period to forecast, inclusive, usually one that is still running; omitted, the current calendar month. Unlike the other tools\' ranges it is not cut at the freshness lag: the days without data yet are the ones forecast.'),
+        filters: filtersSchema,
+        format: formatSchema,
+      },
+    },
+    async (params) => {
+      try {
+        return await getSpendForecast(ctx, params);
+      } catch (err: unknown) {
+        return toolError(err instanceof Error ? err.message : String(err));
+      }
+    },
+  );
+
+  server.registerTool(
     'query_trends',
     {
       description: describeTool('Compare current period vs previous period. Shows top increases and savings with delta and % change.'),
@@ -146,7 +169,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
         groupBy: z.string().describe('Dimension ID to group by'),
         dateRange: dateRangeSchema,
         filters: filtersSchema,
-        deltaThreshold: z.number().optional().describe('Min absolute delta to include (default $1)'),
+        deltaThreshold: z.number().optional().describe('Min absolute delta to include, in the currency the amounts are in (default 1)'),
         percentThreshold: z.number().optional().describe('Min % change to include (default 5%). An entity with no previous-period cost (new spend or a new credit) always passes, shown as +100% / -100%'),
         limit: z.number().optional().describe('Max rows per section (default 15)'),
         format: formatSchema,
@@ -190,7 +213,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
         tagDimension: z.string().describe('Tag dimension ID to check (e.g. "tag_team", "tag_environment")'),
         dateRange: dateRangeSchema,
         filters: filtersSchema,
-        minCost: z.number().optional().describe('Min cost per resource to include (default $10)'),
+        minCost: z.number().optional().describe('Min cost per resource to include, in the currency the amounts are in (default 10)'),
         limit: z.number().optional().describe('Max resources to show (default 20)'),
         placeholderPatterns: z.array(z.string()).optional().describe(
           'SQL LIKE patterns (case-insensitive) whose matching tag values are treated as missing in addition to NULL and empty string. ' +
@@ -240,7 +263,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     {
       description: describeTool('Run an ad-hoc SELECT query. A "costs" CTE is pre-defined with the dataset for the given date range (default: the last 60 days of consolidated billing data). Write: SELECT ... FROM costs WHERE ... At most `limit` rows (default 100, max 500) are returned, even when the query has its own LIMIT; a note says when more rows exist. Values come back as DuckDB writes them (dates YYYY-MM-DD, lists and structs as JSON); numbers, DECIMAL included, as doubles: cast to VARCHAR to keep more than 15 significant digits.'),
       inputSchema: {
-        sql: z.string().describe('SQL query: one SELECT/WITH statement. A PIVOT goes inside a SELECT and must list its values (SELECT * FROM (PIVOT costs ON service IN (\'A\', \'B\') USING sum(cost))). A "costs" CTE with columns: usage_date, account_id, account_name, region, service, service_code, service_category, charge_category, pricing_category, commitment_status, operation, sku_meter, description, resource_id, usage_amount, cost, list_cost, plus one column per tag dimension, named as list_dimensions\' SQL Column (tag_<key>_<hash>, not the tag_<key> id).'),
+        sql: z.string().describe('SQL query: one SELECT/WITH statement. A PIVOT goes inside a SELECT and must list its values (SELECT * FROM (PIVOT costs ON service IN (\'A\', \'B\') USING sum(cost))). A "costs" CTE with columns: usage_date, account_id, account_name, region, service, service_code, service_category, charge_category, pricing_category, commitment_status, operation, sku_meter, description, short_description (the description without the price, region and ids AWS writes into it, cut to the Short Description dimension\'s maximum length, 50 characters unless set, with … where it was longer), resource_id, usage_amount, cost, list_cost, plus one column per tag dimension, named as list_dimensions\' SQL Column (tag_<key>_<hash>, not the tag_<key> id).'),
         dateRange: dateRangeSchema,
         limit: z.number().int().min(1).optional().describe('Max rows returned (integer, default 100, values above 500 are clamped to 500). The cap always applies, even when the query has its own LIMIT; page with LIMIT/OFFSET inside the query.'),
         format: formatSchema,

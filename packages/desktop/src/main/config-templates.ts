@@ -22,10 +22,11 @@ export type TemplateProviderType = 'aws' | 'gcp';
  *  x_ServiceCode from x_ServiceId, opaque ids that only restate SKU and
  *  Service. AWS does fill ChargeDescription, but with one sentence per price,
  *  and SKU Meter already breaks an AWS service down, so Description stays out
- *  of an AWS-only workspace. A generic FOCUS source can come from any vendor,
- *  so only the two AWS columns the rewrite has no source for are absent: it
- *  fills x_ServiceCode with the service name and leaves x_Operation NULL
- *  unless the files carry one. Shared by the setup writer (which omits them for
+ *  of an AWS-only workspace: Short Description, which every provider fills,
+ *  is what an AWS service breaks down into. A generic FOCUS source can come
+ *  from any vendor, so only the two AWS columns the rewrite has no source for
+ *  are absent: it fills x_ServiceCode with the service name and leaves
+ *  x_Operation NULL unless the files carry one. Shared by the setup writer (which omits them for
  *  that provider type) and the default-dimension merge (which drops them from,
  *  and never re-adds them to, a workspace whose every provider is one that
  *  cannot fill them). */

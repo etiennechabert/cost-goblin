@@ -13,6 +13,7 @@ import type {
   BaselineUpdatePatch,
 } from './baseline.js';
 import type { RollupGrainEstimate } from '../rollup/estimator.js';
+import type { ForecastParams, ForecastResult } from '../forecast/compute-forecast.js';
 import type { GcsFolderKind } from '../sync/gcs-export-layout.js';
 import type { ExportsStackDefaults } from '../aws-setup/exports-stack.js';
 import type { BackfillCaseResult, BackfillRequest } from '../aws-setup/backfill.js';
@@ -20,6 +21,7 @@ import type { AliasSuggestion } from '../normalize/similarity.js';
 import type { ViewsConfig } from './views.js';
 import type { GcpIdentityResult } from './gcp-identity.js';
 import type { CostScopeConfig, CostScopePreviewRange, CostScopePreviewResult } from './cost-scope.js';
+import type { WorkspaceCurrency } from './currency.js';
 import type { TelemetryPreferences, TelemetryStatus, TelemetryOutboxEntry } from '../telemetry/types.js';
 import type {
   ApplyConfigBundleParams,
@@ -324,6 +326,9 @@ export interface ColumnValuesPreview {
 export interface CostApi {
   queryCosts(params: CostQueryParams): Promise<CostResult>;
   queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult>;
+  /** Where the period will end, from its spend so far and the recent daily
+   *  run rate; the actual total once the period is over. */
+  queryForecast(params: ForecastParams): Promise<ForecastResult>;
   queryTrends(params: TrendQueryParams): Promise<TrendResult>;
   queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
   querySavings(): Promise<SavingsResult>;
@@ -441,7 +446,7 @@ export interface CostApi {
    *  main process rejects `nameStripPatterns` beyond the caps in
    *  `strip-pattern-limits.ts`, and reports patterns it could not apply in
    *  `stripIssues`. */
-  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean }): Promise<ColumnValuesPreview>;
+  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean; maxLength?: number }): Promise<ColumnValuesPreview>;
   getDimensionsConfig(): Promise<DimensionsConfig>;
   saveDimensionsConfig(config: DimensionsConfig): Promise<void>;
   /** Estimate the rollup cost/benefit of a candidate dimensions config before
@@ -459,6 +464,12 @@ export interface CostApi {
   resetViewsConfig(): Promise<ViewsConfig>;
   /** Reveal `views.yaml` in the OS file manager (Finder / Explorer). */
   revealViewsFolder(): Promise<void>;
+  /** The currency the workspace's amounts are in: the `BillingCurrency` of
+   *  the synced daily files; when they hold more than one, US dollars where
+   *  every other amount can be converted (`converted`), and `mixed` where
+   *  not. The queries convert the same providers, so this is what every cost
+   *  the app shows is in. */
+  getWorkspaceCurrency(): Promise<WorkspaceCurrency>;
   /** Writes the defaults only when cost-scope.yaml doesn't exist; one that
    *  fails to parse or validate is left as it is and the call rejects with
    *  why. Every cost query rejects the same way until it loads, rather than

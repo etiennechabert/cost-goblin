@@ -8,13 +8,20 @@ import { localPoint } from '@visx/event';
 import { ParentSize } from '@visx/responsive';
 import type { TrendRow, EntityRef } from '@costgoblin/core/browser';
 import { TOOLTIP_STYLES } from '../lib/tooltip-styles.js';
-import { formatDollars, formatPercent } from './format.js';
+import { currencySign, formatDollars, formatPercent } from './format.js';
 
 const MARGIN = { top: 20, right: 30, bottom: 50, left: 70 };
 const MIN_RADIUS = 4;
 const MAX_RADIUS = 40;
 
 const DEFAULT_LOG_SCALE = 10;
+
+/** The y axis' title: the unit is the workspace currency's sign, and there is
+ *  none to name over mixed currencies. */
+function deltaAxisLabel(): string {
+  const sign = currencySign();
+  return sign === '' ? 'Absolute Delta' : `Absolute Delta (${sign})`;
+}
 
 interface BubbleChartProps {
   readonly data: readonly TrendRow[];
@@ -205,7 +212,7 @@ function BubbleChartInner({
               dx: '-0.25em',
               dy: '0.33em',
             })}
-            label="Absolute Delta ($)"
+            label={deltaAxisLabel()}
             labelProps={{
               fill: tickColor,
               fontSize: 12,

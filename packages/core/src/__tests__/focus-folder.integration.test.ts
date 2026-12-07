@@ -493,6 +493,7 @@ describe('syncFocusFolderPeriods', () => {
     expect(before.periods.map(p => [p.period, p.localStatus, p.files.length])).toEqual([[SAMPLE_MONTH, 'missing', 2]]);
 
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => undefined);
     const progress: string[] = [];
     const result = await syncFocusFolderPeriods({
       folder,
@@ -503,13 +504,15 @@ describe('syncFocusFolderPeriods', () => {
       onProgress: p => { progress.push(`${p.phase} ${String(p.filesDone)}/${String(p.filesTotal)}`); },
     });
     const warnings = warn.mock.calls.map(([message]) => message);
+    const notes = info.mock.calls.map(([message]) => message);
     warn.mockRestore();
+    info.mockRestore();
 
     expect(result).toEqual({ filesDownloaded: 2, rowsProcessed: SAMPLE_ROW_COUNT * 2 });
     expect(progress).toEqual(['repartitioning 0/1', 'done 1/1']);
-    expect(warnings).toEqual([
-      'azure-main is billed in EUR. CostGoblin does not convert currencies yet: these amounts are shown as they are, and are added as they are to any other currency in the workspace.',
-    ]);
+    // One currency is the folder's own, shown as billed: a line, no warning.
+    expect(warnings).toEqual([]);
+    expect(notes).toContain('azure-main is billed in EUR. Its amounts are kept as billed.');
     const periodDir = join(dataDir, 'azure-main', 'raw', `daily-${SAMPLE_MONTH}`);
     expect((await readdir(periodDir)).sort()).toEqual(['part-0.parquet', 'part-1.parquet']);
     expect((await readdir(join(dataDir, 'azure-main', 'raw'))).filter(name => name.startsWith('.'))).toEqual([]);
@@ -552,6 +555,26 @@ describe('syncFocusFolderPeriods', () => {
     expect(result).toEqual({ filesDownloaded: 1, rowsProcessed: SAMPLE_ROW_COUNT });
     const saved = (await readEtags(dataDir, provider, 'daily'))[SAMPLE_MONTH] ?? {};
     expect(Object.keys(saved)).toEqual([focusFolderKey(SAMPLE_MONTH, 'may.parquet')]);
+  });
+
+  it('warns when one folder holds amounts in more than one currency', async () => {
+    const folder = await freshDir('sync-currencies');
+    const dataDir = await freshDir('sync-currencies-data');
+    await writeParquet(join(folder, 'eur.parquet'), `${chargeRow({ charge: '2026-05-01', cost: 1 })}, 'EUR' AS BillingCurrency`);
+    await writeParquet(join(folder, 'usd.parquet'), `${chargeRow({ charge: '2026-05-02', cost: 1 })}, 'USD' AS BillingCurrency`);
+
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    try {
+      await syncFocusFolderPeriods({
+        folder, providerName: provider, dataDir, connection: conn,
+        files: [{ key: focusFolderKey('2026-05', 'eur.parquet'), contentHash: 'x', size: 1 }],
+      });
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        'azure-main holds amounts in EUR, USD. They are kept as billed and cannot be converted: a total adds them as they are.',
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('keeps the account names of earlier syncs, and the newest name of each', async () => {

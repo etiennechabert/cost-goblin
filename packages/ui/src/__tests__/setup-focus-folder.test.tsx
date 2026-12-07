@@ -113,7 +113,7 @@ describe('FocusFolderStep', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Choose…' }));
     await screen.findByText('1 billing period (2026-05), 10 rows in 1 file');
-    expect(screen.getByText(/These files are billed in EUR\. CostGoblin does not convert currencies yet/)).toBeDefined();
+    expect(screen.getByText(/These files are billed in EUR, and are shown in it\. CostGoblin cannot convert them/)).toBeDefined();
     // A file left out does not block the rest.
     expect(screen.getByText('notes.csv: no ChargePeriodStart column')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Complete Setup' }).hasAttribute('disabled')).toBe(false);

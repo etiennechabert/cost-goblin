@@ -138,13 +138,13 @@ describe('query_trends', () => {
 
   it('explains the ±100% only when a reported entity is new', async () => {
     const withNew = await trends({});
-    expect(withNew.notes.some(n => /previous cost of \$0 is new spend/.test(n))).toBe(true);
+    expect(withNew.notes.some(n => /previous cost of 0 is new spend/.test(n))).toBe(true);
 
     // Mid-January to mid-February: the Tax and Credit lines fall in both
     // periods, so nothing reported is new.
     const withoutNew = await trends({ groupBy: 'charge_category', dateRange: { start: '2026-01-15', end: '2026-02-14' } });
     expect(withoutNew.increases.map(l => l.entity)).toEqual(['Usage']);
-    expect(withoutNew.notes.some(n => /previous cost of \$0 is new spend/.test(n))).toBe(false);
+    expect(withoutNew.notes.some(n => /previous cost of 0 is new spend/.test(n))).toBe(false);
   });
 
   it('warns when the previous period has no synced data, so a gap is not read as new spend', async () => {

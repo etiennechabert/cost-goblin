@@ -80,6 +80,7 @@ const TOOL_ARGS: readonly (readonly [name: string, args: Record<string, unknown>
   ['get_filter_values', { dimensionId: 'service' }],
   ['query_costs', { groupBy: 'service' }],
   ['query_daily_costs', {}],
+  ['get_spend_forecast', {}],
   ['query_trends', { groupBy: 'service' }],
   ['query_entity_detail', { entity: 'Amazon S3', dimension: 'service' }],
   ['query_missing_tags', { tagDimension: 'tag_team' }],
