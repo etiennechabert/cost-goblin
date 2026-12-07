@@ -16,16 +16,20 @@ import type { ProviderType } from '../types/config.js';
 export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> = {
   aws: 0,
   gcp: 1,
+  focus: 0,
 };
 
 /** Whether a provider type's `short_description` is its ChargeDescription
  *  rewritten (short-description.ts) or the description as it is. AWS writes a
  *  sentence per price, region and reservation; Google's is the SKU's name,
- *  with nothing to remove. */
+ *  with nothing to remove. A folder of FOCUS files is read as it is. */
 export function rewritesChargeDescription(type: ProviderType): boolean {
   switch (type) {
     case 'aws': return true;
     case 'gcp': return false;
+    // Any vendor's files: the rewrite's rules are read off AWS's sentences,
+    // and would cut into a description written another way.
+    case 'focus': return false;
   }
 }
 
@@ -37,6 +41,7 @@ export function rewritesChargeDescription(type: ProviderType): boolean {
 const OPTIONAL_SOURCE_COLUMNS: Readonly<Record<ProviderType, readonly string[]>> = {
   aws: [],
   gcp: ['x_Location'],
+  focus: [],
 };
 
 /** The column of a provider's export that holds the exchange rate from the
@@ -48,6 +53,9 @@ const OPTIONAL_SOURCE_COLUMNS: Readonly<Record<ProviderType, readonly string[]>>
 export const USD_RATE_COLUMN: Readonly<Record<ProviderType, string | null>> = {
   aws: null,
   gcp: 'x_CurrencyConversionRate',
+  // FOCUS defines no exchange-rate column, and a folder's files can be any
+  // vendor's: its amounts stay as billed.
+  focus: null,
 };
 
 /** `amount` (a SQL expression in the row's billing currency) in US dollars,
@@ -129,6 +137,13 @@ export function providerColumnExprs(type: ProviderType, prefix: string): Provide
         // the location in x_Location: 'us', 'europe', 'global'. Marketplace
         // rows have neither and stay ''.
         region: `COALESCE(NULLIF(${prefix}RegionId, ''), ${prefix}x_Location, '')`,
+        pricingCategory: specCasedPricingCategory(prefix),
+      };
+    case 'focus':
+      return {
+        region: `COALESCE(${prefix}RegionId, '')`,
+        // Any vendor's files: none is known to write FOCUS's casing, and
+        // reading it case-insensitively costs a vendor that does nothing.
         pricingCategory: specCasedPricingCategory(prefix),
       };
   }

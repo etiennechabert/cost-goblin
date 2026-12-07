@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeQueryPoolSize, maxRollupConcurrency } from '../main/duckdb-tuning.js';
+import { computeQueryPoolSize, FOCUS_PROBE_CONCURRENCY, maxRollupConcurrency } from '../main/duckdb-tuning.js';
 import { ensureUvThreadpoolSize, uvThreadpoolSize } from '../main/uv-threadpool.js';
 
 describe('uvThreadpoolSize', () => {
@@ -7,8 +7,9 @@ describe('uvThreadpoolSize', () => {
 
   it('leaves threads free beyond every DuckDB call the app allows at once', () => {
     // The shared instance's pooled queries, its rollup builds and its resource
-    // rollup builds (the two overlap after a sync), and the sandboxed instance's queries.
-    const duckdbCalls = computeQueryPoolSize() + 2 * maxRollupConcurrency() + computeQueryPoolSize();
+    // rollup builds (the two overlap after a sync), a FOCUS folder's listing,
+    // and the sandboxed instance's queries.
+    const duckdbCalls = computeQueryPoolSize() + 2 * maxRollupConcurrency() + FOCUS_PROBE_CONCURRENCY + computeQueryPoolSize();
     expect(uvThreadpoolSize()).toBeGreaterThanOrEqual(duckdbCalls + 4);
     // libuv's default, which the app's own limits exceed.
     expect(uvThreadpoolSize()).toBeGreaterThan(4);

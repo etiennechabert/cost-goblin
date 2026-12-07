@@ -178,7 +178,7 @@ jobs:
         # they actually run on PRs. `clickability` locks the modal layer stack
         # (an update arriving under an open modal waits for it) and the window
         # drag-region model for the header, modals and popovers.
-        shard: [views-core, views-config, views-defaults, stress, gcp-provider, workspaces, clickability, navigation-verification, csp-verification, sandbox-verification]
+        shard: [views-core, views-config, views-defaults, stress, gcp-provider, focus-folder, workspaces, clickability, navigation-verification, csp-verification, sandbox-verification]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -364,7 +364,7 @@ jobs:
           # shard measures (launchElectron sets NODE_V8_COVERAGE) — navigation-,
           # csp- and sandbox-verification deliberately harvest no renderer
           # coverage, so they upload only that one.
-          renderer="views-core views-config views-defaults stress gcp-provider workspaces clickability"
+          renderer="views-core views-config views-defaults stress gcp-provider focus-folder workspaces clickability"
           main="$renderer navigation-verification csp-verification sandbox-verification"
           missing=0
           mkdir -p coverage-e2e

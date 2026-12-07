@@ -317,6 +317,23 @@ describe('setup:write-config', () => {
     expect(await readFile(h.ws.configPath, 'utf-8')).toContain(READER);
   });
 
+  it('writes a focus provider on its folder, without the two AWS-only dimensions', async () => {
+    const h = await setupApp();
+    await h.ipc.invoke('setup:write-config', {
+      providerName: 'azure-main', type: 'focus', profile: '', dailyBucket: '/Users/me/exports/azure', retentionDays: 180, tags: [],
+    });
+    const config: unknown = parse(await readFile(h.ws.configPath, 'utf-8'));
+    expect(at(config, 'providers', 0)).toEqual({
+      name: 'azure-main',
+      type: 'focus',
+      sync: { daily: { bucket: '/Users/me/exports/azure', retentionDays: 180 }, intervalMinutes: 60 },
+    });
+    const dims: unknown = parse(await readFile(h.ws.dimensionsPath, 'utf-8'));
+    expect(list(at(dims, 'builtIn')).map(d => at(d, 'name'))).toEqual(['account', 'region', 'service', 'service_category', 'charge_category', 'sku_meter']);
+    expect(at(dims, 'builtIn', 0, 'label')).toBe('Account');
+    expect((await h.app.getConfig()).providers[0]?.type).toBe('focus');
+  });
+
   // `tags` comes from the renderer. An entry the next load would reject must
   // fail the save before either file is written, never replace a working
   // dimensions.yaml with one that makes the app unloadable.
@@ -345,6 +362,18 @@ describe('setup:write-config', () => {
 
     await expect(h.ipc.invoke('setup:write-config', { ...awsWizard, type: 'gcp', impersonateServiceAccount: 'nobody' })).rejects.toThrow('"nobody" is not');
     await expect(h.ipc.invoke('setup:write-config', { ...awsWizard, providerName: '../escape' })).rejects.toThrow('Provider names must start with a letter or number');
+  });
+});
+
+describe('setup:pick-focus-folder', () => {
+  it('answers the folder the user chose, or null for a cancelled dialog', async () => {
+    const h = await setupApp();
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['/Users/me/exports/azure'] });
+    expect(await h.ipc.invoke('setup:pick-focus-folder')).toBe('/Users/me/exports/azure');
+    expect(dialog.showOpenDialog).toHaveBeenCalledWith({ title: 'Choose the folder holding your FOCUS files', properties: ['openDirectory'] });
+
+    dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await h.ipc.invoke('setup:pick-focus-folder')).toBeNull();
   });
 });
 
