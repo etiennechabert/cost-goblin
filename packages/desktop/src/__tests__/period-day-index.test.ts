@@ -250,6 +250,27 @@ describe('PeriodDayIndex: billing currencies', () => {
   });
 });
 
+describe('PeriodDayIndex: currencies without an exchange rate', () => {
+  const GCP = { name: asProviderName('aws-main'), type: 'gcp' as const };
+
+  it('reads them apart from the currencies, once per period, for an export that has a rate column', async () => {
+    currencyAnswers.set('2026-01', () => Promise.resolve(currencyRows(['EUR'])));
+    const index = newIndex();
+    expect(await index.currenciesFor(GCP, 'daily', ['2026-01'])).toEqual(['EUR']);
+    expect(await index.ratelessCurrenciesFor(GCP, 'daily', ['2026-01'])).toEqual(['EUR']);
+    expect(await index.ratelessCurrenciesFor(GCP, 'daily', ['2026-01'])).toEqual(['EUR']);
+    // One read for the currencies, one for those without a rate.
+    expect(askedCurrencies).toEqual(['2026-01', '2026-01']);
+  });
+
+  it('answers with the currencies themselves for an export that has no rate, without a second read', async () => {
+    const index = newIndex();
+    expect(await index.currenciesFor(PROVIDER, 'daily', ['2026-01'])).toEqual(['USD']);
+    expect(await index.ratelessCurrenciesFor(PROVIDER, 'daily', ['2026-01'])).toEqual(['USD']);
+    expect(askedCurrencies).toEqual(['2026-01']);
+  });
+});
+
 describe('isQueryEngineUnavailable', () => {
   it('is true for the supervisor\'s own rejections only', () => {
     expect(isQueryEngineUnavailable(new Error('The query engine was shut down.'))).toBe(true);

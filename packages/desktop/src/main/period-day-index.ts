@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import {
   buildPeriodCurrenciesQuery,
   buildPeriodDaysQuery,
+  buildPeriodRatelessCurrenciesQuery,
   currencyCodes,
   isQueryCancelled,
   logger,
   providerRawDir,
+  USD_RATE_COLUMN,
   type PeriodDays,
   type ProviderName,
   type ProviderType,
@@ -33,7 +35,7 @@ type ProviderRef = { readonly name: ProviderName; readonly type: ProviderType };
 /** One thing the index reads from a period's files: the query that reads it,
  *  how its rows become values, and what the log says when it can't be read. */
 interface PeriodFact {
-  readonly id: 'days' | 'currencies';
+  readonly id: 'days' | 'currencies' | 'rateless-currencies';
   readonly query: (dataDir: string, provider: ProviderRef, tier: string, period: string) => string;
   readonly parse: (rows: readonly RawRow[]) => string[];
   readonly unreadable: (tier: string, period: string, provider: string) => string;
@@ -66,6 +68,14 @@ const CURRENCIES: PeriodFact = {
   parse: rows => currencyCodes(rows.map(row => row['currency'])),
   unreadable: (tier, period, provider) => `period-currencies: could not read the billing currency of ${tier} ${period} (${provider}); `
     + 'it is left out of the workspace currency',
+};
+
+const RATELESS_CURRENCIES: PeriodFact = {
+  id: 'rateless-currencies',
+  query: buildPeriodRatelessCurrenciesQuery,
+  parse: rows => currencyCodes(rows.map(row => row['currency'])),
+  unreadable: (tier, period, provider) => `period-currencies: could not read which amounts of ${tier} ${period} (${provider}) carry an exchange rate; `
+    + 'it is left out of the decision to convert the workspace',
 };
 
 /**
@@ -133,6 +143,20 @@ export class PeriodDayIndex {
     periods: readonly string[],
   ): Promise<readonly string[]> {
     const perPeriod = await Promise.all(periods.map(period => this.factOfPeriod(CURRENCIES, provider, tier, period)));
+    return currencyCodes(perPeriod.flatMap(codes => codes ?? []));
+  }
+
+  /** The billing currencies, among those of `periods`' files, of rows with
+   *  no usable exchange rate: what can't be converted. For a provider whose
+   *  export has no rate, that is every currency it bills in, which the
+   *  currency read already answers. Same rules as `currenciesFor`. */
+  async ratelessCurrenciesFor(
+    provider: ProviderRef,
+    tier: 'daily' | 'hourly',
+    periods: readonly string[],
+  ): Promise<readonly string[]> {
+    if (USD_RATE_COLUMN[provider.type] === null) return this.currenciesFor(provider, tier, periods);
+    const perPeriod = await Promise.all(periods.map(period => this.factOfPeriod(RATELESS_CURRENCIES, provider, tier, period)));
     return currencyCodes(perPeriod.flatMap(codes => codes ?? []));
   }
 

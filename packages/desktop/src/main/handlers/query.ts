@@ -15,8 +15,9 @@ export function registerQueryHandlers(app: AppContext): void {
     const ms = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 90_000;
     return app.awaitWarmup(ms);
   });
-  // The currency the synced daily files bill in: what every amount the app
-  // shows is in, since no query converts one.
+  // What every amount the app shows is in: the currency the synced daily
+  // files bill in, or the one the queries convert them to. Both come from
+  // the same specs, so the sign and the amounts under it agree.
   ipcMain.handle('query:workspace-currency', async (): Promise<WorkspaceCurrency> =>
     workspaceCurrencyOf(await app.getQueryProviders('daily')));
   ipcMain.handle('cache:clear-all', async () => {

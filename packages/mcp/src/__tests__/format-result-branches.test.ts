@@ -20,6 +20,7 @@ const COVERAGE: DataCoverage = {
 };
 
 const EUR: WorkspaceCurrency = { kind: 'single', code: 'EUR' };
+const USD_FROM_EUR: WorkspaceCurrency = { kind: 'converted', code: 'USD', from: [{ provider: asProviderName('gcp-main'), codes: ['EUR'] }] };
 const USD_AND_EUR: WorkspaceCurrency = {
   kind: 'mixed',
   codes: ['EUR', 'USD'],
@@ -49,6 +50,9 @@ describe('dataCoverageBanner', () => {
       '*Data coverage: Missing periods: 2025-12.*'],
     ['the currency the amounts are in', { ...COVERAGE, currency: EUR },
       '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). Amounts are in EUR.*'],
+    ['whose amounts are converted, and by what rate', { ...COVERAGE, currency: USD_FROM_EUR },
+      '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). '
+      + 'Amounts are in USD: gcp-main bills in EUR, converted with the exchange rate of each invoice month in the provider\'s own billing export.*'],
     ['who bills in what when the currencies are mixed, and that nothing is converted', { ...COVERAGE, currency: USD_AND_EUR },
       '*Data coverage: 2026-01-01 to 2026-01-31 (31 days). Latest day: 2026-01-31 (3 days ago). '
       + 'Amounts are in mixed currencies (aws-main in USD, gcp-main in EUR) and are added as billed, without conversion: '

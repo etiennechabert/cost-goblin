@@ -442,9 +442,10 @@ export interface CostApi {
   /** Reveal `views.yaml` in the OS file manager (Finder / Explorer). */
   revealViewsFolder(): Promise<void>;
   /** The currency the workspace's amounts are in: the `BillingCurrency` of
-   *  the synced daily files, or `mixed` when they hold more than one. No
-   *  query converts an amount, so this is what every cost the app shows is
-   *  in. */
+   *  the synced daily files; when they hold more than one, US dollars where
+   *  every other amount can be converted (`converted`), and `mixed` where
+   *  not. The queries convert the same providers, so this is what every cost
+   *  the app shows is in. */
   getWorkspaceCurrency(): Promise<WorkspaceCurrency>;
   /** Writes the defaults only when cost-scope.yaml doesn't exist; one that
    *  fails to parse or validate is left as it is and the call rejects with
