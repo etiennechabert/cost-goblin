@@ -67,8 +67,7 @@ function hasBudgetFor(existing: readonly Budget[], dimensionId: string, value: s
   return existing.some((budget) => {
     const filters = Object.entries(budget.filters);
     const [only] = filters;
-    return filters.length === 1 && only !== undefined && only[0] === dimensionId
-      && only[1] !== undefined && only[1].length === 1 && only[1][0] === value;
+    return filters.length === 1 && only?.[0] === dimensionId && only[1]?.length === 1 && only[1][0] === value;
   });
 }
 
