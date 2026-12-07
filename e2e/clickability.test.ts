@@ -460,8 +460,8 @@ test.describe('Clickability (workspace mode)', () => {
           await expect(leftNav.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
         },
       },
-      // The digest adds a sixth entry to the nav.
-      ...['Digest', 'Baselines', 'Explorer'].map(label => ({
+      // The digest and the budgets each add an entry to the nav.
+      ...['Digest', 'Baselines', 'Budgets', 'Explorer'].map(label => ({
         name: `${label} active`,
         enter: async () => {
           await ensureViewMode(p);

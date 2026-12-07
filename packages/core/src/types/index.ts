@@ -175,6 +175,16 @@ export type {
 export { BASELINE_STATUSES, BASELINE_TRIAGE_STATUSES, OPEN_TRIAGE_STATUSES } from './baseline.js';
 
 export type {
+  Budget,
+  BudgetMonthStatus,
+  BudgetsConfig,
+  BudgetStanding,
+  BudgetStatus,
+  BudgetStatusParams,
+  BudgetStatusResult,
+} from './budgets.js';
+
+export type {
   DigestDayCost,
   DigestDayRange,
   DigestDimension,

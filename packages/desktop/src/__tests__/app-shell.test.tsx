@@ -495,6 +495,7 @@ describe('App shell — header tooltips', () => {
     { button: 'Findings', name: 'Findings', line: 'Savings recommendations' },
     { button: 'Commitments', name: 'Commitments', line: 'Reservation and savings plan coverage' },
     { button: 'Baselines', name: 'Baselines', line: 'Track drift against a baseline' },
+    { button: 'Budgets', name: 'Budgets', line: 'Monthly budgets against the forecast' },
     { button: 'Tags', name: 'Tags', line: 'Find untagged spend' },
     { button: 'Explorer', name: 'Explorer', line: 'Inspect the raw billing data' },
     { button: 'Debug panel', name: 'Debug panel', line: 'Queries and logs' },

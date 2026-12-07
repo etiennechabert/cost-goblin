@@ -40,14 +40,39 @@ function periodEnd(points: readonly CumulativePoint[], periodStart: string, resu
   };
 }
 
-/** "Projected $12.4k · $400.00 over": where the period ends, against the budget when one is set. */
-function endLabel(end: PeriodEnd, budget: number | undefined): string {
-  if (end.kind === 'unknown') return 'Pacing';
-  const label = `${end.kind === 'projected' ? 'Projected' : 'Total'} ${formatDollars(end.total)}`;
-  if (budget === undefined || budget <= 0) return label;
+/** The gap to the budget, in the tone of how the period stands against it:
+ *  over, under, or under with a likely range whose high end is over. */
+function budgetGap(end: PeriodEnd, budget: number | undefined): { readonly text: string; readonly tone: string } | null {
+  if (end.kind === 'unknown' || budget === undefined || budget <= 0) return null;
   const gap = end.total - budget;
-  const against = gap >= 0 ? 'over' : 'under';
-  return `${label} · ${formatDollars(Math.abs(gap))} ${against}`;
+  if (gap > 0) return { text: `${formatDollars(gap)} over`, tone: 'text-negative' };
+  const under = `${formatDollars(-gap)} under`;
+  if (end.kind === 'projected' && end.high > budget) {
+    return { text: `${under}, up to ${formatDollars(end.high - budget)} over`, tone: 'text-warning' };
+  }
+  return { text: under, tone: 'text-positive' };
+}
+
+/** "Projected $12.4k · likely $11.8k to $13.1k · $400.00 over": where the
+ *  period ends, the range it is likely to end in, and the gap to the budget
+ *  when one is set. The range is written out because the chart's band can be
+ *  a few pixels tall: its height is the days left, on an axis the previous
+ *  period can stretch many times over. Days that all cost the same have none. */
+function EndLabel({ end, budget }: Readonly<{ end: PeriodEnd; budget: number | undefined }>) {
+  if (end.kind === 'unknown') return <>Pacing</>;
+  const parts = [`${end.kind === 'projected' ? 'Projected' : 'Total'} ${formatDollars(end.total)}`];
+  if (end.kind === 'projected') {
+    const low = formatDollars(end.low);
+    const high = formatDollars(end.high);
+    if (low !== high) parts.push(`likely ${low} to ${high}`);
+  }
+  const gap = budgetGap(end, budget);
+  return (
+    <>
+      {parts.join(' · ')}
+      {gap !== null && <>{' · '}<span data-testid="burndown-budget-gap" className={`font-medium ${gap.tone}`}>{gap.text}</span></>}
+    </>
+  );
 }
 
 export function BurndownWidget({ spec, dateRange, previousDateRange, calendarPeriod, globalFilters }: WidgetCommonProps) {
@@ -141,7 +166,7 @@ export function BurndownWidget({ spec, dateRange, previousDateRange, calendarPer
       previousStart={comparison.start}
       previousEnd={comparison.end}
       title={title}
-      subtitle={endLabel(end, budget)}
+      subtitle={<EndLabel end={end} budget={budget} />}
     />
   );
 }

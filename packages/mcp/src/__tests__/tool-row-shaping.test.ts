@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asBucketPath, asDimensionId, asProviderName, DEFAULT_PLACEHOLDER_PATTERNS } from '@costgoblin/core';
-import type { CostGoblinConfig, CostScopeConfig, DimensionsConfig } from '@costgoblin/core';
+import { asBucketPath, asDimensionId, asDollars, asProviderName, asTagValue, DEFAULT_PLACEHOLDER_PATTERNS } from '@costgoblin/core';
+import type { Budget, CostGoblinConfig, CostScopeConfig, DimensionsConfig } from '@costgoblin/core';
 import type { McpContext, RawRow } from '../context.js';
+import { getBudgets } from '../tools/get-budgets.js';
 import { getCostOverview } from '../tools/get-cost-overview.js';
 import { getFilterValues } from '../tools/get-filter-values.js';
 import { getSpendForecast } from '../tools/get-spend-forecast.js';
@@ -583,5 +584,104 @@ describe('list_dimensions', () => {
   it('defaults to markdown when called without params', async () => {
     const { ctx } = harness();
     expect(resultText(await listDimensions(ctx))).toContain('## Available Dimensions');
+  });
+});
+
+describe('get_budgets', () => {
+  /** $100 a day ($60 EC2, $40 S3) from January 1 through February 23; a read
+   *  filtered to a service gets that service's rows. */
+  const rows = (params: readonly unknown[]): RawRow[] => {
+    const out: RawRow[] = [];
+    for (let d = new Date('2026-01-01T00:00:00Z'); d <= new Date('2026-02-23T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) {
+      const date = d.toISOString().slice(0, 10);
+      if (!params.includes('S3')) out.push({ date, group_name: 'EC2', cost: 60 });
+      if (!params.includes('EC2')) out.push({ date, group_name: 'S3', cost: 40 });
+    }
+    return out;
+  };
+  const budget = (id: string, monthlyAmount: number, service?: string): Budget => ({
+    id,
+    name: id,
+    monthlyAmount: asDollars(monthlyAmount),
+    filters: service === undefined ? {} : { [asDimensionId('service')]: [asTagValue(service)] },
+  });
+  const withBudgets = (budgets: readonly Budget[]): Harness => {
+    const prepared: { sql: string; params: readonly unknown[] }[] = [];
+    const base = harness();
+    const ctx: McpContext = {
+      ...base.ctx,
+      runPreparedQuery: (sql, params) => {
+        prepared.push({ sql, params });
+        return Promise.resolve(rows(params));
+      },
+      getBudgets: () => Promise.resolve({ budgets }),
+    };
+    return { ctx, prepared };
+  };
+
+  it('lists each budget with its own forecast and where it stands', async () => {
+    const { ctx, prepared } = withBudgets([budget('All', 3000), budget('Compute', 1500, 'EC2'), budget('Storage', 1000, 'S3'), budget('Tight', 2000)]);
+    const result = json(await getBudgets(ctx, { format: 'json' }));
+    expect(result.title).toBe('Budgets (2026-02)');
+    // 23 days so far, 5 left: $2,300 + $500 for the bill, $1,380 + $300 for EC2, $920 + $200 for S3.
+    expect(tableRows(result, 'Budgets')).toEqual([
+      { budget: 'All', scope: 'Whole bill', monthly_budget: 3000, spent: 2300, forecast: 2800, likely_high: 2800, vs_budget: -200, status: 'On track' },
+      { budget: 'Compute', scope: 'service: EC2', monthly_budget: 1500, spent: 1380, forecast: 1680, likely_high: 1680, vs_budget: 180, status: 'Forecast over budget' },
+      { budget: 'Storage', scope: 'service: S3', monthly_budget: 1000, spent: 920, forecast: 1120, likely_high: 1120, vs_budget: 120, status: 'Forecast over budget' },
+      { budget: 'Tight', scope: 'Whole bill', monthly_budget: 2000, spent: 2300, forecast: 2800, likely_high: 2800, vs_budget: 800, status: 'Over budget' },
+    ]);
+    expect(result.notes).toHaveLength(1);
+    // The bill is read once for its two budgets and each service once; the
+    // two filtered budgets share one unfiltered probe for the newest day.
+    expect(prepared.filter(q => q.params.includes('EC2'))).toHaveLength(1);
+    expect(prepared.filter(q => q.params.includes('S3'))).toHaveLength(1);
+    expect(prepared.filter(q => !q.params.includes('EC2') && !q.params.includes('S3'))).toHaveLength(2);
+  });
+
+  it('reports the actual totals of a month that is over', async () => {
+    const { ctx } = withBudgets([budget('All', 3000), budget('Compute', 2000, 'EC2')]);
+    const result = json(await getBudgets(ctx, { month: '2026-01', format: 'json' }));
+    expect(result.title).toBe('Budgets (2026-01)');
+    expect(tableRows(result, 'Budgets')).toEqual([
+      { budget: 'All', scope: 'Whole bill', monthly_budget: 3000, spent: 3100, forecast: 3100, likely_high: null, vs_budget: 100, status: 'Over budget' },
+      { budget: 'Compute', scope: 'service: EC2', monthly_budget: 2000, spent: 1860, forecast: 1860, likely_high: null, vs_budget: -140, status: 'Within budget' },
+    ]);
+    expect(result.notes).toEqual(['*The month is over: these are its actual totals, not forecasts.*']);
+  });
+
+  it('writes the value of the rows with none as the filters of the other tools take it', async () => {
+    const filters = { [asDimensionId('service')]: [asTagValue(''), asTagValue('EC2')] };
+    const { ctx } = withBudgets([{ id: 'u', name: 'Unnamed and compute', monthlyAmount: asDollars(3000), filters }]);
+    expect(tableRows(json(await getBudgets(ctx, { format: 'json' })), 'Budgets')[0]?.['scope']).toBe('service: "", EC2');
+  });
+
+  it("reports a budget that cannot be read on its own row, without the home directory of the error's path", async () => {
+    const base = withBudgets([budget('All', 3000), budget('Compute', 1500, 'EC2')]);
+    const ctx: McpContext = {
+      ...base.ctx,
+      runPreparedQuery: (sql, params) => (params.includes('EC2')
+        ? Promise.reject(new Error(`IO Error: Cannot open file "${homedir()}/data/aws/raw/daily-2026-02/a.parquet"`))
+        : base.ctx.runPreparedQuery(sql, params)),
+    };
+    const rowsOf = tableRows(json(await getBudgets(ctx, { format: 'json' })), 'Budgets');
+    expect(rowsOf[0]).toMatchObject({ budget: 'All', status: 'On track' });
+    expect(rowsOf[1]).toEqual({
+      budget: 'Compute', scope: 'service: EC2', monthly_budget: 1500, spent: null, forecast: null, likely_high: null, vs_budget: null,
+      status: 'Could not be read: IO Error: Cannot open file "~/data/aws/raw/daily-2026-02/a.parquet"',
+    });
+  });
+
+  it('says so when no budget is set, without a query', async () => {
+    const { ctx, prepared } = withBudgets([]);
+    const result = json(await getBudgets(ctx, { format: 'json' }));
+    expect(result.tables).toEqual([]);
+    expect(result.notes).toEqual(['*No budgets are set. Budgets are created on the Budgets page of the app.*']);
+    expect(prepared).toEqual([]);
+  });
+
+  it('refuses a month that is not one, and a host without budgets', async () => {
+    const { ctx } = withBudgets([budget('All', 3000)]);
+    await expect(getBudgets(ctx, { month: '2026-13' })).rejects.toThrow('month must be YYYY-MM, got: 2026-13');
+    await expect(getBudgets(harness().ctx, {})).rejects.toThrow('Budgets are not available from this host.');
   });
 });

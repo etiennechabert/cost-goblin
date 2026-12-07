@@ -58,6 +58,9 @@ import type {
   AutoSyncStatus,
   PruneResult,
   ViewsConfig,
+  BudgetsConfig,
+  BudgetStatusParams,
+  BudgetStatusResult,
   CostScopeConfig,
   CostScopePreviewRange,
   CostScopePreviewResult,
@@ -395,6 +398,15 @@ const api: CostApi = {
   },
   revealCostScopeFolder(): Promise<void> {
     return invoke<undefined>('cost-scope:reveal-folder').then(() => undefined);
+  },
+  getBudgets(): Promise<BudgetsConfig> {
+    return invoke<BudgetsConfig>('budgets:get');
+  },
+  saveBudgets(config: BudgetsConfig): Promise<void> {
+    return invoke<undefined>('budgets:save', config).then(() => undefined);
+  },
+  queryBudgetStatus(params: BudgetStatusParams): Promise<BudgetStatusResult> {
+    return invoke<BudgetStatusResult>('budgets:status', params);
   },
   queryExplorerOverview(params: ExplorerOverviewParams): Promise<ExplorerOverviewResult> {
     return invoke<ExplorerOverviewResult>('explorer:query-overview', params);

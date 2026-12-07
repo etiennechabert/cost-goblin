@@ -388,6 +388,7 @@ Everything lives under Electron `userData`, organized into named **workspaces**
         org-tree.yaml       # Optional organizational hierarchy
         views.yaml          # Dashboards
         cost-scope.yaml     # Cost scope rules
+        budgets.yaml        # Monthly budgets (absent until one is created)
         peer-*.json         # Peer-sharing identity/PSK (never copied between workspaces)
         backups/            # Pre-import config backups
       state/                # JSON — app-managed, per-workspace
@@ -913,10 +914,34 @@ Where a period's spend will end, from what it has cost so far.
 **As of:** the forecast counts from the newest day the workspace has billing data for, never past the cost scope's freshness lag. A filtered scope that stopped spending is forecast from its quiet days; a workspace that has not synced for a week is forecast from its last synced day. A filtered scope's days before its first spend count as days without spend too, as far back as the workspace is known to have data, so a scope whose only charge is a one-off (a fee on the 1st) is not forecast at that charge per day.
 
 **Where it shows:**
-- The burndown widget (Spend pacing dashboard), for any range that ends in the future. With "This month", "This quarter" or "This year" picked, the chart runs to the period's last day, draws the forecast and its range from the newest data day, and compares with the previous month, quarter or year. A custom range may end on any later day (pick the start, then the end; only a dashboard with a burndown offers such an end): the chart runs to that day and compares with as many days just before the range. The date picker reports which period was picked: the range the queries read stops at the newest data day and does not say (in February, This quarter and This year are the same days). "Last month" is paced the same way while its last days are still within the freshness lag. Its optional budget is compared with the forecast. A period that is over shows its total.
+- The burndown widget (Spend pacing dashboard), for any range that ends in the future. With "This month", "This quarter" or "This year" picked, the chart runs to the period's last day, draws the forecast and its range from the newest data day, and compares with the previous month, quarter or year. A custom range may end on any later day (pick the start, then the end; only a dashboard with a burndown offers such an end): the chart runs to that day and compares with as many days just before the range. The date picker reports which period was picked: the range the queries read stops at the newest data day and does not say (in February, This quarter and This year are the same days). "Last month" is paced the same way while its last days are still within the freshness lag. Its header reads "Projected $12.4k · likely $11.8k to $13.1k": the range is written out because the band on the chart is only as tall as the days left, a few pixels on an axis that a quarter or a costly previous period stretches. Its optional budget is a dashed line, and the chart reads against it on its own: the zone above the line is tinted, and what is drawn above it changes color. Nothing above the line is a period on track. An amber part of the range is a period at risk: the forecast fits, the high end of its range does not, and the header says "$250.00 under, up to $840.00 over". A red projection, or a red line of spend, is over. A period that is over shows its total.
 - The MCP tool `get_spend_forecast` (default: the month today is in, forecast from the days before it while none of its own is readable yet; takes filters).
 
 One implementation serves both: `forecastPeriod` / `computeForecast` in `packages/core/src/forecast/`, behind `CostApi.queryForecast`.
+
+#### Feature: Budgets (MVP)
+
+A monthly amount for the whole bill or for part of it, checked each month against the spend so far and the month-end forecast.
+
+**A budget** is a name, a monthly amount and a scope. The amount is in the currency the workspace's totals are in: the one its files bill in, or US dollars for a workspace that is converted. The scope is a dashboard filter (values of one dimension are OR-ed, dimensions AND-ed); with no filter the budget covers the whole bill. So a budget can follow a team, an account, a service, or a combination. Budgets are per workspace, in `budgets.yaml` beside the other config files, at most 100. A workspace without the file has none. A file that exists but does not load is reported and never written over.
+
+**Standing in a month**, from the same forecast as the burndown widget, over the budget's scope:
+- *Within budget* / *Over budget*: the month is over; its total against the amount.
+- *On track*: even the high end of the forecast's likely range fits.
+- *At risk*: the forecast fits, the high end of its range does not.
+- *Forecast over budget*: the forecast is over, the spend so far is not.
+- *Over budget*: the spend so far already is.
+
+**Where it shows:**
+- The Budgets page (top bar, next to Baselines): one card per budget with the spend so far, the forecast, the likely range and the standing; steps month by month into the past; adds, edits and deletes budgets. A card's meter draws the spend, the forecast and the likely range against the budget's mark, and a card that is at risk says why in words (the forecast fits, the high end of the range does not).
+- A budget's name, or its chart button, opens that budget's month as the pacing chart: the burndown over the budget's scope, with the forecast, its likely range, the month before and the budget as a line. What reaches above that line is drawn in the standing's color (amber at risk, red over), so the chart shows the same standing as the card. The month arrows step it through past months.
+- **Select** turns the cards into a checklist: tick several budgets (or Select all) and delete them in one save. A budget whose filter names a dimension that has since been removed shows that on its own card, and the others still answer. The editor lists a filter on a dimension that was removed or turned off under the filter bar, which has no chip for it, with a button to take it out.
+- **Suggest budgets**, on that page: pick one or more dimensions (Service, Account, a team tag), and each of a dimension's 10 costliest values gets a proposed budget on that one value. The proposal is what the value cost in an average month of the last 3 complete months, plus 10%, rounded up to two significant digits. Only months the workspace holds from their first day to their last are read (one it was synced into halfway would halve the average), and the average is over those that hold any spend; a workspace without one complete month gets no suggestion; a value that already has a budget of its own is left out and the next one moves up; charges with no value for the dimension get none. The user unticks rows and adjusts amounts, then creates them in one save.
+- The MCP tool `get_budgets` (default: the month today is in). Budgets are created in the app only.
+
+A save refuses to add a filter on a dimension the workspace does not have; a filter a stored budget already has, on a dimension removed since, is kept, so the rest of the list can still be saved. Budgets are not part of a sharing bundle yet, and a workspace created from a copy of another's config starts without them: the amounts belong to one bill. The burndown widget's own `budget` number (views.yaml) is separate: it is a line on one chart.
+
+Implementation: `packages/core/src/budgets/` (`budgetStanding`, `computeBudgetStatuses`, `suggestBudgets`) over `computeForecast`, behind `CostApi.getBudgets` / `saveBudgets` / `queryBudgetStatus`.
 
 #### Feature: Update Notifications (MVP)
 
@@ -938,13 +963,6 @@ Move DuckDB and S3 sync into Electron worker threads. See [Worker Thread Archite
 #### Move Theme/Palette to `preferences.json` (v1)
 
 Eliminate the renderer's `localStorage` usage. Add IPC handlers `getPreference(key)` / `setPreference(key, value)` and migrate theme + palette + any other UI prefs to the per-user preferences file.
-
-#### Local Budgets (v1)
-
-- Annual budget per owner team, stored in `state/budgets.json`.
-- Budget-vs-actual card in entity detail view for owner entities.
-- Visualization: progress bar with positive/negative coloring.
-- Uses the dimension marked `concept: owner`.
 
 ### Maybe Later — Designed For, Not Built
 

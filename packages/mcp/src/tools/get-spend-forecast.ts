@@ -48,7 +48,7 @@ function isCalendarDay(day: string): boolean {
 }
 
 /** Day totals for a range under filters, read as query_daily_costs reads them. */
-async function readDailyTotals(ctx: McpContext, dateRange: DateRange, filters: FilterMap): Promise<ForecastDay[]> {
+export async function readDailyTotals(ctx: McpContext, dateRange: DateRange, filters: FilterMap): Promise<ForecastDay[]> {
   const { opts, empty } = await buildQueryContextOpts(ctx, dateRange);
   if (empty) return [];
   const { sql, params } = buildDailyCostsQuery({ groupBy: TOTALS_GROUP_BY, dateRange, filters }, opts);

@@ -323,6 +323,7 @@ export function McpView() {
               ['query_daily_costs', 'Daily/weekly time series'],
               ['query_trends', 'Period-over-period changes'],
               ['get_spend_forecast', 'Where the month will end'],
+              ['get_budgets', 'Budgets and where each stands'],
               ['query_entity_detail', 'Deep dive on one entity'],
               ['query_missing_tags', 'Find untagged resources'],
               ['list_savings_recommendations', 'Deduplicated COH savings'],

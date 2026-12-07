@@ -15,6 +15,7 @@ function renderFilterBar(overrides?: Partial<{
   filters: FilterMap;
   onFilterChange: (filters: FilterMap) => void;
   getFilterValues: (dimensionId: DimensionId, currentFilters: FilterMap) => Promise<{ value: string; label: string; count: number }[]>;
+  allTickedIsNoFilter: boolean;
 }>) {
   const onFilterChange = overrides?.onFilterChange ?? vi.fn();
   const getFilterValues = overrides?.getFilterValues ?? (() => Promise.resolve([
@@ -32,6 +33,7 @@ function renderFilterBar(overrides?: Partial<{
         filters={overrides?.filters ?? {}}
         onFilterChange={onFilterChange}
         getFilterValues={getFilterValues}
+        allTickedIsNoFilter={overrides?.allTickedIsNoFilter}
       />,
     ),
   };
@@ -235,5 +237,58 @@ describe('FilterBar', () => {
     await waitFor(() => {
       expect(screen.queryByText('platform')).toBeNull();
     });
+  });
+
+  it('escape closes the dropdown from a value too, without applying what was ticked', async () => {
+    const { onFilterChange } = renderFilterBar();
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Team'));
+    // Unticking a value leaves the focus on its checkbox, not in the search box.
+    await user.click(await screen.findByRole('checkbox', { name: 'data' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('platform')).toBeNull();
+    expect(onFilterChange).not.toHaveBeenCalled();
+  });
+
+  it("drops what was ticked when another dimension's picker is opened, unless a click outside applies", async () => {
+    // A dashboard's bar applies on Apply only (the budget editor's sets
+    // applyOnOutsideClick; see budgets-view.test.tsx).
+    const { onFilterChange } = renderFilterBar();
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Team'));
+    await user.click(await screen.findByRole('checkbox', { name: 'data' }));
+    await user.click(screen.getByText('Service'));
+    expect(await screen.findByPlaceholderText('Search Service…')).toBeDefined();
+    expect(onFilterChange).not.toHaveBeenCalled();
+  });
+
+  it('with allTickedIsNoFilter, filters on the one value listed when "only" asked for it, not when it was left ticked', async () => {
+    // One team is tagged: the rows with no team are not in the list, so a
+    // filter on that team is not the whole dimension.
+    const onFilterChange = vi.fn<(filters: FilterMap) => void>();
+    renderFilterBar({
+      onFilterChange,
+      getFilterValues: () => Promise.resolve([{ value: 'platform', label: 'platform', count: 42300 }]),
+      allTickedIsNoFilter: true,
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Team'));
+    await screen.findByRole('checkbox', { name: 'platform' });
+    await user.click(screen.getByText('Apply'));
+    expect(onFilterChange).toHaveBeenLastCalledWith({});
+
+    await user.click(screen.getByText('Team'));
+    await screen.findByRole('checkbox', { name: 'platform' });
+    await user.click(screen.getByText('only'));
+    await user.click(screen.getByText('Apply'));
+    expect(onFilterChange).toHaveBeenLastCalledWith({ [asDimensionId('tag_team')]: [asTagValue('platform')] });
+
+    // Unticking and ticking it again is every value ticked, as on open.
+    await user.click(screen.getByText('Team'));
+    await user.click(await screen.findByText('only'));
+    await user.click(screen.getByRole('checkbox', { name: 'platform' }));
+    await user.click(screen.getByRole('checkbox', { name: 'platform' }));
+    await user.click(screen.getByText('Apply'));
+    expect(onFilterChange).toHaveBeenLastCalledWith({});
   });
 });

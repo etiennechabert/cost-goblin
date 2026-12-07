@@ -18,6 +18,7 @@ import { registerMcpHandlers } from './handlers/mcp-handler.js';
 import { registerRollupHandlers } from './handlers/rollup.js';
 import { registerQueryEngineHandlers } from './handlers/query-engine.js';
 import { registerBaselinesHandlers } from './handlers/baselines.js';
+import { registerBudgetsHandlers } from './handlers/budgets.js';
 import { registerDigestHandlers } from './handlers/digest.js';
 import { registerTelemetryHandlers } from './handlers/telemetry.js';
 import { registerSyncLogHandlers } from './handlers/sync-log.js';
@@ -46,6 +47,7 @@ export function registerIpcHandlers(ctx: IpcContext): AppContext {
   registerRollupHandlers(app);
   registerQueryEngineHandlers(app);
   registerBaselinesHandlers(app);
+  registerBudgetsHandlers(app);
   registerDigestHandlers(app);
   registerTelemetryHandlers(app);
   registerSyncLogHandlers();

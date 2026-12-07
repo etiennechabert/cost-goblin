@@ -6,6 +6,7 @@ import { listDimensions } from './list-dimensions.js';
 import { getFilterValues } from './get-filter-values.js';
 import { queryCosts } from './query-costs.js';
 import { queryDailyCosts } from './query-daily-costs.js';
+import { getBudgets } from './get-budgets.js';
 import { getSpendForecast } from './get-spend-forecast.js';
 import { queryTrends } from './query-trends.js';
 import { queryEntityDetail } from './query-entity-detail.js';
@@ -155,6 +156,24 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
     async (params) => {
       try {
         return await getSpendForecast(ctx, params);
+      } catch (err: unknown) {
+        return toolError(err instanceof Error ? err.message : String(err));
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_budgets',
+    {
+      description: describeTool('List the monthly budgets set in the app and where each stands for a month: budget, spend so far, forecast for the month end, and a status (on track, at risk, forecast over budget, over budget). Use it for "are we on budget?". Budgets are created in the app, not through this tool.'),
+      inputSchema: {
+        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Must be YYYY-MM').optional().describe('The calendar month (YYYY-MM); omitted, the current month. A month that is over reports its actual totals.'),
+        format: formatSchema,
+      },
+    },
+    async (params) => {
+      try {
+        return await getBudgets(ctx, params);
       } catch (err: unknown) {
         return toolError(err instanceof Error ? err.message : String(err));
       }
