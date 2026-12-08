@@ -166,6 +166,51 @@ const FREE_MARCH: readonly Line[] = [
   unusedLine('2026-03-01', [RI_FREE, 'Reservation'], 0, '2026-03-04 00:00:00'),
 ];
 
+// The hourly files, where a commitment is used or lost by the hour.
+const RI_HOUR = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-hour';
+const SP_HOUR = 'arn:aws:savingsplans::999:savingsplan/sp-hour';
+const RI_JUNE = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-june';
+
+function hourText(day: string, hour: number): string {
+  return new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), hour)).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** `line`, over the hour `hour` of `day`. */
+function atHour(line: Line, hour: number): Line {
+  return { ...line, at: hourText(line.day, hour).slice(11), end: hourText(line.day, hour + 1) };
+}
+
+function hoursOf(day: string, from: number, to: number, commitment: readonly [string, string], effective: number): Line[] {
+  return Array.from({ length: to - from }, (_, i) => atHour(usedOn(day, commitment, effective), from + i));
+}
+
+// Two days of May, closed. ri-hour costs 1 an hour (48). On the 2nd it was
+// half used from noon to six and idle from six on: one unused line of 9 for
+// the period, dated to its start. sp-hour paid 3 in one hour and left 2 of
+// that hour unused, on a line of its own hour. The last hour's on-demand
+// usage is what says the export has the period whole.
+const MAY_HOURS: readonly Line[] = [
+  ...hoursOf('2026-05-01', 0, 24, [RI_HOUR, 'Reservation'], 1),
+  ...hoursOf('2026-05-02', 0, 12, [RI_HOUR, 'Reservation'], 1),
+  ...hoursOf('2026-05-02', 12, 18, [RI_HOUR, 'Reservation'], 0.5),
+  unusedLine('2026-05-01', [RI_HOUR, 'Reservation'], 9, '2026-05-03 00:00:00'),
+  atHour({ ...usedOn('2026-05-01', [SP_HOUR, 'Savings Plan'], 3), account: '111' }, 5),
+  atHour(unusedLine('2026-05-01', [SP_HOUR, 'Savings Plan'], 2), 5),
+  atHour({ day: '2026-05-01', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 4, contracted: 4 }, 5),
+  atHour({ day: '2026-05-02', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 4, contracted: 4 }, 23),
+];
+
+// June, running: usage is in through noon of the 2nd. ri-june costs 1 an
+// hour (720) and has paid 35.25 of the 36 accrued, a quarter of the hour
+// from three on the 1st: its unused line holds the rest of the month's fee.
+const JUNE_HOURS: readonly Line[] = [
+  ...hoursOf('2026-06-01', 0, 3, [RI_JUNE, 'Reservation'], 1),
+  ...hoursOf('2026-06-01', 3, 4, [RI_JUNE, 'Reservation'], 0.25),
+  ...hoursOf('2026-06-01', 4, 24, [RI_JUNE, 'Reservation'], 1),
+  ...hoursOf('2026-06-02', 0, 12, [RI_JUNE, 'Reservation'], 1),
+  unusedLine('2026-06-01', [RI_JUNE, 'Reservation'], 684.75, '2026-06-30 23:59:59'),
+];
+
 const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags`;
@@ -238,6 +283,8 @@ describe('commitment queries (DuckDB execution)', () => {
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-03'), MARCH);
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-04'), APRIL);
     await writeLines(conn, join(dataDir, 'free', 'raw', 'daily-2026-03'), FREE_MARCH);
+    await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-05'), MAY_HOURS);
+    await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-06'), JUNE_HOURS);
   });
 
   afterAll(async () => {
@@ -423,6 +470,53 @@ describe('commitment queries (DuckDB execution)', () => {
       expect(totals.unusedCost).toBe(6);
       const listRows = await run(buildCommitmentListQuery({ dateRange: range }, opts(free)));
       expect(listRows.map(r => [r['commitment_id'], r['unused_cost']])).toEqual([[RI_PAID, 6], [RI_FREE, 0]]);
+    });
+  });
+
+  describe('by the hour', () => {
+    const HOURS = provider('hours', ['2026-05', '2026-06']);
+    const MAY: DateRange = { start: asDateString('2026-05-01'), end: asDateString('2026-05-02') };
+
+    async function unusedByHour(range: DateRange): Promise<(readonly [string, number])[]> {
+      const { series: points } = await series(range, 'hourly', HOURS);
+      return points.filter(p => p.unusedCost !== 0).map(p => [p.date, Math.round(p.unusedCost * 1e6) / 1e6] as const);
+    }
+
+    it('reads the hourly files and buckets the series by the hour', async () => {
+      const { totals, series: points } = await series(MAY, 'hourly', HOURS);
+      expect(totals).toEqual({ usedCost: 42, unusedCost: 11, coveredOnDemandCost: 84, uncoveredOnDemandCost: 8 });
+      expect(points).toHaveLength(48);
+      expect(points[0]?.date).toBe('2026-05-01 00:00');
+      expect(points[5]).toEqual({
+        date: '2026-05-01 05:00', usedCost: 4, unusedCost: 2, coveredOnDemandCost: 8, uncoveredOnDemandCost: 4,
+        coveredByType: { Reservation: 2, 'Savings Plan': 6 },
+      });
+      expect(points.at(-1)).toEqual({ date: '2026-05-02 23:00', usedCost: 0, unusedCost: 1, coveredOnDemandCost: 0, uncoveredOnDemandCost: 4, coveredByType: {} });
+    });
+
+    it('puts a reservation\'s unused line on the hours it sat idle', async () => {
+      expect(await unusedByHour(MAY)).toEqual([
+        // sp-hour's own line, on its hour.
+        ['2026-05-01 05:00', 2],
+        ...Array.from({ length: 6 }, (_, i) => [`2026-05-02 ${String(i + 12)}:00`, 0.5] as const),
+        ...Array.from({ length: 6 }, (_, i) => [`2026-05-02 ${String(i + 18)}:00`, 1] as const),
+      ]);
+      // The line is dated the 1st: a range of the 2nd alone still has its idle hours.
+      const second = await series({ start: asDateString('2026-05-02'), end: asDateString('2026-05-02') }, 'hourly', HOURS);
+      expect(second.totals.unusedCost).toBe(9);
+      expect(second.series).toHaveLength(24);
+    });
+
+    it('does not call the hours usage is not in for unused', async () => {
+      const june: DateRange = { start: asDateString('2026-06-01'), end: asDateString('2026-06-30') };
+      expect(await unusedByHour(june)).toEqual([['2026-06-01 03:00', 0.75]]);
+      const { totals, series: points } = await series(june, 'hourly', HOURS);
+      expect(totals.usedCost).toBe(35.25);
+      expect(points.at(-1)?.date).toBe('2026-06-02 11:00');
+    });
+
+    it('builds no hourly query for a provider with no hourly period of the range', () => {
+      expect(buildCommitmentSeriesQuery({ dateRange: JAN, granularity: 'hourly' }, opts(HOURS))).toBeNull();
     });
   });
 

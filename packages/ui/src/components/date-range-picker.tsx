@@ -208,10 +208,6 @@ interface DateRangePickerProps {
    *  whole Monthly/Weekly/Daily/Hourly toggle, and the presets that default to
    *  hourly (Last 7 days) pick daily. */
   readonly hideHourly?: boolean;
-  /** For views that read the daily tier and bucket it by day, week or month:
-   *  keeps the toggle without its Hourly mode, and the presets that default to
-   *  hourly (Last 7 days) pick daily. */
-  readonly withoutHourly?: boolean;
   readonly lagDays?: number;
   readonly compareEnabled?: boolean;
   readonly onCompareChange?: ((enabled: boolean) => void) | undefined;
@@ -255,10 +251,9 @@ export function getDefaultDateRange(lagDays: number = DEFAULT_LAG_DAYS): DateRan
   return lastNDaysRange(30, lagDays);
 }
 
-export function DateRangePicker({ value, granularity, onChange, hideHourly, withoutHourly, lagDays = DEFAULT_LAG_DAYS, compareEnabled, onCompareChange, allowFutureEnd, calendarPeriod }: DateRangePickerProps) {
+export function DateRangePicker({ value, granularity, onChange, hideHourly, lagDays = DEFAULT_LAG_DAYS, compareEnabled, onCompareChange, allowFutureEnd, calendarPeriod }: DateRangePickerProps) {
   const hourlyRetentionDays = useHourlyRetentionDays();
-  const hourlyAvailable = hideHourly !== true && withoutHourly !== true && hourlyRetentionDays !== null;
-  const toggleModes = withoutHourly === true ? TOGGLE_MODES.filter(mode => mode.value !== 'hourly') : TOGGLE_MODES;
+  const hourlyAvailable = hideHourly !== true && hourlyRetentionDays !== null;
   const oldestDaily = useOldestDailyPeriod(granularity === 'monthly');
   const [open, setOpen] = useState(false);
   const [showCustom, setShowCustom] = useState(false);
@@ -419,7 +414,7 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, with
     <div className="flex items-center gap-2">
       {hideHourly !== true && (
         <div className="inline-flex items-center rounded-lg border border-border bg-bg-tertiary/30 p-0.5">
-          {toggleModes.map(({ value: mode, label }) => {
+          {TOGGLE_MODES.map(({ value: mode, label }) => {
             const unavailable = mode === 'hourly' && !hourlyAvailable;
             return (
               <button

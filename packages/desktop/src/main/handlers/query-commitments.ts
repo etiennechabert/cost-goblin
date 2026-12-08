@@ -7,6 +7,7 @@ import {
   buildCommitmentSeries,
   buildCommitmentSeriesQuery,
   capToFreshnessLag,
+  commitmentTier,
   emptyCommitmentsResult,
   logger,
 } from '@costgoblin/core';
@@ -14,6 +15,7 @@ import type {
   CommitmentCoverageParams,
   CommitmentCoverageResult,
   CommitmentQueryOptions,
+  CommitmentTier,
   CommitmentsParams,
   CommitmentsResult,
 } from '@costgoblin/core';
@@ -21,8 +23,9 @@ import type { AppContext } from './context.js';
 import { columnForDimension, resolveEntityName } from './query-utils.js';
 import { originStore } from '../query-log.js';
 
-/** The Commitments page's queries. They read the raw daily files: the rollup
- *  holds neither the contracted cost nor the commitment a row belongs to. The
+/** The Commitments page's queries. They read the raw daily files, and a
+ *  series by the hour the hourly ones: the rollup holds neither the contracted
+ *  cost nor the commitment a row belongs to. The
  *  cost scope gives the freshness lag and nothing else: its metric and its
  *  exclusion rules say what counts as cost on the cost pages, while a
  *  commitment's figures are sums of two fixed columns over every account that
@@ -30,17 +33,25 @@ import { originStore } from '../query-log.js';
 export function registerCommitmentHandlers(app: AppContext): void {
   const { ctx, getQueryDimensions: getDimensions, getAccountMap, getOrgAccountsPath, getQueryCostScope, getQueryProviders, runPreparedQuery } = app;
 
-  async function queryOptions(): Promise<CommitmentQueryOptions> {
-    const [dimensions, orgAccountsPath, providers] = await Promise.all([getDimensions(), getOrgAccountsPath(), getQueryProviders('daily')]);
+  async function queryOptions(tier: CommitmentTier = 'daily'): Promise<CommitmentQueryOptions> {
+    const [dimensions, orgAccountsPath, providers] = await Promise.all([getDimensions(), getOrgAccountsPath(), getQueryProviders(tier)]);
     return { dataDir: ctx.dataDir, dimensions, orgAccountsPath, providers };
   }
 
   ipcMain.handle('query:commitments', (_event, params: CommitmentsParams): Promise<CommitmentsResult> => originStore.run(params.origin ?? 'commitments', async () => {
-    const [opts, costScope, accountMap] = await Promise.all([queryOptions(), getQueryCostScope(), getAccountMap()]);
+    // The series is read from the tier of its bucket. The list is of whole
+    // days either way, and the daily files have them at a fraction of the rows.
+    const tier = commitmentTier(params.granularity);
+    const [opts, seriesOpts, costScope, accountMap] = await Promise.all([
+      queryOptions(),
+      tier === 'daily' ? null : queryOptions(tier),
+      getQueryCostScope(),
+      getAccountMap(),
+    ]);
     const dateRange = capToFreshnessLag(params.dateRange, ctx.now(), costScope.lagDays);
     if (dateRange === null) return emptyCommitmentsResult(params.dateRange);
     const ranged = { ...params, dateRange };
-    const series = buildCommitmentSeriesQuery(ranged, opts);
+    const series = buildCommitmentSeriesQuery(ranged, seriesOpts ?? opts);
     const list = buildCommitmentListQuery(ranged, opts);
     if (series === null || list === null) return emptyCommitmentsResult(dateRange);
     logger.info('query:commitments', { granularity: params.granularity ?? 'daily' });

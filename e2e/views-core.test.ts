@@ -638,6 +638,17 @@ test.describe('Commitments', () => {
     await expect(cost).toContainText(/(Jan|Feb|Mar) \d+/);
     await expect(cost).not.toContainText(/W\d+ 2026/);
   });
+
+  // The fixture's hourly files hold February's last week: Hourly reads the
+  // charts off them, a bar per hour, and Daily goes back to the daily files.
+  test('reads the charts by the hour from the hourly files', async () => {
+    const cost = page.getByRole('region', { name: 'Commitment cost' });
+    await page.getByRole('button', { name: 'Hourly', exact: true }).click();
+    await expect(cost).toContainText(/Feb \d+ \d{2}:00/);
+    await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
+    await page.getByRole('button', { name: 'Daily', exact: true }).click();
+    await expect(cost).not.toContainText(/\d{2}:00/);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -29,8 +29,10 @@ export interface CommitmentTypeTotals extends CommitmentTotals {
   readonly type: string;
 }
 
-/** One bucket (day, week or month start) of the commitments series. */
+/** One bucket of the commitments series. */
 export interface CommitmentSeriesPoint extends CommitmentTotals {
+  /** The bucket's first day (the day, the week's Monday, the month's first),
+   *  or for a series by the hour the hour, as `YYYY-MM-DD HH:00`. */
   readonly date: DateString;
   /** `coveredOnDemandCost` split by commitment type. */
   readonly coveredByType: Readonly<Record<string, Dollars>>;
@@ -61,7 +63,8 @@ export interface CommitmentRow {
 
 export interface CommitmentsParams {
   readonly dateRange: DateRange;
-  /** The series' bucket: daily (default), weekly or monthly. */
+  /** The series' bucket: daily (default), weekly, monthly or hourly. An
+   *  hourly series is read from the hourly files, over the same whole days. */
   readonly granularity?: Granularity | undefined;
   /** Debug-only: tags the query in the query log. */
   readonly origin?: string | undefined;

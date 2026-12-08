@@ -1,5 +1,5 @@
 import { asDateString, asDollars, asEntityRef } from '@costgoblin/core/browser';
-import type { CommitmentCoverageResult, CommitmentRow, CommitmentsResult, DateRange } from '@costgoblin/core/browser';
+import type { CommitmentCoverageResult, CommitmentRow, CommitmentsResult, DateRange, Granularity } from '@costgoblin/core/browser';
 
 /** A savings plan with an unused part and a fully used reservation, over two
  *  days. The totals are round on purpose: 74.0% coverage, 90.0% utilization. */
@@ -34,7 +34,10 @@ export const MOCK_RESERVATION: CommitmentRow = {
   coveredOnDemandCost: asDollars(5800),
 };
 
-export function mockCommitmentsResult(dateRange: DateRange): CommitmentsResult {
+/** `granularity` only changes how the two series points are keyed: by the
+ *  hour (`YYYY-MM-DD HH:00`) for an hourly series, by the day for any other. */
+export function mockCommitmentsResult(dateRange: DateRange, granularity?: Granularity): CommitmentsResult {
+  const [first, second] = granularity === 'hourly' ? ['2026-03-01 00:00', '2026-03-01 01:00'] : ['2026-03-01', '2026-03-02'];
   return {
     dateRange,
     totals: { usedCost: asDollars(9000), unusedCost: asDollars(1000), coveredOnDemandCost: asDollars(14800), uncoveredOnDemandCost: asDollars(5200) },
@@ -44,12 +47,12 @@ export function mockCommitmentsResult(dateRange: DateRange): CommitmentsResult {
     ],
     series: [
       {
-        date: asDateString('2026-03-01'),
+        date: asDateString(first),
         usedCost: asDollars(4500), unusedCost: asDollars(300), coveredOnDemandCost: asDollars(7400), uncoveredOnDemandCost: asDollars(2600),
         coveredByType: { 'Savings Plan': asDollars(4500), Reservation: asDollars(2900) },
       },
       {
-        date: asDateString('2026-03-02'),
+        date: asDateString(second),
         usedCost: asDollars(4500), unusedCost: asDollars(700), coveredOnDemandCost: asDollars(7400), uncoveredOnDemandCost: asDollars(2600),
         coveredByType: { 'Savings Plan': asDollars(4500), Reservation: asDollars(2900) },
       },

@@ -1,7 +1,7 @@
 import type { DimensionsConfig, TagDimension } from '../types/config.js';
 import type { CommitmentCoverageParams, CommitmentsParams } from '../types/commitments.js';
 import { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT } from '../types/commitments.js';
-import type { DateRange } from '../types/query.js';
+import type { DateRange, Granularity } from '../types/query.js';
 import {
   buildSource,
   groupValueSql,
@@ -13,8 +13,10 @@ import type { ProviderSourceSpec } from '../query/builder.js';
 import { QueryBuilder, type ParameterizedQuery } from '../query/parameterized.js';
 import { namesShortDescription } from '../query/short-description.js';
 
-/** What a commitment query reads from: the raw daily files. The rollup holds
- *  neither the contracted cost nor the commitment a row belongs to. */
+/** What a commitment query reads from: the raw files, the daily ones unless a
+ *  series is asked for by the hour. The rollup holds neither the contracted
+ *  cost nor the commitment a row belongs to. `providers` are those of the tier
+ *  the query reads (`commitmentTier`). */
 export interface CommitmentQueryOptions {
   readonly dataDir: string;
   readonly dimensions: DimensionsConfig;
@@ -32,12 +34,13 @@ function commitmentSource(
   opts: CommitmentQueryOptions,
   tags: readonly TagDimension[] = [],
   shortDescription = false,
+  tier: CommitmentTier = 'daily',
 ): string | null {
   const branches = providerBranchesForRange(opts.providers, dateRange);
   if (branches.length === 0) return null;
   return buildSource({
     dataDir: opts.dataDir,
-    tier: 'daily',
+    tier,
     // Only the tags the query reads: a tag with an account fallback joins
     // every row to the org accounts, which no figure here but a split by
     // that tag needs.
@@ -50,6 +53,15 @@ function commitmentSource(
     // description: only a split by it reads the column.
     shortDescription,
   });
+}
+
+/** The tier a commitments series of `granularity` reads, whose providers the
+ *  caller passes in `CommitmentQueryOptions`: the hourly files for a series by
+ *  the hour, the daily ones for any other. */
+export type CommitmentTier = 'daily' | 'hourly';
+
+export function commitmentTier(granularity: Granularity | undefined): CommitmentTier {
+  return granularity === 'hourly' ? 'hourly' : 'daily';
 }
 
 function dateRangeWhere(qb: QueryBuilder, dateRange: DateRange): string {
@@ -244,12 +256,9 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
       FROM line_days
       WINDOW line AS (PARTITION BY ${line})
     ),
-    unused AS (
+    line_unused AS (
       SELECT
-        provider,
-        commitment_id,
-        commitment_type,
-        day AS usage_date,
+        *,
         CASE
           WHEN CAST(line_end - INTERVAL 1 MICROSECOND AS DATE) <= last_full_day THEN line_cost
           WHEN accrued_total - used_total > ${UNUSED_NOISE} * accrued_total THEN accrued_total - used_total
@@ -257,21 +266,120 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
         END * CASE WHEN idle_total > 0 THEN idle / idle_total ELSE day_seconds / seconds_total END AS unused_cost
       FROM line_totals
       WHERE day BETWEEN ${opts.start} AND ${opts.end}
+    ),
+    unused AS (
+      SELECT provider, commitment_id, commitment_type, day AS usage_date, unused_cost FROM line_unused
+    )`;
+}
+
+/** The CTEs a series by the hour adds to the ledger's, read off the hourly
+ *  files: `hour_lines`, the range's covered and on-demand usage per hour, and
+ *  `hour_unused`, the unused commitment cost per commitment and hour.
+ *
+ *  An hour's unused cost is its day's, from the ledger, put on the hours of
+ *  that day by where the idle part falls: the fee accrued in an hour less the
+ *  usage the commitment paid in it. So a day's hours add up to the day the
+ *  daily series shows, and a savings plan's line of one hour stays on its
+ *  hour. Only a commitment's idle days are looked at by the hour
+ *  (`idle_days`): a row per commitment and hour of the periods read is
+ *  millions of them on a large export, more than the query engine's memory
+ *  holds, and most commitments are used in full. `hour_lines` keeps the
+ *  commitment of a covered row for those days alone, and of the on-demand
+ *  usage only the kinds a commitment covered in the range (`covered_kinds`,
+ *  from the ledger's `lines`, which must keep them apart): an hour then has a
+ *  handful of rows, where every kind of usage the account runs would make
+ *  hundreds. */
+function hourCtes(source: string, start: string, end: string): string {
+  const day = 'provider, commitment_id, commitment_type, line_start, line_end, day';
+  // The seconds of an hour that fall in its line's charge period.
+  const hourSeconds = '(epoch(LEAST(h.line_end, h.slot + INTERVAL 1 HOUR)) - epoch(GREATEST(h.line_start, h.slot)))';
+  return `
+    idle_days AS MATERIALIZED (
+      SELECT ${day}, fee, unused_cost FROM line_unused WHERE unused_cost <> 0
+    ),
+    covered_kinds AS MATERIALIZED (
+      SELECT DISTINCT ${COVERED_KIND_COLUMNS} FROM lines WHERE kind = 'used' AND usage_date BETWEEN ${start} AND ${end}
+    ),
+    hour_lines AS MATERIALIZED (
+      SELECT
+        provider,
+        date_trunc('hour', usage_hour) AS usage_slot,
+        ${KIND_SQL} AS kind,
+        CASE
+          WHEN (provider, commitment_id, usage_date) IN (SELECT provider, commitment_id, day FROM idle_days) THEN commitment_id
+          ELSE ''
+        END AS commitment_id,
+        commitment_type,
+        SUM(effective_cost) AS effective_cost,
+        SUM(contracted_cost) AS contracted_cost
+      FROM ${source}
+      WHERE ${COMMITMENT_USAGE_SQL} AND commitment_status <> 'Unused' AND usage_date BETWEEN ${start} AND ${end}
+        AND (commitment_status = 'Used' OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds))
+      GROUP BY ALL
+    ),
+    used_hours AS (
+      SELECT provider, commitment_id, usage_slot, SUM(effective_cost) AS used_cost
+      FROM hour_lines
+      WHERE kind = 'used' AND commitment_id <> ''
+      GROUP BY ALL
+    ),
+    idle_slots AS (
+      SELECT
+        *,
+        unnest(generate_series(
+          GREATEST(date_trunc('hour', line_start), CAST(day AS TIMESTAMP)),
+          LEAST(date_trunc('hour', line_end - INTERVAL 1 MICROSECOND), CAST(day AS TIMESTAMP) + INTERVAL 23 HOUR),
+          INTERVAL 1 HOUR
+        )) AS slot
+      FROM idle_days
+    ),
+    idle_hours AS (
+      SELECT
+        h.*,
+        ${hourSeconds} AS hour_seconds,
+        GREATEST(h.fee * ${hourSeconds} / (epoch(h.line_end) - epoch(h.line_start)) - COALESCE(p.used_cost, 0), 0) AS idle
+      FROM idle_slots h
+      LEFT JOIN used_hours p
+        ON p.provider = h.provider AND p.commitment_id = h.commitment_id AND p.usage_slot = h.slot
+    ),
+    hour_unused AS (
+      SELECT
+        provider,
+        commitment_id,
+        commitment_type,
+        slot AS usage_slot,
+        unused_cost * CASE
+          WHEN SUM(idle) OVER line_day > 0 THEN idle / SUM(idle) OVER line_day
+          ELSE hour_seconds / SUM(hour_seconds) OVER line_day
+        END AS unused_cost
+      FROM idle_hours
+      WINDOW line_day AS (PARTITION BY ${day})
     )`;
 }
 
 /** The commitment figures per series bucket and commitment type: rows of
  *  `(bucket, kind, commitment_type, effective_cost, contracted_cost)`, `kind`
- *  one of `used`, `unused`, `ondemand` (whose type is ''). */
+ *  one of `used`, `unused`, `ondemand` (whose type is ''). A series by the
+ *  hour reads the hourly files (`opts.providers` are then that tier's); its
+ *  buckets read `YYYY-MM-DD HH:00`, as the cost pages' hourly ones do. */
 export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
-  const source = commitmentSource(params.dateRange, opts);
+  const hourly = commitmentTier(params.granularity) === 'hourly';
+  const source = commitmentSource(params.dateRange, opts, [], false, hourly ? 'hourly' : 'daily');
   if (source === null) return null;
   const qb = new QueryBuilder();
   const start = qb.addParam(params.dateRange.start);
   const end = qb.addParam(params.dateRange.end);
-  // Grouped as a DATE and written as text once per result row: the text of
-  // a date is costlier to make and to hash.
-  const sql = `${ledgerCtes(source, { start, end, usageColumns: ', service_code, operation, pricing_unit', describe: false })},
+  const ledger = ledgerCtes(source, { start, end, usageColumns: ', service_code, operation, pricing_unit', describe: false });
+  // By the hour the ledger gives the unused cost per day and the kinds of
+  // usage the commitments covered, and the usage is read again by the hour.
+  const figures = hourly
+    ? `${hourCtes(source, start, end)},
+    figures AS (
+      SELECT usage_slot, kind, commitment_type, effective_cost, contracted_cost FROM hour_lines
+      UNION ALL
+      SELECT usage_slot, 'unused' AS kind, commitment_type, unused_cost AS effective_cost, 0 AS contracted_cost FROM hour_unused
+    )`
+    : `
     usage AS (
       SELECT * FROM lines WHERE kind IN ('used', 'ondemand') AND usage_date BETWEEN ${start} AND ${end}
     ),
@@ -284,12 +392,17 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
          OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds)
       UNION ALL
       SELECT usage_date, 'unused' AS kind, commitment_type, unused_cost AS effective_cost, 0 AS contracted_cost FROM unused
-    ),
+    )`;
+  // Grouped as a DATE (an hour: as a TIMESTAMP) and written as text once per
+  // result row: the text of a date is costlier to make and to hash.
+  const bucket = hourly ? 'usage_slot' : usageDateBucketExpr(params.granularity);
+  const bucketText = hourly ? "strftime(bucket, '%Y-%m-%d %H:00')" : 'bucket::VARCHAR';
+  const sql = `${ledger},${figures},
     bucketed AS (
-      SELECT ${usageDateBucketExpr(params.granularity)} AS bucket, kind, commitment_type, effective_cost, contracted_cost FROM figures
+      SELECT ${bucket} AS bucket, kind, commitment_type, effective_cost, contracted_cost FROM figures
     )
     SELECT
-      bucket::VARCHAR AS bucket,
+      ${bucketText} AS bucket,
       kind,
       commitment_type,
       CAST(SUM(effective_cost) AS DOUBLE) AS effective_cost,

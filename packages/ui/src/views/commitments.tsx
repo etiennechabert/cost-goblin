@@ -182,7 +182,9 @@ function buildCharts(
   ];
   // The result has no point for a day, week or month with nothing in it. The
   // bars sit side by side under an axis labelled at its two ends only, so
-  // each bucket of the range gets one, as on the dashboards' bar chart.
+  // each bucket of the range gets one, as on the dashboards' bar chart. Hours
+  // are left as read, as on the cost pages: the hourly files have usage in
+  // every hour they hold.
   const points = fillRangeBuckets(result.series, range, granularity, emptyPoint);
   const coverageBars = points.map((p): SegmentBar => ({
     date: p.date,
@@ -396,7 +398,6 @@ export function Commitments() {
           value={dateRange}
           granularity={granularity}
           onChange={(range, g) => { setDateRange(range); setGranularity(g); }}
-          withoutHourly
           lagDays={lagDays}
         />
       </div>
@@ -425,7 +426,8 @@ export function Commitments() {
           <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
           <TypeTable types={overview.byType} />
 
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
+          <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
             <SegmentBarChart title="Eligible usage, at on-demand cost" series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
             <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
           </div>
@@ -508,6 +510,10 @@ export function Commitments() {
               <div>
                 <dt className="font-medium text-text-primary">Unused, by day</dt>
                 <dd>A reservation&apos;s unused cost is billed once a month, and until the month closes that line also holds the days still to come. Each day here gets its share of the fee less what the commitment paid for usage that day, up to the last full day usage is in for.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">By the hour</dt>
+                <dd>Hourly reads the charts from the hourly files, over the same days. An hour&apos;s unused cost is its day&apos;s, put on the hours the commitment sat idle: the fee of the hour less what it paid for usage in it. The list and the coverage split stay by the day.</dd>
               </div>
               <div>
                 <dt className="font-medium text-text-primary">On-demand cost</dt>

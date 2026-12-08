@@ -456,7 +456,7 @@ export class MockCostApi implements CostApi {
   queryTrends(): Promise<TrendResult> { return Promise.resolve(trendResult); }
   queryMissingTags(): Promise<MissingTagsResult> { return Promise.resolve(missingTagsResult); }
   queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult> {
-    return Promise.resolve(mockCommitmentsResult(params.dateRange));
+    return Promise.resolve(mockCommitmentsResult(params.dateRange, params.granularity));
   }
   queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> {
     return Promise.resolve(mockCommitmentCoverageResult(params.dateRange, params.groupBy));

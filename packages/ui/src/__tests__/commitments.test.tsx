@@ -1,8 +1,8 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { asDateString, asDollars } from '@costgoblin/core/browser';
-import type { CommitmentsResult } from '@costgoblin/core/browser';
+import { asBucketPath, asDateString, asDollars } from '@costgoblin/core/browser';
+import type { CommitmentsResult, CostGoblinConfig } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
@@ -40,6 +40,19 @@ function withOverview(change: (base: CommitmentsResult) => CommitmentsResult): M
   return api;
 }
 
+/** A mock whose AWS provider syncs the hourly files, kept for 30 days. */
+class HourlyApi extends MockCostApi {
+  override async getConfig(): Promise<CostGoblinConfig> {
+    const base = await super.getConfig();
+    return {
+      ...base,
+      providers: base.providers.map(p => (p.type === 'aws'
+        ? { ...p, sync: { ...p.sync, hourly: { bucket: asBucketPath('acme-cur/hourly'), retentionDays: 30 } } }
+        : p)),
+    };
+  }
+}
+
 afterEach(cleanup);
 
 describe('Commitments', () => {
@@ -64,8 +77,8 @@ describe('Commitments', () => {
     const overview = vi.spyOn(api, 'queryCommitments');
     const { user } = renderCommitments(api);
     await loaded();
-    // The daily tier is all the page reads: no hourly buckets to offer.
-    expect(screen.queryByRole('button', { name: 'Hourly' })).toBeNull();
+    // No provider here syncs the hourly files: there is no hour to bucket by.
+    expect(screen.getByRole('button', { name: 'Hourly' })).toHaveProperty('disabled', true);
 
     await user.click(screen.getByRole('button', { name: 'Weekly' }));
     await waitFor(() => {
@@ -75,6 +88,42 @@ describe('Commitments', () => {
     await waitFor(() => {
       expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-02-01', end: '2026-03-31' }, granularity: 'monthly', origin: 'commitments:overview' });
     });
+  });
+
+  // A commitment is used or lost by the hour: where the hourly files are
+  // synced, the series can be read off them.
+  it('reads the series by the hour when Hourly is picked, the coverage and the days unchanged', async () => {
+    const api = new HourlyApi();
+    const overview = vi.spyOn(api, 'queryCommitments');
+    const coverage = vi.spyOn(api, 'queryCommitmentCoverage');
+    const cancel = vi.spyOn(api, 'cancelPendingQueries');
+    const { user } = renderCommitments(api);
+    await loaded();
+    const charts = (): HTMLElement => {
+      const grid = screen.getByRole('region', { name: 'Commitment cost' }).parentElement;
+      if (grid === null) throw new Error('the charts have no container');
+      return grid;
+    };
+    expect(charts().className).toContain('xl:grid-cols-2');
+
+    // Hourly is offered once the config says a provider syncs the hourly files.
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Hourly' })).toHaveProperty('disabled', false); });
+    await user.click(screen.getByRole('button', { name: 'Hourly' }));
+    // Feb 16 is inside the 30 days of hourly files: the range stays.
+    const dateRange = { start: '2026-02-16', end: '2026-03-18' };
+    await waitFor(() => {
+      expect(overview).toHaveBeenLastCalledWith({ dateRange, granularity: 'hourly', origin: 'commitments:overview' });
+    });
+    // The bars are the hours read, labelled as hours, one chart above the other.
+    await waitFor(() => {
+      const chart = screen.getByRole('region', { name: 'Commitment cost' });
+      expect(within(chart).getByText('Mar 1 00:00')).toBeDefined();
+      expect(within(chart).getByText('Mar 1 01:00')).toBeDefined();
+    });
+    expect(charts().className).not.toContain('xl:grid-cols-2');
+    // The same days: the coverage split is not read again, and nothing is cancelled.
+    expect(coverage).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   // A cancel is for queries a new range replaces. One the page does not
