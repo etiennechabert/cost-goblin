@@ -286,6 +286,14 @@ const SEPTEMBER: readonly Line[] = [
   usedOn('2026-09-02', [SP_RUNS, 'Savings Plan'], 4),
 ];
 
+// An export's only commitment, whose fee stops on the 10th: no other fee is
+// billed later to tell an end by.
+const RI_SOLO = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-solo';
+const SOLO_SEPTEMBER: readonly Line[] = [
+  feeLine('2026-09-01', '2026-09-10 12:00:00', [RI_SOLO, 'Reservation']),
+  usedOn('2026-09-02', [RI_SOLO, 'Reservation'], 4),
+];
+
 const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags,
@@ -361,6 +369,7 @@ describe('commitment queries (DuckDB execution)', () => {
     await writeLines(conn, join(dataDir, 'free', 'raw', 'daily-2026-03'), FREE_MARCH);
     await writeLines(conn, join(dataDir, 'fees', 'raw', 'daily-2026-08'), AUGUST);
     await writeLines(conn, join(dataDir, 'fees', 'raw', 'daily-2026-09'), SEPTEMBER);
+    await writeLines(conn, join(dataDir, 'solo', 'raw', 'daily-2026-09'), SOLO_SEPTEMBER);
     await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-05'), MAY_HOURS);
     await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-06'), JUNE_HOURS);
     await writeLines(conn, join(dataDir, 'residue', 'raw', 'hourly-2026-07'), RESIDUE_HOURS);
@@ -587,9 +596,9 @@ describe('commitment queries (DuckDB execution)', () => {
       // August alone: every fee runs to the end of the month read.
       const rows = await listed({ start: asDateString('2026-08-01'), end: asDateString('2026-08-31') });
       expect([...rows.values()].map(c => c.endsAt)).toEqual([null, null, null, null]);
-      // ri-late of March starts mid-month and is the last billed: its end is the month's.
-      const march = await listed({ start: asDateString('2026-03-01'), end: asDateString('2026-03-31') }, provider('periods', ['2026-03']));
-      expect([...march.values()].map(c => [c.endsAt, c.billedFrom])).toEqual([[null, null], [null, null]]);
+      // An export's only commitment: its fee stops on the 10th, with no other to stop before.
+      const solo = await listed({ start: asDateString('2026-09-01'), end: asDateString('2026-09-15') }, provider('solo', ['2026-09']));
+      expect([...solo.values()].map(c => [c.id, c.endsAt])).toEqual([[RI_SOLO, null]]);
     });
 
     it('says when the fee starts, for a commitment that began in the periods read', async () => {

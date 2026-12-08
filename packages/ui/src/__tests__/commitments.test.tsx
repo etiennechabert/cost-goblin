@@ -1,13 +1,14 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_COMMITMENT_TOTALS, asBucketPath, asDateString, asDollars } from '@costgoblin/core/browser';
-import type { CommitmentsResult, CostGoblinConfig } from '@costgoblin/core/browser';
+import { EMPTY_COMMITMENT_TOTALS, asDateString, asDollars } from '@costgoblin/core/browser';
+import type { CommitmentsResult } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
 import { MOCK_ENDED_RESERVATION, MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
 import { Commitments } from '../views/commitments.js';
+import { HourlyApi } from './helpers/hourly-api.js';
 import { pinDate } from './helpers/pin-date.js';
 
 function renderCommitments(api = new MockCostApi()) {
@@ -38,19 +39,6 @@ function withOverview(change: (base: CommitmentsResult) => CommitmentsResult): M
   const api = new MockCostApi();
   vi.spyOn(api, 'queryCommitments').mockImplementation(params => Promise.resolve(change(mockCommitmentsResult(params.dateRange))));
   return api;
-}
-
-/** A mock whose AWS provider syncs the hourly files, kept for 30 days. */
-class HourlyApi extends MockCostApi {
-  override async getConfig(): Promise<CostGoblinConfig> {
-    const base = await super.getConfig();
-    return {
-      ...base,
-      providers: base.providers.map(p => (p.type === 'aws'
-        ? { ...p, sync: { ...p.sync, hourly: { bucket: asBucketPath('acme-cur/hourly'), retentionDays: 30 } } }
-        : p)),
-    };
-  }
 }
 
 afterEach(cleanup);
@@ -369,13 +357,19 @@ describe('Commitments', () => {
   });
 
   it('does not call every commitment used when the unused cost names none', async () => {
-    renderCommitments(withOverview(base => ({ ...base, commitments: [], commitmentCount: 0 })));
+    const { user } = renderCommitments(withOverview(base => ({ ...base, commitments: [], commitmentCount: 0 })));
     await loaded();
     expect(within(tile('Unused commitment')).getByText('On lines that name no commitment')).toBeDefined();
     // Nor does the empty list say none was left unused.
     const section = screen.getByRole('region', { name: '0 commitments' });
     expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
     expect(within(section).queryByText('No commitment was left unused.')).toBeNull();
+    // A filter has nothing to leave out: it is not why the list is empty.
+    await user.click(within(section).getByRole('checkbox', { name: 'Hide ended' }));
+    expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
+    expect(within(section).queryByText('Every commitment listed has ended.')).toBeNull();
+    await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
+    expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
   });
 
   it('says so when the coverage split is the head of a longer one', async () => {

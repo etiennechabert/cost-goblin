@@ -310,9 +310,13 @@ function CommitmentDetails({ row }: Readonly<{ row: CommitmentView }>) {
   );
 }
 
-function listEmptyMessage(unusedOnly: boolean, hideEnded: boolean): string {
+/** Why the list shows no row. With no commitment to filter (`listed` is 0),
+ *  no filter is the reason: the used and unused lines carry no
+ *  CommitmentDiscountId to list them under. */
+function listEmptyMessage(listed: number, unusedOnly: boolean, hideEnded: boolean): string {
+  if (listed === 0 || (!unusedOnly && !hideEnded)) return 'No line in this period names its commitment.';
   if (unusedOnly) return hideEnded ? 'No commitment still running was left unused.' : 'No commitment was left unused.';
-  return hideEnded ? 'Every commitment listed has ended.' : 'No line in this period names its commitment.';
+  return 'Every commitment listed has ended.';
 }
 
 function ErrorBox({ message }: Readonly<{ message: string }>) {
@@ -542,9 +546,7 @@ export function Commitments() {
                 sorting={commitmentSorting}
                 onSortingChange={setCommitmentSorting}
                 renderExpandedRow={renderCommitment}
-                // Unfiltered, the list is empty only when the used and unused
-                // lines carry no CommitmentDiscountId to list them under.
-                emptyMessage={listEmptyMessage(unusedOnly, hideEnded)}
+                emptyMessage={listEmptyMessage(commitments.length, unusedOnly, hideEnded)}
                 totalRows={listFiltered ? undefined : overview.commitmentCount}
                 height={420}
                 fitRows

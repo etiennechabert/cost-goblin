@@ -1,26 +1,14 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_LAG_DAYS, asBucketPath, asDateString, asHourString } from '@costgoblin/core/browser';
-import type { CostGoblinConfig } from '@costgoblin/core/browser';
+import { DEFAULT_LAG_DAYS, asDateString, asHourString } from '@costgoblin/core/browser';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { DateRangePicker, getDefaultDateRange, lastNDaysRange } from '../components/date-range-picker.js';
 import type { DateRange, Granularity } from '../components/date-range-picker.js';
+// The mock's provider has the hourly tier, which lights up the toggle.
+import { HourlyApi } from './helpers/hourly-api.js';
 import { pinDate } from './helpers/pin-date.js';
-
-/** A mock whose provider has the hourly tier, which lights up the toggle. */
-class HourlyApi extends MockCostApi {
-  override async getConfig(): Promise<CostGoblinConfig> {
-    const base = await super.getConfig();
-    return {
-      ...base,
-      providers: base.providers.map(p => p.type === 'aws'
-        ? { ...p, sync: { ...p.sync, hourly: { bucket: asBucketPath('acme-cur/hourly'), retentionDays: 30 } } }
-        : p),
-    };
-  }
-}
 
 type OnChange = (range: DateRange, granularity: Granularity, lastNDays?: number) => void;
 
