@@ -110,8 +110,16 @@ function eligibleUsageCtes(source: string, where: string, lead: string): string 
     )`;
 }
 
+/** A fee line billed again each period, as AWS bills a reservation's by the
+ *  month and a savings plan's by the day. A fee paid once says nothing of how
+ *  long its commitment runs. */
+const RECURRING_FEE_SQL = `charge_category = 'Purchase' AND charge_frequency = 'Recurring'`;
+
 /** What a commitment's lines say about it, kept per ledger line for the list. */
 const DESCRIBING_COLUMNS = `,
+        MIN(CASE WHEN ${RECURRING_FEE_SQL} THEN charge_start END) AS fee_start,
+        MAX(CASE WHEN ${RECURRING_FEE_SQL} THEN charge_end END) AS fee_end,
+        MAX(CASE WHEN commitment_id <> '' AND commitment_status <> 'Used' THEN NULLIF(sku_price_id, '') END) AS sku_price_id,
         MAX(CASE WHEN charge_category = 'Purchase' THEN description END) AS description,
         MAX(CASE WHEN commitment_status IS DISTINCT FROM 'Used' THEN sku_meter END) AS sku_meter,
         MAX(service) AS service,
@@ -430,7 +438,20 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
  *  falls back to its unused lines, which sit on the commitment itself, then
  *  to the usage it covered. The region is taken from the first of those that
  *  exists, empty or not: a savings plan's own lines have none, and the region
- *  of one of the instances it covered is not the plan's. */
+ *  of one of the instances it covered is not the plan's.
+ *
+ *  A provider's export has no column for when a commitment ends. What says a
+ *  commitment has ended is its recurring fee: AWS bills a reservation's once a
+ *  month over the part of the month the reservation runs, so the fee line of
+ *  its last month stops at the second it expired (or was exchanged or sold),
+ *  and it has no line the month after. `ends_at` is the last minute a
+ *  commitment's fee is billed for, when the fee of another commitment of the
+ *  provider is billed later in the periods read and no usage drew on this one
+ *  after that minute. With nothing billed later to tell it by (a provider's
+ *  only commitment, the last month read), a fee that stopped reads as one
+ *  still running. `billed_from` is the first minute of the fee, when the
+ *  periods read hold it: a fee that starts with a month was already running.
+ *  Both come out as `YYYY-MM-DD HH:MM`, in UTC. */
 export function buildCommitmentListQuery(params: CommitmentsParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
   const source = commitmentSource(params.dateRange, opts);
   if (source === null) return null;
@@ -448,6 +469,11 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
         COUNT(*) FILTER (${usedInRange}) AS used_lines,
         COALESCE(SUM(effective_cost) FILTER (${usedInRange}), 0) AS used_cost,
         COALESCE(SUM(contracted_cost) FILTER (${usedInRange}), 0) AS covered_cost,
+        MIN(fee_start) FILTER (kind = 'purchase') AS fee_start,
+        MAX(fee_end) FILTER (kind = 'purchase') AS fee_end,
+        MAX(usage_date) FILTER (kind = 'used') AS last_used_day,
+        MAX(sku_price_id) FILTER (kind = 'purchase') AS bought_price_id,
+        MAX(sku_price_id) FILTER (kind = 'unused') AS own_price_id,
         MAX(description) FILTER (kind = 'purchase') AS description,
         MAX(sku_meter) FILTER (kind = 'purchase') AS bought_sku_meter,
         MAX(service) FILTER (kind = 'purchase') AS bought_service,
@@ -481,6 +507,13 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
       COALESCE(a.bought_region, a.own_region, a.used_region, '') AS region,
       COALESCE(a.bought_account_id, a.own_account_id, '') AS account_id,
       COALESCE(a.bought_account_name, a.own_account_name, '') AS account_name,
+      COALESCE(a.bought_price_id, a.own_price_id, '') AS sku_price_id,
+      CASE WHEN a.fee_start > date_trunc('month', a.fee_start) THEN strftime(a.fee_start, '%Y-%m-%d %H:%M') END AS billed_from,
+      CASE
+        WHEN a.fee_end < MAX(a.fee_end) OVER (PARTITION BY a.provider)
+         AND (a.last_used_day IS NULL OR a.last_used_day <= CAST(a.fee_end - INTERVAL 1 MINUTE AS DATE))
+        THEN strftime(a.fee_end - INTERVAL 1 MINUTE, '%Y-%m-%d %H:%M')
+      END AS ends_at,
       CAST(COUNT(*) OVER () AS INTEGER) AS commitment_count
     FROM applied a
     LEFT JOIN unused_by u ON u.provider = a.provider AND u.commitment_id = a.commitment_id

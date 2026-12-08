@@ -6,7 +6,7 @@ import type { CommitmentsResult, CostGoblinConfig } from '@costgoblin/core/brows
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
-import { MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
+import { MOCK_ENDED_RESERVATION, MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
 import { Commitments } from '../views/commitments.js';
 import { pinDate } from './helpers/pin-date.js';
 
@@ -229,6 +229,69 @@ describe('Commitments', () => {
     await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
     expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
     expect(within(section).queryByText(MOCK_SAVINGS_PLAN.id)).toBeNull();
+  });
+
+  describe('ended commitments', () => {
+    const withEnded = () => withOverview(base => ({
+      ...base,
+      commitments: [MOCK_ENDED_RESERVATION, ...base.commitments],
+      commitmentCount: 3,
+    }));
+
+    it('shows the day a commitment ended, and how much of the unused cost listed is on ended ones', async () => {
+      renderCommitments(withEnded());
+      await loaded();
+      const section = screen.getByRole('region', { name: '3 commitments' });
+      expect(within(within(section).getByRole('row', { name: /ri-old-1/ })).getByText('Mar 10, 2026')).toBeDefined();
+      expect(within(section).getByText(/1 of them ended in the period, with \$700\.00 of the \$1\.7k unused cost listed\./)).toBeDefined();
+      // A commitment still billed has no end to show.
+      expect(within(section).getByRole('row', { name: /ri-mysql-1/ }).textContent).not.toMatch(/, 20\d\d/);
+    });
+
+    it('says nothing of ended commitments when none of those listed has ended', async () => {
+      renderCommitments();
+      await loaded();
+      expect(within(screen.getByRole('region', { name: '2 commitments' })).queryByText(/ended in the period/)).toBeNull();
+    });
+
+    it('gives the term and the fee\'s first and last minute when a commitment is opened', async () => {
+      const { user } = renderCommitments(withEnded());
+      await loaded();
+      const section = screen.getByRole('region', { name: '3 commitments' });
+      await user.click(within(within(section).getByRole('row', { name: /ri-old-1/ })).getByRole('button', { name: 'Row details' }));
+      expect(within(section).getByText('3-year, no upfront, Convertible')).toBeDefined();
+      expect(within(section).getByText('2026-03-02 08:30 UTC')).toBeDefined();
+      expect(within(section).getByText('2026-03-10 12:16 UTC')).toBeDefined();
+    });
+
+    it('hides the ended commitments when asked, with or without the unused filter', async () => {
+      const { user } = renderCommitments(withEnded());
+      await loaded();
+      const section = screen.getByRole('region', { name: '3 commitments' });
+      await user.click(within(section).getByRole('checkbox', { name: 'Hide ended' }));
+      expect(within(section).queryByRole('row', { name: /ri-old-1/ })).toBeNull();
+      expect(within(section).getByRole('row', { name: /ri-mysql-1/ })).toBeDefined();
+      await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
+      expect(within(section).queryByRole('row', { name: /ri-mysql-1/ })).toBeNull();
+      expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+    });
+
+    it('keeps a commitment whose fee stops after the period shown', async () => {
+      // The range ends before today; this fee stops the day after it.
+      const api = new MockCostApi();
+      vi.spyOn(api, 'queryCommitments').mockImplementation((params) => {
+        const next = new Date(`${params.dateRange.end}T00:00:00Z`);
+        next.setUTCDate(next.getUTCDate() + 1);
+        const base = mockCommitmentsResult(params.dateRange);
+        return Promise.resolve({ ...base, commitments: [{ ...MOCK_ENDED_RESERVATION, endsAt: `${next.toISOString().slice(0, 10)} 09:00` }, ...base.commitments], commitmentCount: 3 });
+      });
+      const { user } = renderCommitments(api);
+      await loaded();
+      const section = screen.getByRole('region', { name: '3 commitments' });
+      expect(within(section).queryByText(/ended in the period/)).toBeNull();
+      await user.click(within(section).getByRole('checkbox', { name: 'Hide ended' }));
+      expect(within(section).getByRole('row', { name: /ri-old-1/ })).toBeDefined();
+    });
   });
 
   it('does not call a commitment unused over a fraction of a cent', async () => {

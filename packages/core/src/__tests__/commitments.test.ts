@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { commitmentMetrics, EMPTY_COMMITMENT_TOTALS } from '../commitments/metrics.js';
+import { commitmentOffer } from '../commitments/offer.js';
 import { buildCommitmentCoverage, buildCommitmentList, buildCommitmentSeries, emptyCommitmentsResult, UNTYPED_COMMITMENT } from '../commitments/result.js';
 import { asDateString, asDollars } from '../types/branded.js';
 import type { CommitmentTotals } from '../types/commitments.js';
@@ -76,11 +77,40 @@ describe('commitment results', () => {
     expect(buildCommitmentCoverage([])).toEqual({ rows: [], entityCount: 0 });
   });
 
+  it('maps a row\'s price id and fee times, and reads their absence as null', () => {
+    const { commitments } = buildCommitmentList([
+      { commitment_id: 'ri-1', commitment_type: 'Reservation', sku_price_id: 'SKU.7NE97W5U4E.RATE', billed_from: '2026-09-05 08:30', ends_at: '2026-09-10 12:16' },
+      { commitment_id: 'sp-1', commitment_type: 'Savings Plan', sku_price_id: '', billed_from: null, ends_at: null },
+    ], new Map());
+    expect(commitments.map(c => [c.offer, c.billedFrom, c.endsAt])).toEqual([
+      [{ term: 'OneYear', paymentOption: 'NoUpfront', offeringClass: 'Convertible' }, '2026-09-05 08:30', '2026-09-10 12:16'],
+      [null, null, null],
+    ]);
+  });
+
   it('answers an empty list and result for no rows', () => {
     expect(buildCommitmentList([], new Map())).toEqual({ commitments: [], commitmentCount: 0 });
     const range = { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') };
     expect(emptyCommitmentsResult(range)).toEqual({
       dateRange: range, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0,
     });
+  });
+});
+
+describe('commitmentOffer', () => {
+  it('reads the offer term code in the middle of an AWS price id', () => {
+    expect(commitmentOffer('2223B6PCG6QAUYY6.38NPMPTW36.6YS6EN2CT7', 'Reservation')).toEqual({ term: 'ThreeYears', paymentOption: 'PartialUpfront', offeringClass: 'Standard' });
+    expect(commitmentOffer('2223B6PCG6QAUYY6.VJWZNREJX2.6YS6EN2CT7', 'Reservation')).toEqual({ term: 'OneYear', paymentOption: 'AllUpfront', offeringClass: 'Convertible' });
+  });
+
+  it('gives the offering class to reservations only', () => {
+    expect(commitmentOffer('PLAN.4NA7Y494T4.RATE', 'Savings Plan')).toEqual({ term: 'OneYear', paymentOption: 'NoUpfront', offeringClass: '' });
+  });
+
+  it('reads no offer from an id that names none', () => {
+    // On demand, a code of no known offer, a property every object has, and ids of another shape.
+    for (const id of ['SKU.JRTCKXETXF.6YS6EN2CT7', 'SKU.YTVHEVGPBZ.RATE', 'SKU.constructor.RATE', '4NA7Y494T4', '', 'services/6F81-5844-456A/skus/ABCD']) {
+      expect(commitmentOffer(id, 'Reservation')).toBeNull();
+    }
   });
 });

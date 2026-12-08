@@ -449,19 +449,23 @@ export interface BuildSourceOptions {
   /** When true, adds what the commitment queries read and no other query
    *  does (see `commitmentSelects`): the effective and contracted cost side
    *  by side, whatever `costMetric` backs `cost`, the commitment each row
-   *  belongs to, its pricing unit and its charge period. */
+   *  belongs to, its pricing unit, its charge period, how often the charge
+   *  recurs and the id of its price. */
   readonly commitmentColumns?: boolean | undefined;
 }
 
 /** The raw columns behind `commitmentColumns` that a provider's files may
  *  lack: FOCUS lets a provider without commitment discounts leave the
  *  `CommitmentDiscount*` family out, and the app's ingest contract asks for
- *  neither `PricingUnit` nor `ChargePeriodEnd`. A file without one reads NULL. */
+ *  none of `PricingUnit`, `ChargePeriodEnd`, `ChargeFrequency` and
+ *  `SkuPriceId`. A file without one reads NULL. */
 const COMMITMENT_NULLABLE_COLUMNS: readonly NullableColumn[] = [
   { name: 'CommitmentDiscountId', type: 'VARCHAR' },
   { name: 'CommitmentDiscountType', type: 'VARCHAR' },
   { name: 'PricingUnit', type: 'VARCHAR' },
   { name: 'ChargePeriodEnd', type: 'TIMESTAMP' },
+  { name: 'ChargeFrequency', type: 'VARCHAR' },
+  { name: 'SkuPriceId', type: 'VARCHAR' },
 ];
 
 /** The end of a row's charge period, in UTC like its start (see
@@ -484,6 +488,8 @@ function commitmentSelects(prefix: string, amount: (expr: string) => string): st
       COALESCE(${prefix}CommitmentDiscountId, '') AS commitment_id,
       COALESCE(${prefix}CommitmentDiscountType, '') AS commitment_type,
       COALESCE(${prefix}PricingUnit, '') AS pricing_unit,
+      COALESCE(${prefix}ChargeFrequency, '') AS charge_frequency,
+      COALESCE(${prefix}SkuPriceId, '') AS sku_price_id,
       ${CHARGE_PERIOD_START_UTC_SQL} AS charge_start,
       ${chargePeriodEndUtcSql(prefix)} AS charge_end,`;
 }

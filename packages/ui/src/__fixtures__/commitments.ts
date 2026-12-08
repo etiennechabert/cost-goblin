@@ -17,6 +17,9 @@ export const MOCK_SAVINGS_PLAN: CommitmentRow = {
   usedCost: asDollars(5000),
   unusedCost: asDollars(1000),
   coveredOnDemandCost: asDollars(9000),
+  offer: { term: 'ThreeYears', paymentOption: 'NoUpfront', offeringClass: '' },
+  billedFrom: null,
+  endsAt: null,
 };
 
 export const MOCK_RESERVATION: CommitmentRow = {
@@ -32,6 +35,24 @@ export const MOCK_RESERVATION: CommitmentRow = {
   usedCost: asDollars(4000),
   unusedCost: asDollars(0),
   coveredOnDemandCost: asDollars(5800),
+  offer: { term: 'OneYear', paymentOption: 'NoUpfront', offeringClass: 'Standard' },
+  billedFrom: null,
+  endsAt: null,
+};
+
+/** A reservation bought on March 2 and exchanged on March 10, mostly unused. */
+export const MOCK_ENDED_RESERVATION: CommitmentRow = {
+  ...MOCK_RESERVATION,
+  id: 'arn:aws:ec2:eu-west-1:222222222222:reserved-instances/ri-old-1',
+  description: 'USD 0.04 hourly fee per Linux/UNIX (Amazon VPC), m5.large instance',
+  skuMeter: 'EU-HeavyUsage:m5.large',
+  service: 'Amazon Elastic Compute Cloud',
+  usedCost: asDollars(100),
+  unusedCost: asDollars(700),
+  coveredOnDemandCost: asDollars(150),
+  offer: { term: 'ThreeYears', paymentOption: 'NoUpfront', offeringClass: 'Convertible' },
+  billedFrom: '2026-03-02 08:30',
+  endsAt: '2026-03-10 12:16',
 };
 
 /** `granularity` only changes how the two series points are keyed: by the

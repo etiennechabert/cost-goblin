@@ -9,7 +9,7 @@ import type {
   Dimension,
   DimensionId,
 } from '@costgoblin/core/browser';
-import { EMPTY_COMMITMENT_TOTALS, asDateString, asDimensionId, commitmentMetrics } from '@costgoblin/core/browser';
+import { EMPTY_COMMITMENT_TOTALS, asDateString, asDimensionId, commitmentMetrics, commitmentOptionLabel } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useSeriesColors } from '../hooks/use-palette.js';
@@ -24,7 +24,7 @@ import { DataTable } from '../components/data-table.js';
 import { DateRangePicker } from '../components/date-range-picker.js';
 import type { Granularity } from '../components/date-range-picker.js';
 import { DimensionSelector } from '../components/dimension-selector.js';
-import { formatDollars, formatShare } from '../components/format.js';
+import { formatDate, formatDollars, formatShare } from '../components/format.js';
 import { SegmentBarChart } from '../components/segment-bar-chart.js';
 import type { SegmentBar, SegmentSeries } from '../components/segment-bar-chart.js';
 
@@ -245,11 +245,25 @@ interface CommitmentView extends CommitmentRow {
   readonly cost: number;
   readonly utilization: number | null;
   readonly netSavings: number;
+  /** Its fee stopped on or before the last day shown: over the period it
+   *  went from running to gone, and nothing can be done about it any more. */
+  readonly ended: boolean;
 }
 
-function toCommitmentView(row: CommitmentRow): CommitmentView {
+function toCommitmentView(row: CommitmentRow, lastDay: string): CommitmentView {
   const cost = row.usedCost + row.unusedCost;
-  return { ...row, cost, utilization: cost > 0 ? row.usedCost / cost : null, netSavings: row.coveredOnDemandCost - cost };
+  return {
+    ...row,
+    cost,
+    utilization: cost > 0 ? row.usedCost / cost : null,
+    netSavings: row.coveredOnDemandCost - cost,
+    ended: row.endsAt !== null && row.endsAt.slice(0, 10) <= lastDay,
+  };
+}
+
+/** A fee's minute (`YYYY-MM-DD HH:MM`), with the zone it is in. */
+function minuteLabel(minute: string | null): string {
+  return minute === null ? '' : `${minute} UTC`;
 }
 
 const COMMITMENT_COLUMNS: readonly TableColumn<CommitmentView>[] = [
@@ -261,6 +275,8 @@ const COMMITMENT_COLUMNS: readonly TableColumn<CommitmentView>[] = [
   { id: 'service', header: 'Service', accessorFn: r => r.service, truncate: true },
   { id: 'region', header: 'Region', accessorFn: r => r.region },
   { id: 'account', header: 'Account', accessorFn: r => (r.accountName.length > 0 ? r.accountName : r.accountId), truncate: true },
+  // The minute is the value, for sorting and for a CSV export; the cell shows its day.
+  { id: 'end', header: 'Ended', accessorFn: r => r.endsAt ?? undefined, sortUndefined: 'last', cell: v => (typeof v === 'string' ? formatDate(v.slice(0, 10)) : '') },
   { id: 'cost', header: 'Cost', align: 'right', mono: true, accessorFn: r => r.cost, cell: dollarsCell },
   { id: 'unused', header: 'Unused', align: 'right', mono: true, accessorFn: r => r.unusedCost, cell: dollarsCell },
   { id: 'utilization', header: 'Utilization', align: 'right', mono: true, accessorFn: r => r.utilization ?? undefined, sortUndefined: -1, cell: rateCell },
@@ -282,6 +298,9 @@ function CommitmentDetails({ row }: Readonly<{ row: CommitmentView }>) {
       <div className="col-span-full"><Detail label="ID" value={row.id} mono /></div>
       <Detail label="Purchase line" value={row.description} />
       <Detail label="Meter" value={row.skuMeter} mono />
+      <Detail label="Term" value={row.offer === null ? '' : commitmentOptionLabel(row.offer)} />
+      <Detail label="Billed from" value={minuteLabel(row.billedFrom)} />
+      <Detail label="Billed until" value={minuteLabel(row.endsAt)} />
       <Detail label="Account ID" value={row.accountId} mono />
       <Detail label="Provider" value={row.provider} />
       <Detail label="Used" value={formatDollars(row.usedCost)} />
@@ -289,6 +308,11 @@ function CommitmentDetails({ row }: Readonly<{ row: CommitmentView }>) {
       <Detail label="Covered usage, on demand" value={formatDollars(row.coveredOnDemandCost)} />
     </div>
   );
+}
+
+function listEmptyMessage(unusedOnly: boolean, hideEnded: boolean): string {
+  if (unusedOnly) return hideEnded ? 'No commitment still running was left unused.' : 'No commitment was left unused.';
+  return hideEnded ? 'Every commitment listed has ended.' : 'No line in this period names its commitment.';
 }
 
 function ErrorBox({ message }: Readonly<{ message: string }>) {
@@ -334,6 +358,7 @@ export function Commitments() {
   const [granularity, setGranularity] = useState<Granularity>('daily');
   const [pickedGroupBy, setPickedGroupBy] = useState<DimensionId | null>(null);
   const [unusedOnly, setUnusedOnly] = useState(false);
+  const [hideEnded, setHideEnded] = useState(false);
   const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
   const [commitmentSorting, setCommitmentSorting] = useState<SortingState>([{ id: 'unused', desc: true }]);
 
@@ -384,9 +409,20 @@ export function Commitments() {
     () => (overview === null ? null : buildCharts(overview, typeColor, { start: dateRange.start, end: dateRange.end }, granularity)),
     [overview, typeColor, dateRange.start, dateRange.end, granularity],
   );
-  const commitments = useMemo(() => (overview === null ? [] : overview.commitments.map(toCommitmentView)), [overview]);
-  const shownCommitments = useMemo(() => (unusedOnly ? commitments.filter(hasUnused) : commitments), [commitments, unusedOnly]);
+  const commitments = useMemo(
+    () => (overview === null ? [] : overview.commitments.map(row => toCommitmentView(row, overview.dateRange.end))),
+    [overview],
+  );
+  const shownCommitments = useMemo(
+    () => commitments.filter(c => (!unusedOnly || hasUnused(c)) && (!hideEnded || !c.ended)),
+    [commitments, unusedOnly, hideEnded],
+  );
   const unusedCount = useMemo(() => commitments.filter(hasUnused).length, [commitments]);
+  const ended = useMemo(() => {
+    const rows = commitments.filter(c => c.ended);
+    return { count: rows.length, unused: rows.reduce((sum, c) => sum + c.unusedCost, 0), listedUnused: commitments.reduce((sum, c) => sum + c.unusedCost, 0) };
+  }, [commitments]);
+  const listFiltered = unusedOnly || hideEnded;
   // The list is capped with the most unused first: when even its last row has
   // an unused part, the commitments past the cap may have one too.
   const listCapped = overview !== null && overview.commitmentCount > overview.commitments.length;
@@ -482,18 +518,25 @@ export function Commitments() {
                   {listCapped
                     ? `The ${overview.commitments.length.toLocaleString()} with the most unused cost. Cost is amortized over the period.`
                     : 'Cost is amortized over the period.'}
+                  {ended.count > 0 && ` ${ended.count.toLocaleString()} of them ended in the period, with ${formatDollars(ended.unused)} of the ${formatDollars(ended.listedUnused)} unused cost listed.`}
                 </p>
               </div>
-              <label className="flex items-center gap-2 text-xs text-text-secondary">
-                <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); }} className="accent-accent" />
-                <span>Only those with unused cost</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                <label className="flex items-center gap-2 text-xs text-text-secondary">
+                  <input type="checkbox" checked={hideEnded} onChange={(e) => { setHideEnded(e.target.checked); }} className="accent-accent" />
+                  <span>Hide ended</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-text-secondary">
+                  <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); }} className="accent-accent" />
+                  <span>Only those with unused cost</span>
+                </label>
+              </div>
             </div>
             <div className="border-t border-border px-4 py-3">
               <DataTable<CommitmentView>
-                // The filter swaps the rows under the table: a row left open
+                // A filter swaps the rows under the table: a row left open
                 // would open whichever commitment takes its place.
-                key={unusedOnly ? 'unused' : 'all'}
+                key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}`}
                 data={shownCommitments}
                 columns={COMMITMENT_COLUMNS}
                 sorting={commitmentSorting}
@@ -501,8 +544,8 @@ export function Commitments() {
                 renderExpandedRow={renderCommitment}
                 // Unfiltered, the list is empty only when the used and unused
                 // lines carry no CommitmentDiscountId to list them under.
-                emptyMessage={unusedOnly ? 'No commitment was left unused.' : 'No line in this period names its commitment.'}
-                totalRows={unusedOnly ? undefined : overview.commitmentCount}
+                emptyMessage={listEmptyMessage(unusedOnly, hideEnded)}
+                totalRows={listFiltered ? undefined : overview.commitmentCount}
                 height={420}
                 fitRows
                 csvFilename={`costgoblin-commitments-${rangeTag}`}
@@ -524,6 +567,10 @@ export function Commitments() {
               <div>
                 <dt className="font-medium text-text-primary">By the hour</dt>
                 <dd>Hourly reads the charts, and the figures above them, from the hourly files: the days of the period those files hold, for the providers that sync them. An hour&apos;s unused cost is its day&apos;s, put on the hours the commitment sat idle: the fee of the hour less what it paid for usage in it. The list and the coverage split stay by the day, on the daily files.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">Ended, and the term</dt>
+                <dd>A billing export has no end date for a commitment still running. It shows one that has ended: its recurring fee stops, to the minute, while other commitments are billed on. That is an expiry, an exchange or a sale. The term and payment option are read from the price of the fee, and &quot;Billed from&quot; is the fee&apos;s first minute when the months read hold it.</dd>
               </div>
               <div>
                 <dt className="font-medium text-text-primary">On-demand cost</dt>

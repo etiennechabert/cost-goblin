@@ -1,5 +1,5 @@
 import type { DateString, DimensionId, Dollars, EntityRef } from './branded.js';
-import type { DateRange, Granularity } from './query.js';
+import type { CommitmentPaymentOption, CommitmentTerm, DateRange, Granularity } from './query.js';
 
 /** The four sums every figure on the Commitments page derives from
  *  (`commitmentMetrics`). All are read off `ChargeCategory = 'Usage'` rows:
@@ -38,6 +38,15 @@ export interface CommitmentSeriesPoint extends CommitmentTotals {
   readonly coveredByType: Readonly<Record<string, Dollars>>;
 }
 
+/** What a commitment was bought as, as its provider's price says it. */
+export interface CommitmentOffer {
+  readonly term: CommitmentTerm;
+  readonly paymentOption: CommitmentPaymentOption;
+  /** An AWS reservation's offering class, `Standard` or `Convertible` (only a
+   *  convertible one can be exchanged); '' for a commitment that has none. */
+  readonly offeringClass: string;
+}
+
 /** One commitment (a reservation, a savings plan) over the range. */
 export interface CommitmentRow {
   /** Which configured provider's export it came from. */
@@ -59,6 +68,21 @@ export interface CommitmentRow {
   readonly usedCost: Dollars;
   readonly unusedCost: Dollars;
   readonly coveredOnDemandCost: Dollars;
+  /** Its term and how it is paid, when its fee or unused line carries a price
+   *  the app can read them from (`commitmentOffer`); null otherwise. */
+  readonly offer: CommitmentOffer | null;
+  /** The minute its recurring fee starts at, as `YYYY-MM-DD HH:MM` (UTC), when
+   *  that is inside the billing periods read; null for a commitment already
+   *  billed when they start. It is when the export first bills the commitment:
+   *  its purchase, unless it was moved into the billing account later. */
+  readonly billedFrom: string | null;
+  /** The last minute its recurring fee is billed for, as `YYYY-MM-DD HH:MM`
+   *  (UTC), when the periods read show that fee stopping while another
+   *  commitment of the provider is billed on: it expired, or was exchanged or
+   *  sold. Null while it is billed like the others. A provider's export has
+   *  no end date ahead of time: this says a commitment has ended, not when one
+   *  still running will. */
+  readonly endsAt: string | null;
 }
 
 export interface CommitmentsParams {

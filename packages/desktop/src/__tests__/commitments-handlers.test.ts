@@ -112,6 +112,11 @@ describe('query:commitments', () => {
       description: 'Savings Plan recurring fee',
       service: 'Savings Plans for AWS Compute usage',
       accountId: '100000000000',
+      // The fixture's export has neither ChargeFrequency nor SkuPriceId:
+      // nothing says how the plan was bought, when, or whether it ended.
+      offer: null,
+      billedFrom: null,
+      endsAt: null,
     });
     expect(num(at(result, 'commitments', 0, 'unusedCost'))).toBeCloseTo(num(at(result, 'totals', 'unusedCost')), 6);
   });

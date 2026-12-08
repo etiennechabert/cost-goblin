@@ -60,6 +60,10 @@ interface Line {
   readonly meter?: string;
   readonly description?: string;
   readonly category?: 'Usage' | 'Purchase' | 'Tax';
+  /** ChargeFrequency. NULL when omitted. */
+  readonly frequency?: 'Recurring' | 'One-Time';
+  /** SkuPriceId. NULL when omitted. */
+  readonly priceId?: string;
   readonly pricing: 'Standard' | 'Committed' | 'Dynamic' | null;
   readonly status?: 'Used' | 'Unused';
   readonly commitment?: readonly [id: string, type: string];
@@ -227,9 +231,65 @@ const RESIDUE_HOURS: readonly Line[] = RESIDUE_RATES.flatMap((rate, i) => {
   ];
 });
 
+// August and September, as AWS bills a commitment's fee: a reservation's
+// once a month, over the part of the month it runs, and a savings plan's by
+// the day, the days ahead included.
+const RI_RUNS = 'arn:aws:rds:eu-west-1:222:ri:ri-runs';
+const RI_EXPIRED = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-expired';
+const RI_GONE = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-gone';
+const RI_NEW = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-new';
+const RI_UPFRONT = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-upfront';
+const RI_DRAWN = 'arn:aws:ec2:eu-west-1:222:reserved-instances/ri-drawn';
+const SP_RUNS = 'arn:aws:savingsplans::999:savingsplan/sp-runs';
+
+function feeLine(day: string, end: string, commitment: readonly [string, string], priceId?: string, at?: string): Line {
+  return {
+    day, end, account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', category: 'Purchase', frequency: 'Recurring',
+    pricing: 'Committed', commitment, effective: 0, contracted: 0, billed: 10,
+    ...(priceId === undefined ? {} : { priceId }), ...(at === undefined ? {} : { at }),
+  };
+}
+
+function planFees(month: string, days: number): Line[] {
+  return Array.from({ length: days }, (_, i) => {
+    const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, i + 2)).toISOString().slice(0, 10);
+    return feeLine(dayOf(month, i + 1), `${next} 00:00:00`, [SP_RUNS, 'Savings Plan'], 'PLAN.BPH4J8HBKS.RATE');
+  });
+}
+
+const AUGUST: readonly Line[] = [
+  feeLine('2026-08-01', '2026-08-31 23:59:59', [RI_RUNS, 'Reservation'], 'DB.4NA7Y494T4.RATE'),
+  feeLine('2026-08-01', '2026-08-31 23:59:59', [RI_EXPIRED, 'Reservation'], 'BOX.Z2E3P23VKM.RATE'),
+  // Billed through the end of August, and not again.
+  feeLine('2026-08-01', '2026-08-31 23:59:59', [RI_GONE, 'Reservation']),
+  ...planFees('2026-08', 31),
+  ...[RI_RUNS, RI_EXPIRED, RI_GONE].map(id => usedOn('2026-08-25', [id, 'Reservation'], 4)),
+  usedOn('2026-08-25', [SP_RUNS, 'Savings Plan'], 4),
+];
+
+const SEPTEMBER: readonly Line[] = [
+  feeLine('2026-09-01', '2026-09-30 23:59:59', [RI_RUNS, 'Reservation'], 'DB.4NA7Y494T4.RATE'),
+  // Expired on the 10th, at 12:16:01: the month's fee stops there, and so
+  // does the unused line, which alone carries the price here.
+  feeLine('2026-09-01', '2026-09-10 12:16:01', [RI_EXPIRED, 'Reservation']),
+  { ...unusedLine('2026-09-01', [RI_EXPIRED, 'Reservation'], 3, '2026-09-10 12:16:01'), priceId: 'BOX.Z2E3P23VKM.RATE' },
+  // Bought on the 5th at 08:30.
+  feeLine('2026-09-05', '2026-09-30 23:59:59', [RI_NEW, 'Reservation'], 'BOX.NOT-A-TERM.RATE', '08:30:00'),
+  // Paid once, upfront: no fee that recurs.
+  { ...feeLine('2026-09-03', '2026-09-03 00:00:01', [RI_UPFRONT, 'Reservation'], 'BOX.NQ3QZPMQV9.RATE'), frequency: 'One-Time' },
+  // A fee that stops on the 10th, and usage that drew on it on the 12th.
+  feeLine('2026-09-01', '2026-09-10 12:00:00', [RI_DRAWN, 'Reservation']),
+  ...planFees('2026-09', 30),
+  ...[RI_RUNS, RI_EXPIRED, RI_UPFRONT, RI_DRAWN].map(id => usedOn('2026-09-02', [id, 'Reservation'], 4)),
+  usedOn('2026-09-06', [RI_NEW, 'Reservation'], 4),
+  usedOn('2026-09-12', [RI_DRAWN, 'Reservation'], 4),
+  usedOn('2026-09-02', [SP_RUNS, 'Savings Plan'], 4),
+];
+
 const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
-  PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags`;
+  PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags,
+  ChargeFrequency, SkuPriceId`;
 
 function renderLine(l: Line): string {
   const tags = l.team === undefined ? 'MAP {}::MAP(VARCHAR, VARCHAR)' : `MAP {'team': '${l.team}'}`;
@@ -237,7 +297,7 @@ function renderLine(l: Line): string {
     ${sqlText(l.description ?? 'usage')}, 1.0, 'arn:res', ${String(l.billed ?? (l.pricing === 'Committed' ? 0 : l.effective))}::DOUBLE, ${String(l.effective)}::DOUBLE,
     ${String(l.contracted * 1.2)}::DOUBLE, ${String(l.contracted)}::DOUBLE, '${l.category ?? 'Usage'}',
     ${sqlText(l.pricing)}, ${sqlText(l.status)}, ${sqlText(l.commitment?.[0])}, ${sqlText(l.commitment?.[1])}, ${sqlText(l.unit)},
-    ${sqlText(l.operation)}, ${sqlText(l.meter ?? 'EU-BoxUsage:m5.large')}, ${tags})`;
+    ${sqlText(l.operation)}, ${sqlText(l.meter ?? 'EU-BoxUsage:m5.large')}, ${tags}, ${sqlText(l.frequency)}, ${sqlText(l.priceId)})`;
 }
 
 async function writeLines(conn: DuckDBConnection, dir: string, lines: readonly Line[], exclude = '', extra = ''): Promise<void> {
@@ -288,7 +348,7 @@ describe('commitment queries (DuckDB execution)', () => {
     // An export from a provider that writes none of the optional columns.
     await writeLines(conn, join(dataDir, 'bare', 'raw', 'daily-2026-01'), [
       { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Standard', effective: 500, contracted: 500 },
-    ], 'CommitmentDiscountId, CommitmentDiscountType, PricingUnit, ChargePeriodEnd');
+    ], 'CommitmentDiscountId, CommitmentDiscountType, PricingUnit, ChargePeriodEnd, ChargeFrequency, SkuPriceId');
     // An export billed in another currency, with the rate to US dollars on
     // every row: 2 of its currency to the dollar.
     await writeLines(conn, join(dataDir, 'euro', 'raw', 'daily-2026-01'), [
@@ -299,6 +359,8 @@ describe('commitment queries (DuckDB execution)', () => {
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-03'), MARCH);
     await writeLines(conn, join(dataDir, 'periods', 'raw', 'daily-2026-04'), APRIL);
     await writeLines(conn, join(dataDir, 'free', 'raw', 'daily-2026-03'), FREE_MARCH);
+    await writeLines(conn, join(dataDir, 'fees', 'raw', 'daily-2026-08'), AUGUST);
+    await writeLines(conn, join(dataDir, 'fees', 'raw', 'daily-2026-09'), SEPTEMBER);
     await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-05'), MAY_HOURS);
     await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-06'), JUNE_HOURS);
     await writeLines(conn, join(dataDir, 'residue', 'raw', 'hourly-2026-07'), RESIDUE_HOURS);
@@ -400,6 +462,7 @@ describe('commitment queries (DuckDB execution)', () => {
         service: 'Savings Plans for AWS Compute usage', region: '',
         accountId: '999', accountName: 'Payer',
         usedCost: 60, unusedCost: 10, coveredOnDemandCost: 100,
+        offer: null, billedFrom: null, endsAt: null,
       },
       {
         provider: 'aws', id: RI, type: 'Reservation',
@@ -407,6 +470,7 @@ describe('commitment queries (DuckDB execution)', () => {
         service: 'Amazon Elastic Compute Cloud', region: 'eu-west-1',
         accountId: '222', accountName: 'Development',
         usedCost: 45, unusedCost: 0, coveredOnDemandCost: 60,
+        offer: null, billedFrom: null, endsAt: null,
       },
       // No purchase or unused line: only what the covered usage says.
       {
@@ -415,6 +479,7 @@ describe('commitment queries (DuckDB execution)', () => {
         service: 'Amazon Relational Database Service', region: 'us-east-1',
         accountId: '', accountName: '',
         usedCost: 8, unusedCost: 0, coveredOnDemandCost: 12,
+        offer: null, billedFrom: null, endsAt: null,
       },
     ]);
   });
@@ -487,6 +552,72 @@ describe('commitment queries (DuckDB execution)', () => {
       expect(totals.unusedCost).toBe(6);
       const listRows = await run(buildCommitmentListQuery({ dateRange: range }, opts(free)));
       expect(listRows.map(r => [r['commitment_id'], r['unused_cost']])).toEqual([[RI_PAID, 6], [RI_FREE, 0]]);
+    });
+  });
+
+  describe('what a commitment\'s fee says of it', () => {
+    const FEES = provider('fees', ['2026-08', '2026-09']);
+
+    async function listed(range: DateRange, ...providers: ProviderSourceSpec[]) {
+      const { commitments } = buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: range }, opts(...(providers.length > 0 ? providers : [FEES])))), new Map());
+      return new Map(commitments.map(c => [c.id, c]));
+    }
+
+    it('says when a commitment ended, from where its fee stops while others are billed on', async () => {
+      const rows = await listed({ start: asDateString('2026-09-01'), end: asDateString('2026-09-15') });
+      expect([...rows].map(([id, c]) => [id, c.endsAt]).sort()).toEqual([
+        // Usage drew on it after its fee stopped: that fee line is not its end.
+        [RI_DRAWN, null],
+        [RI_EXPIRED, '2026-09-10 12:16'],
+        [RI_NEW, null],
+        // No fee that recurs: nothing to read an end from.
+        [RI_UPFRONT, null],
+        [RI_RUNS, null],
+        [SP_RUNS, null],
+      ]);
+    });
+
+    it('reads a fee that is not billed again the month after as ended with its month', async () => {
+      const rows = await listed({ start: asDateString('2026-08-20'), end: asDateString('2026-09-15') });
+      expect(rows.get(RI_GONE)?.endsAt).toBe('2026-08-31 23:59');
+      expect(rows.get(RI_RUNS)?.endsAt).toBeNull();
+    });
+
+    it('does not call a commitment ended with nothing billed later to tell it by', async () => {
+      // August alone: every fee runs to the end of the month read.
+      const rows = await listed({ start: asDateString('2026-08-01'), end: asDateString('2026-08-31') });
+      expect([...rows.values()].map(c => c.endsAt)).toEqual([null, null, null, null]);
+      // ri-late of March starts mid-month and is the last billed: its end is the month's.
+      const march = await listed({ start: asDateString('2026-03-01'), end: asDateString('2026-03-31') }, provider('periods', ['2026-03']));
+      expect([...march.values()].map(c => [c.endsAt, c.billedFrom])).toEqual([[null, null], [null, null]]);
+    });
+
+    it('says when the fee starts, for a commitment that began in the periods read', async () => {
+      const rows = await listed({ start: asDateString('2026-09-01'), end: asDateString('2026-09-15') });
+      expect(rows.get(RI_NEW)?.billedFrom).toBe('2026-09-05 08:30');
+      // Billed from the first minute of the month: already running.
+      expect(rows.get(RI_RUNS)?.billedFrom).toBeNull();
+      expect(rows.get(SP_RUNS)?.billedFrom).toBeNull();
+      expect(rows.get(RI_UPFRONT)?.billedFrom).toBeNull();
+    });
+
+    it('reads the term and payment off the price of the fee, else of the unused line', async () => {
+      const rows = await listed({ start: asDateString('2026-09-01'), end: asDateString('2026-09-15') });
+      expect(rows.get(RI_RUNS)?.offer).toEqual({ term: 'OneYear', paymentOption: 'NoUpfront', offeringClass: 'Standard' });
+      expect(rows.get(RI_EXPIRED)?.offer).toEqual({ term: 'ThreeYears', paymentOption: 'NoUpfront', offeringClass: 'Convertible' });
+      // A savings plan has no offering class.
+      expect(rows.get(SP_RUNS)?.offer).toEqual({ term: 'ThreeYears', paymentOption: 'NoUpfront', offeringClass: '' });
+      expect(rows.get(RI_UPFRONT)?.offer).toEqual({ term: 'ThreeYears', paymentOption: 'AllUpfront', offeringClass: 'Standard' });
+      // A price id that names no offer the app knows, and no price id at all.
+      expect(rows.get(RI_NEW)?.offer).toBeNull();
+      expect(rows.get(RI_DRAWN)?.offer).toBeNull();
+    });
+
+    it('lists the commitments of an export without the fee columns, with none of this', async () => {
+      const rows = await listed(JAN, provider('bare', ['2026-01']));
+      expect(rows.size).toBe(0);
+      const january = await listed(JAN, AWS);
+      expect([...january.values()].map(c => [c.offer, c.billedFrom, c.endsAt])).toEqual(Array.from({ length: 3 }, () => [null, null, null]));
     });
   });
 

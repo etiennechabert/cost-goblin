@@ -626,6 +626,13 @@ test.describe('Commitments', () => {
     await expect(plan).toContainText('Savings Plan recurring fee');
     await plan.getByRole('button', { name: 'Row details' }).click();
     await expect(list.getByText('arn:aws:savingsplans::100000000000:savingsplan/sp-fixture-1')).toBeVisible();
+    // The fixture's plan is billed through the range: it has not ended, and
+    // hiding the ended commitments leaves it listed.
+    await expect(list.getByRole('columnheader', { name: 'Ended' })).toBeVisible();
+    await expect(list.getByText(/ended in the period/)).toHaveCount(0);
+    await list.getByRole('checkbox', { name: 'Hide ended' }).check();
+    await expect(list.getByRole('row', { name: /sp-fixture-1/ })).toBeVisible();
+    await list.getByRole('checkbox', { name: 'Hide ended' }).uncheck();
   });
 
   // After the tests of the default range: Weekly widens the range to whole

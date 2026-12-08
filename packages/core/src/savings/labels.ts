@@ -27,7 +27,7 @@ export function parseCommitmentPaymentOption(v: unknown): CommitmentPaymentOptio
 }
 
 /** `3-year, all upfront, Standard`; '' when the export named none of them. */
-export function commitmentOptionLabel(details: CommitmentDetails): string {
+export function commitmentOptionLabel(details: Pick<CommitmentDetails, 'term' | 'paymentOption' | 'offeringClass'>): string {
   return [
     details.term === null ? '' : COMMITMENT_TERM_LABELS[details.term],
     details.paymentOption === null ? '' : COMMITMENT_PAYMENT_LABELS[details.paymentOption],
