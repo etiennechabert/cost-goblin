@@ -1,26 +1,14 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_LAG_DAYS, asBucketPath, asDateString, asHourString } from '@costgoblin/core/browser';
-import type { CostGoblinConfig } from '@costgoblin/core/browser';
+import { DEFAULT_LAG_DAYS, asDateString, asHourString } from '@costgoblin/core/browser';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { DateRangePicker, getDefaultDateRange, lastNDaysRange } from '../components/date-range-picker.js';
 import type { DateRange, Granularity } from '../components/date-range-picker.js';
+// The mock's provider has the hourly tier, which lights up the toggle.
+import { HourlyApi } from './helpers/hourly-api.js';
 import { pinDate } from './helpers/pin-date.js';
-
-/** A mock whose provider has the hourly tier, which lights up the toggle. */
-class HourlyApi extends MockCostApi {
-  override async getConfig(): Promise<CostGoblinConfig> {
-    const base = await super.getConfig();
-    return {
-      ...base,
-      providers: base.providers.map(p => p.type === 'aws'
-        ? { ...p, sync: { ...p.sync, hourly: { bucket: asBucketPath('acme-cur/hourly'), retentionDays: 30 } } }
-        : p),
-    };
-  }
-}
 
 type OnChange = (range: DateRange, granularity: Granularity, lastNDays?: number) => void;
 
@@ -145,19 +133,36 @@ describe('DateRangePicker — with the hourly tier configured', () => {
     expect(last?.[2]).toBe(7);
   });
 
-  it('switches a short custom range to hourly on its own', async () => {
-    const { onChange, user } = renderPicker({ value: MARCH_2024 });
+  /** Picks the first two days the calendar of `value`'s custom range offers. */
+  async function pickFirstTwoDays(value: DateRange): Promise<ReturnType<typeof vi.fn<OnChange>>> {
+    const { onChange, user } = renderPicker({ value });
     await hourlyEnabled();
-    await user.click(screen.getByRole('button', { name: '2024-03-01 → 2024-03-31' }));
+    await user.click(screen.getByRole('button', { name: `${value.start} → ${value.end}` }));
     await user.click(screen.getByText('Custom range…'));
     const days = within(screen.getByRole('grid')).getAllByRole('button').filter(b => !b.hasAttribute('disabled'));
     const [first, second] = days;
     if (first === undefined || second === undefined) throw new Error('calendar shows fewer than two days');
     await user.click(first);
     await user.click(second);
+    return onChange;
+  }
+
+  it('switches a short custom range to hourly on its own', async () => {
+    // October 2026, the month of the pinned day: inside the 30 days kept.
+    const onChange = await pickFirstTwoDays({ start: asDateString('2026-10-01'), end: asDateString('2026-10-15') });
     const last = onChange.mock.calls.at(-1);
     expect(last?.[1]).toBe('hourly');
     expect(last?.[0].startHour).toBeUndefined();
+  });
+
+  // The hourly files keep the last weeks only: by the hour, days older than
+  // that are an empty view of what the daily files hold.
+  it('keeps a short custom range daily when it starts before the hourly retention', async () => {
+    const onChange = await pickFirstTwoDays(MARCH_2024);
+    const last = onChange.mock.calls.at(-1);
+    // The grid opens on March 2024 and leads with the last days of February.
+    expect(last?.[0]).toEqual({ start: '2024-02-25', end: '2024-02-26' });
+    expect(last?.[1]).toBe('daily');
   });
 
   it('keeps a long custom range daily', async () => {

@@ -626,9 +626,17 @@ test.describe('Commitments', () => {
     await expect(plan).toContainText('Savings Plan recurring fee');
     await plan.getByRole('button', { name: 'Row details' }).click();
     await expect(list.getByText('arn:aws:savingsplans::100000000000:savingsplan/sp-fixture-1')).toBeVisible();
+    // The fixture's plan is billed through the range: it has not ended, and
+    // hiding the ended commitments leaves it listed.
+    await expect(list.getByRole('columnheader', { name: 'Ended' })).toBeVisible();
+    await expect(list.getByText(/ended in the period/)).toHaveCount(0);
+    await list.getByRole('checkbox', { name: 'Hide ended' }).check();
+    await expect(list.getByRole('row', { name: /sp-fixture-1/ })).toBeVisible();
+    await list.getByRole('checkbox', { name: 'Hide ended' }).uncheck();
   });
 
-  // Last here: Weekly widens the range to whole weeks, and Daily keeps them.
+  // After the tests of the default range: Weekly widens the range to whole
+  // weeks, and Daily keeps them.
   test('buckets the charts by the week picked, then by the day again', async () => {
     const cost = page.getByRole('region', { name: 'Commitment cost' });
     await page.getByRole('button', { name: 'Weekly', exact: true }).click();
@@ -637,6 +645,17 @@ test.describe('Commitments', () => {
     await page.getByRole('button', { name: 'Daily', exact: true }).click();
     await expect(cost).toContainText(/(Jan|Feb|Mar) \d+/);
     await expect(cost).not.toContainText(/W\d+ 2026/);
+  });
+
+  // The fixture's hourly files hold February's last week: Hourly reads the
+  // charts off them, a bar per hour, and Daily goes back to the daily files.
+  test('reads the charts by the hour from the hourly files', async () => {
+    const cost = page.getByRole('region', { name: 'Commitment cost' });
+    await page.getByRole('button', { name: 'Hourly', exact: true }).click();
+    await expect(cost).toContainText(/Feb \d+ \d{2}:00/);
+    await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
+    await page.getByRole('button', { name: 'Daily', exact: true }).click();
+    await expect(cost).not.toContainText(/\d{2}:00/);
   });
 });
 

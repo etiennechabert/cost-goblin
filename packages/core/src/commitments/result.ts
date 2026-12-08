@@ -9,6 +9,7 @@ import type {
 } from '../types/commitments.js';
 import type { DateRange } from '../types/query.js';
 import { asDateString, asDollars, asEntityRef } from '../types/branded.js';
+import { commitmentOffer } from './offer.js';
 
 /** A result row as DuckDB hands it back. */
 type QueryRow = Readonly<Record<string, unknown>>;
@@ -21,6 +22,10 @@ function num(v: unknown): number {
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
+}
+
+function textOrNull(v: unknown): string | null {
+  return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
 interface MutableTotals {
@@ -122,10 +127,11 @@ export function buildCommitmentList(
 ): Pick<CommitmentsResult, 'commitments' | 'commitmentCount'> {
   const commitments = rows.map((row): CommitmentRow => {
     const accountId = str(row['account_id']);
+    const type = typeLabel(row['commitment_type']);
     return {
       provider: str(row['provider']),
       id: str(row['commitment_id']),
-      type: typeLabel(row['commitment_type']),
+      type,
       description: str(row['description']),
       skuMeter: str(row['sku_meter']),
       service: str(row['service']),
@@ -135,6 +141,9 @@ export function buildCommitmentList(
       usedCost: asDollars(num(row['used_cost'])),
       unusedCost: asDollars(num(row['unused_cost'])),
       coveredOnDemandCost: asDollars(num(row['covered_cost'])),
+      offer: commitmentOffer(str(row['sku_price_id']), type),
+      billedFrom: textOrNull(row['billed_from']),
+      endsAt: textOrNull(row['ends_at']),
     };
   });
   return { commitments, commitmentCount: rows[0] === undefined ? 0 : num(rows[0]['commitment_count']) };

@@ -71,6 +71,36 @@ describe('query:commitments', () => {
     expect(num(at(monthly, 'totals', 'uncoveredOnDemandCost'))).toBeCloseTo(num(at(result, 'totals', 'uncoveredOnDemandCost')), 6);
   });
 
+  it('reads a series by the hour off the hourly files, its hours adding up to the daily series', async () => {
+    const h = await queryApp();
+    // The hourly files hold February's last seven days.
+    const week = { start: '2026-02-22', end: '2026-02-28' };
+    const daily = await h.ipc.invoke('query:commitments', { dateRange: week });
+    const before = queryStatements(h.db).length;
+    const hourly = await h.ipc.invoke('query:commitments', { dateRange: week, granularity: 'hourly' });
+    const series = list(at(hourly, 'series'));
+    expect(series.length).toBeGreaterThanOrEqual(7);
+    for (const point of series) expect(str(at(point, 'date'))).toMatch(/^2026-02-2[2-8] \d{2}:00$/);
+    for (const sum of ['usedCost', 'unusedCost', 'coveredOnDemandCost', 'uncoveredOnDemandCost']) {
+      expect(num(at(hourly, 'totals', sum))).toBeCloseTo(num(at(daily, 'totals', sum)), 6);
+    }
+    expect(num(at(hourly, 'totals', 'unusedCost'))).toBeGreaterThan(0);
+    // The series comes from the hourly files. The list of whole days stays on
+    // the daily ones: it is the daily request's query, answered from its run.
+    const [seriesSql, ...others] = queryStatements(h.db).slice(before);
+    expect(seriesSql).toContain('/raw/hourly-2026-02/');
+    expect(seriesSql).not.toContain('/raw/daily-');
+    expect(others).toEqual([]);
+    expect(list(at(hourly, 'commitments'))).toEqual(list(at(daily, 'commitments')));
+  });
+
+  it('answers nothing for a series by the hour over days the hourly files do not hold', async () => {
+    const h = await queryApp();
+    const result = await h.ipc.invoke('query:commitments', { dateRange: { start: '2026-01-01', end: '2026-01-31' }, granularity: 'hourly' });
+    expect(list(at(result, 'series'))).toEqual([]);
+    expect(num(at(result, 'totals', 'usedCost'))).toBe(0);
+  });
+
   it('lists the plan with its purchase line and its holder\'s name', async () => {
     const h = await queryApp();
     const result = await h.ipc.invoke('query:commitments', { dateRange: FEBRUARY });
@@ -82,6 +112,11 @@ describe('query:commitments', () => {
       description: 'Savings Plan recurring fee',
       service: 'Savings Plans for AWS Compute usage',
       accountId: '100000000000',
+      // The fixture's export has neither ChargeFrequency nor SkuPriceId:
+      // nothing says how the plan was bought, when, or whether it ended.
+      offer: null,
+      billedFrom: null,
+      endsAt: null,
     });
     expect(num(at(result, 'commitments', 0, 'unusedCost'))).toBeCloseTo(num(at(result, 'totals', 'unusedCost')), 6);
   });
