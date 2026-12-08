@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { asBucketPath, asDateString, asDollars } from '@costgoblin/core/browser';
+import { EMPTY_COMMITMENT_TOTALS, asBucketPath, asDateString, asDollars } from '@costgoblin/core/browser';
 import type { CommitmentsResult, CostGoblinConfig } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
@@ -347,6 +347,26 @@ describe('Commitments', () => {
     })));
     await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
     expect(screen.queryByRole('group', { name: 'Effective savings rate' })).toBeNull();
+  });
+
+  // The hourly files hold fewer days and providers than the daily ones:
+  // nothing in them is not "no commitments".
+  it('says the hourly files hold nothing, not that the period has no commitment', async () => {
+    const api = new HourlyApi();
+    vi.spyOn(api, 'queryCommitments').mockImplementation(params => Promise.resolve(params.granularity === 'hourly'
+      ? { dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 }
+      : mockCommitmentsResult(params.dateRange)));
+    const { user } = renderCommitments(api);
+    await loaded();
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Hourly' })).toHaveProperty('disabled', false); });
+    await user.click(screen.getByRole('button', { name: 'Hourly' }));
+    expect(await screen.findByText('No commitments by the hour in this period')).toBeDefined();
+    expect(screen.getByText(/Daily reads every day synced\./)).toBeDefined();
+    expect(screen.queryByText('No commitments in this period')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Daily' }));
+    await loaded();
+    expect(screen.queryByText('No commitments by the hour in this period')).toBeNull();
   });
 
   it('shows why the figures could not be read', async () => {

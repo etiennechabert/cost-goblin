@@ -312,7 +312,11 @@ export function DateRangePicker({ value, granularity, onChange, hideHourly, lagD
     // Whole-period modes never drop to hourly on their own.
     if (isPeriodGranularity(preferred)) return preferred;
     if (preferred === 'hourly' && !hourlyAvailable) return 'daily';
-    if (preferred === 'daily' && hourlyAvailable && shouldAutoSwitchToHourly(range.start, range.end, 'daily')) return 'hourly';
+    // A short range drops to hourly on its own only where the hourly files
+    // reach: they keep the last weeks, and a week of last spring by the hour
+    // is an empty view of days the daily files hold.
+    const hourlyReaches = hourlyRetentionDays !== null && range.start >= hourlyRetentionStart(hourlyRetentionDays);
+    if (preferred === 'daily' && hourlyAvailable && hourlyReaches && shouldAutoSwitchToHourly(range.start, range.end, 'daily')) return 'hourly';
     return preferred;
   }
 

@@ -303,6 +303,24 @@ function hasActivity(totals: CommitmentTotals): boolean {
   return totals.usedCost !== 0 || totals.unusedCost !== 0;
 }
 
+/** What the page says in place of figures that are all zero. By the hour the
+ *  figures are the hourly files', which hold fewer days and providers than
+ *  the daily ones: nothing in them does not say the period has no commitment. */
+function EmptyPeriod({ hourly }: Readonly<{ hourly: boolean }>) {
+  return (
+    <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center">
+      <p className="text-sm font-medium text-text-primary">
+        {hourly ? 'No commitments by the hour in this period' : 'No commitments in this period'}
+      </p>
+      <p className="mx-auto mt-1 max-w-xl text-xs text-text-secondary">
+        {hourly
+          ? 'The hourly files hold no usage of these days that a reservation or a savings plan priced, and no unused commitment. They keep only the most recent days, for the providers that sync them: Daily reads every day synced.'
+          : 'No usage here was priced by a reservation or a savings plan, and no commitment was left unused. Findings lists the commitments Cost Optimization Hub recommends buying.'}
+      </p>
+    </div>
+  );
+}
+
 /** The group-by the coverage table opens on: the service, where a
  *  commitment's reach is easiest to read, else the first dimension. */
 function defaultGroupBy(dimensions: readonly Dimension[]): DimensionId | null {
@@ -411,15 +429,7 @@ export function Commitments() {
       {overviewQuery.status === 'loading' && <CoinRainLoader height={420} count={10} />}
       {overviewQuery.status === 'error' && <ErrorBox message={overviewQuery.error.message} />}
 
-      {overview !== null && !hasActivity(overview.totals) && (
-        <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center">
-          <p className="text-sm font-medium text-text-primary">No commitments in this period</p>
-          <p className="mx-auto mt-1 max-w-xl text-xs text-text-secondary">
-            No usage here was priced by a reservation or a savings plan, and no commitment was left unused.
-            Findings lists the commitments Cost Optimization Hub recommends buying.
-          </p>
-        </div>
-      )}
+      {overview !== null && !hasActivity(overview.totals) && <EmptyPeriod hourly={granularity === 'hourly'} />}
 
       {overview !== null && charts !== null && hasActivity(overview.totals) && (
         <>
@@ -513,7 +523,7 @@ export function Commitments() {
               </div>
               <div>
                 <dt className="font-medium text-text-primary">By the hour</dt>
-                <dd>Hourly reads the charts from the hourly files, over the same days. An hour&apos;s unused cost is its day&apos;s, put on the hours the commitment sat idle: the fee of the hour less what it paid for usage in it. The list and the coverage split stay by the day.</dd>
+                <dd>Hourly reads the charts, and the figures above them, from the hourly files: the days of the period those files hold, for the providers that sync them. An hour&apos;s unused cost is its day&apos;s, put on the hours the commitment sat idle: the fee of the hour less what it paid for usage in it. The list and the coverage split stay by the day, on the daily files.</dd>
               </div>
               <div>
                 <dt className="font-medium text-text-primary">On-demand cost</dt>

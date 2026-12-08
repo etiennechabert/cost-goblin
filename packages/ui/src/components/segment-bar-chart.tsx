@@ -15,7 +15,8 @@ export interface SegmentSeries {
 }
 
 export interface SegmentBar {
-  /** The bucket's first day (YYYY-MM-DD). */
+  /** The bucket's first day (YYYY-MM-DD), or for a bar of one hour the hour
+   *  (YYYY-MM-DD HH:00). Bars are told apart by it. */
   readonly date: string;
   readonly values: Readonly<Record<string, number>>;
   /** A line under the bar's tooltip rows: a rate the parts make. */

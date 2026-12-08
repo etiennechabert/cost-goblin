@@ -119,8 +119,9 @@ const DESCRIBING_COLUMNS = `,
         MAX(CASE WHEN commitment_status IS DISTINCT FROM 'Used' THEN account_id END) AS account_id,
         MAX(CASE WHEN commitment_status IS DISTINCT FROM 'Used' THEN account_name END) AS account_name`;
 
-/** The share of the fee accrued so far under which a running line's unused
- *  part is float residue (the fee less itself) and not idle time. */
+/** The share of the fee accrued under which an unused part is float residue
+ *  (the fee less itself) and not idle time: a running line's, of the fee
+ *  accrued so far, and a day's, of the fee accrued that day (`hourCtes`). */
 const UNUSED_NOISE = '1e-9';
 
 interface LedgerOptions {
@@ -283,19 +284,23 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
  *  hour. Only a commitment's idle days are looked at by the hour
  *  (`idle_days`): a row per commitment and hour of the periods read is
  *  millions of them on a large export, more than the query engine's memory
- *  holds, and most commitments are used in full. `hour_lines` keeps the
- *  commitment of a covered row for those days alone, and of the on-demand
- *  usage only the kinds a commitment covered in the range (`covered_kinds`,
- *  from the ledger's `lines`, which must keep them apart): an hour then has a
- *  handful of rows, where every kind of usage the account runs would make
- *  hundreds. */
+ *  holds, and most commitments are used in full. A day is idle when its
+ *  unused cost is more than float residue (`UNUSED_NOISE`): on a day used in
+ *  full, the fee accrued less the usage paid comes out a hair above zero
+ *  about every other time, and the ledger gives such a day that hair of the
+ *  line. Kept, those days put half the month of every commitment with one
+ *  idle hour back in the hourly read. `hour_lines` keeps the commitment of a
+ *  covered row for the idle days alone, and of the on-demand usage only the
+ *  kinds a commitment covered in the range (`covered_kinds`, from the
+ *  ledger's `lines`, which must keep them apart): an hour then has a handful
+ *  of rows, where every kind of usage the account runs would make hundreds. */
 function hourCtes(source: string, start: string, end: string): string {
   const day = 'provider, commitment_id, commitment_type, line_start, line_end, day';
   // The seconds of an hour that fall in its line's charge period.
   const hourSeconds = '(epoch(LEAST(h.line_end, h.slot + INTERVAL 1 HOUR)) - epoch(GREATEST(h.line_start, h.slot)))';
   return `
     idle_days AS MATERIALIZED (
-      SELECT ${day}, fee, unused_cost FROM line_unused WHERE unused_cost <> 0
+      SELECT ${day}, fee, unused_cost FROM line_unused WHERE abs(unused_cost) > ${UNUSED_NOISE} * abs(accrued)
     ),
     covered_kinds AS MATERIALIZED (
       SELECT DISTINCT ${COVERED_KIND_COLUMNS} FROM lines WHERE kind = 'used' AND usage_date BETWEEN ${start} AND ${end}

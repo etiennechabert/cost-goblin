@@ -211,6 +211,22 @@ const JUNE_HOURS: readonly Line[] = [
   unusedLine('2026-06-01', [RI_JUNE, 'Reservation'], 684.75, '2026-06-30 23:59:59'),
 ];
 
+// Three days of July, closed: eight reservations at hourly rates no float
+// holds exactly, each used in full but for the first twelve hours of the 2nd,
+// at half. On the days used in full, the fee accrued less the usage paid is
+// float residue, above zero about every other time.
+const RESIDUE_RATES = Array.from({ length: 8 }, (_, i) => 0.0347 * (1 + i / 7));
+const RESIDUE_HOURS: readonly Line[] = RESIDUE_RATES.flatMap((rate, i) => {
+  const commitment = [`arn:aws:ec2:eu-west-1:222:reserved-instances/ri-residue-${String(i)}`, 'Reservation'] as const;
+  return [
+    ...hoursOf('2026-07-01', 0, 24, commitment, rate),
+    ...hoursOf('2026-07-02', 0, 12, commitment, rate / 2),
+    ...hoursOf('2026-07-02', 12, 24, commitment, rate),
+    ...hoursOf('2026-07-03', 0, 24, commitment, rate),
+    unusedLine('2026-07-01', commitment, 6 * rate, '2026-07-04 00:00:00'),
+  ];
+});
+
 const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags`;
@@ -285,6 +301,7 @@ describe('commitment queries (DuckDB execution)', () => {
     await writeLines(conn, join(dataDir, 'free', 'raw', 'daily-2026-03'), FREE_MARCH);
     await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-05'), MAY_HOURS);
     await writeLines(conn, join(dataDir, 'hours', 'raw', 'hourly-2026-06'), JUNE_HOURS);
+    await writeLines(conn, join(dataDir, 'residue', 'raw', 'hourly-2026-07'), RESIDUE_HOURS);
   });
 
   afterAll(async () => {
@@ -513,6 +530,16 @@ describe('commitment queries (DuckDB execution)', () => {
       const { totals, series: points } = await series(june, 'hourly', HOURS);
       expect(totals.usedCost).toBe(35.25);
       expect(points.at(-1)?.date).toBe('2026-06-02 11:00');
+    });
+
+    // Only a commitment's idle days are read by the hour. A day used in full
+    // has none of the line, not the hair of it float arithmetic leaves.
+    it('reads no idle hour into a day used in full', async () => {
+      const july: DateRange = { start: asDateString('2026-07-01'), end: asDateString('2026-07-03') };
+      const { totals, series: points } = await series(july, 'hourly', provider('residue', ['2026-07']));
+      expect(points).toHaveLength(72);
+      expect([...new Set(points.filter(p => p.unusedCost !== 0).map(p => p.date.slice(0, 10)))]).toEqual(['2026-07-02']);
+      expect(totals.unusedCost).toBeCloseTo(RESIDUE_RATES.reduce((sum, rate) => sum + 6 * rate, 0), 9);
     });
 
     it('builds no hourly query for a provider with no hourly period of the range', () => {
