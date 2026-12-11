@@ -339,6 +339,9 @@ function shiftMockDay(day: DateString, days: number): DateString {
 
 /** A digest for the period `params.day` falls in. Its totals grow with the
  *  period's start day, and its first finding is dated in the period. */
+/** What the mock's running period is forecast to add in its days left. */
+export const MOCK_DIGEST_FORECAST_REST = 4_000;
+
 export function mockDigest(params: DigestParams): DigestResult {
   const g = params.granularity;
   const start = periodStart(params.day ?? MOCK_DIGEST_NEWEST_DAY, g);
@@ -355,7 +358,15 @@ export function mockDigest(params: DigestParams): DigestResult {
   const history: DigestPeriodTotal[] = [];
   for (let back = 5; back >= 0; back--) {
     const periodDay = shiftPeriodStart(newestStart, g, -back);
-    history.push({ start: periodDay, end: periodEnd(periodDay, g), label: formatPeriodLabel(periodDay, g), total: asDollars(10_000 + dayOfMonth(periodDay) * 100) });
+    const periodTotal = 10_000 + dayOfMonth(periodDay) * 100;
+    // The newest period is still running on the newest day: it has a forecast.
+    history.push({
+      start: periodDay,
+      end: periodEnd(periodDay, g),
+      label: formatPeriodLabel(periodDay, g),
+      total: asDollars(periodTotal),
+      forecast: back === 0 ? asDollars(periodTotal + MOCK_DIGEST_FORECAST_REST) : null,
+    });
   }
   return {
     granularity: g,

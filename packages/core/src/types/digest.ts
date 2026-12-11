@@ -72,7 +72,12 @@ export interface DigestDayRange {
 export interface DigestPeriodTotal extends DigestDayRange {
   /** `W49 2026` or `Dec 2026`. */
   readonly label: string;
+  /** Spend in the period, through the newest day with data. */
   readonly total: Dollars;
+  /** For a period still running, the total it is on track for: its spend so
+   *  far plus the run rate for each day left (`forecastPeriod`). Null once it
+   *  is over, and when no day before it has data to read a rate from. */
+  readonly forecast: Dollars | null;
 }
 
 export interface DigestResult {

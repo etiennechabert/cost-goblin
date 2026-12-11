@@ -749,7 +749,7 @@ Compares costs between the current period and the previous equivalent period.
 Answers "what changed in my bill?" for any week or month, without the user picking a dimension or a threshold, and tells them after a sync when something new stands out. Everything is computed locally, from the data on the machine. The page is labelled **Digest** in the header: "What changed" is the name of a built-in dashboard.
 
 **Layout:**
-- Period navigation: Weekly / Monthly toggle (ISO weeks and calendar months, UTC like the billing days), previous / next arrows, a Latest button, and a strip of the last twelve periods' totals to jump from.
+- Period navigation: Weekly / Monthly toggle (ISO weeks and calendar months, UTC like the billing days), previous / next arrows, a Latest button, and a strip of the last twelve periods' totals to jump from. A period still running shows in two parts on the strip: its spend so far, solid, and under a dashed outline what its days left add at the recent daily rate (the forecast the burndown and budgets use). The summary names the total it is on track for.
 - Summary: the period's total and its change against the previous period. A period still running is counted through its newest day with data and compared with as many days of the previous one.
 - Unusual days: runs of consecutive days on which one value of one dimension cost far more or less than usual, grouped by the days they cover (one event usually shows under a service, its account and its region), each with what it cost, what it usually costs and a sparkline.
 - Biggest movers: the values whose cost over the period moved most against the previous one, with new and gone spend marked. The ten biggest show; a button shows the rest.

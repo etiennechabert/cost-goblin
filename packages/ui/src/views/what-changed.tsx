@@ -193,34 +193,65 @@ function MoverRow({ mover, onEntityClick }: Readonly<{ mover: DigestMover; onEnt
 }
 
 /** One bar per recent period: how the total moved, and a way to jump. */
-function PeriodStrip({ history, selected, onSelect }: Readonly<{ history: readonly DigestPeriodTotal[]; selected: string; onSelect: (day: DateString) => void }>) {
-  const max = Math.max(1e-9, ...history.map((p) => Math.abs(p.total)));
+/** The bar of one period, as heights in percent of the strip's tallest. A
+ *  period still running is drawn in two parts: its spend so far, solid, and
+ *  under a dashed outline what the days left add at its run rate. */
+function stripBar(period: DigestPeriodTotal, max: number): { actual: number; rest: number } {
+  const actual = Math.abs(period.total);
+  const rest = period.forecast === null ? 0 : Math.max(0, Math.abs(period.forecast) - actual);
+  return { actual: Math.max(4, (actual / max) * 100), rest: (rest / max) * 100 };
+}
+
+function stripLabel(period: DigestPeriodTotal): string {
+  return period.forecast === null
+    ? `${period.label}: ${formatDollars(period.total)}`
+    : `${period.label}: ${formatDollars(period.total)} so far, on track for about ${formatDollars(period.forecast)}`;
+}
+
+function PeriodStrip({ history, selected, noun, onSelect }: Readonly<{ history: readonly DigestPeriodTotal[]; selected: string; noun: string; onSelect: (day: DateString) => void }>) {
+  const max = Math.max(1e-9, ...history.map((p) => Math.max(Math.abs(p.total), Math.abs(p.forecast ?? 0))));
+  const running = history.some((p) => p.forecast !== null);
   return (
-    <div className="flex items-end gap-1.5" aria-label="Recent periods">
-      {history.map((period) => {
-        const active = period.start === selected;
-        return (
-          <button
-            key={period.start}
-            type="button"
-            aria-pressed={active}
-            aria-label={`${period.label}: ${formatDollars(period.total)}`}
-            title={`${period.label}: ${formatDollars(period.total)}`}
-            onClick={() => { onSelect(period.start); }}
-            className="group flex min-w-0 flex-1 flex-col items-stretch gap-1 rounded-md px-0.5 pb-1 pt-1.5"
-          >
-            <span className="flex h-12 items-end">
-              <span
-                className={`w-full rounded-sm ${active ? 'bg-accent' : 'bg-bg-tertiary group-hover:bg-text-muted'}`}
-                style={{ height: `${String(Math.max(4, (Math.abs(period.total) / max) * 100))}%` }}
-              />
-            </span>
-            <span className={`truncate text-center text-[11px] ${active ? 'font-medium text-text-primary' : 'text-text-muted'}`}>
-              {period.label.split(' ')[0]}
-            </span>
-          </button>
-        );
-      })}
+    <div className="flex flex-col gap-1">
+      <div className="flex items-end gap-1.5" aria-label="Recent periods">
+        {history.map((period) => {
+          const active = period.start === selected;
+          const bar = stripBar(period, max);
+          return (
+            <button
+              key={period.start}
+              type="button"
+              aria-pressed={active}
+              aria-label={stripLabel(period)}
+              title={stripLabel(period)}
+              onClick={() => { onSelect(period.start); }}
+              className="group flex min-w-0 flex-1 flex-col items-stretch gap-1 rounded-md px-0.5 pb-1 pt-1.5"
+            >
+              <span className="flex h-12 flex-col justify-end">
+                {bar.rest > 0 && (
+                  <span
+                    data-testid="forecast-rest"
+                    className={`w-full rounded-t-sm border border-b-0 border-dashed ${active ? 'border-accent bg-accent/15' : 'border-text-muted group-hover:border-text-secondary'}`}
+                    style={{ height: `${String(bar.rest)}%` }}
+                  />
+                )}
+                <span
+                  className={`w-full ${bar.rest > 0 ? 'rounded-b-sm' : 'rounded-sm'} ${active ? 'bg-accent' : 'bg-bg-tertiary group-hover:bg-text-muted'}`}
+                  style={{ height: `${String(bar.actual)}%` }}
+                />
+              </span>
+              <span className={`truncate text-center text-[11px] ${active ? 'font-medium text-text-primary' : 'text-text-muted'}`}>
+                {period.label.split(' ')[0]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {running && (
+        <p className="text-right text-[11px] text-text-muted">
+          Dashed: what the rest of the running {noun} adds at its recent daily rate.
+        </p>
+      )}
     </div>
   );
 }
@@ -259,6 +290,8 @@ function Summary({ digest }: Readonly<{ digest: DigestResult }>) {
     );
   }
   const running = digest.comparedThrough < digest.period.end;
+  // The strip's forecast for this period, when it is the one still running.
+  const forecast = digest.history.find((p) => p.start === digest.period.start)?.forecast ?? null;
   const delta = digest.previousTotal === null ? null : digest.total - digest.previousTotal;
   return (
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -271,7 +304,10 @@ function Summary({ digest }: Readonly<{ digest: DigestResult }>) {
       )}
       {delta === null && <span className="text-sm text-text-secondary">No earlier data to compare with.</span>}
       {running && (
-        <span className="text-sm text-text-muted">Through {formatDay(digest.comparedThrough)}: this {noun} is still running.</span>
+        <span className="text-sm text-text-muted">
+          Through {formatDay(digest.comparedThrough)}: this {noun} is still running
+          {forecast === null ? '.' : `, on track for about ${formatDollars(forecast)}.`}
+        </span>
       )}
     </div>
   );
@@ -546,7 +582,7 @@ export function WhatChanged({ target, onEntityClick, rollupStatus }: WhatChanged
           </button>
         </div>
         {shown !== null && shown.history.length > 1 && (
-          <PeriodStrip history={shown.history} selected={start} onSelect={setDay} />
+          <PeriodStrip history={shown.history} selected={start} noun={noun} onSelect={setDay} />
         )}
       </div>
 
