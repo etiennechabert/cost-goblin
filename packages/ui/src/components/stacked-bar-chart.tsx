@@ -199,16 +199,26 @@ interface BarColumnProps extends Bar {
   readonly setHoveredSegment: (key: string | null) => void;
 }
 
+// A column is as tall as the plot, and its bar as tall as the day's cost: in a
+// chart scaled by one spike, most columns are mostly empty. The day's tooltip
+// opens on the bar, the part there is something to read about, and the space
+// above it closes it. Nothing closes it on the way out of a bar: the pointer
+// may be crossing the gap to the next bar, or going to the tooltip's rows. The
+// plot's surroundings close it when the pointer leaves the chart.
 function BarColumn({ day, segments, segTotal, barPct, highlightedGroup, fades, onSegmentClick, setHoveredDay, setHoveredSegment }: BarColumnProps) {
   return (
     <div
       className="group relative flex-1 min-w-0"
-      style={{ height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}
-      onMouseEnter={() => { setHoveredDay(day.date); setHoveredSegment(null); }}
+      style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
     >
       <div
-        className="w-full overflow-hidden rounded-t-sm"
+        className="min-h-0 flex-1"
+        onMouseEnter={() => { setHoveredDay(null); setHoveredSegment(null); }}
+      />
+      <div
+        className="w-full shrink-0 overflow-hidden rounded-t-sm"
         style={{ height: `${String(barPct)}%`, minHeight: barPct > 0 ? '2px' : '0' }}
+        onMouseEnter={() => { setHoveredDay(day.date); setHoveredSegment(null); }}
       >
         {segments.map(seg => (
           <MemoBarSegment

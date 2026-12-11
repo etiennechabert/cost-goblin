@@ -230,14 +230,34 @@ test.describe('Cost Overview', () => {
     await waitForQuerySettle(page);
   });
 
-  test('histogram hover shows tooltip when bars exist', async () => {
-    const bars = page.locator('[role="button"][tabindex="0"]');
-    const barCount = await bars.count();
+  test('histogram tooltip opens on a bar, and closes in the space above it', async () => {
+    // The seed Cost Overview's stacked bar. Its plot is a button (it takes a
+    // drag), holding one column per day: as tall as the plot, with the day's
+    // bar under the space its cost leaves free.
+    const plot = page.locator('[role="button"][tabindex="0"]').first();
+    await expect(plot.locator(':scope > .group > .rounded-t-sm').first()).toBeVisible();
+    const targets = await plot.locator(':scope > .group > .rounded-t-sm').evaluateAll(bars => bars.flatMap(bar => {
+      const column = bar.parentElement?.getBoundingClientRect();
+      const drawn = bar.getBoundingClientRect();
+      // Room to point well inside the bar, and well inside the space above it.
+      if (column === undefined || drawn.height < 12 || drawn.top - column.top < 12) return [];
+      return [{ x: drawn.left + drawn.width / 2, onBar: drawn.top + drawn.height / 2, aboveBar: (column.top + drawn.top) / 2 }];
+    }));
+    // The pinned clock keeps the default range in data. The leftmost such bar
+    // opens its tooltip on the far side of the plot, clear of the pointer.
+    const target = targets[0];
+    if (target === undefined) throw new Error('no bar shorter than the plot to hover');
 
-    if (barCount > 0) {
-      await bars.first().hover();
-      await screenshot(page, 'overview-histogram-hover');
-    }
+    const tooltipTotal = plot.locator('xpath=..').getByText(/^Total:/).first();
+    await expect(tooltipTotal).toBeHidden();
+
+    await page.mouse.move(target.x, target.onBar, { steps: 4 });
+    await expect(tooltipTotal).toBeVisible();
+    await screenshot(page, 'overview-histogram-hover');
+
+    // Same column, above its bar: nothing there to read a tooltip for.
+    await page.mouse.move(target.x, target.aboveBar, { steps: 4 });
+    await expect(tooltipTotal).toBeHidden();
   });
 });
 
