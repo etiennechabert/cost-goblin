@@ -108,7 +108,10 @@ function unusedDetail(totals: CommitmentTotals, unusedCount: number, capped: boo
     const across = `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
     return ended.count > 0 ? `${across}, ${ended.count.toLocaleString()} of them ended` : across;
   }
-  return hasUnused(totals) ? 'On lines that name no commitment' : 'Every commitment was used in full';
+  if (hasUnused(totals)) return 'On lines that name no commitment';
+  // On-demand usage alone, of a kind a commitment covers outside the filters:
+  // no commitment is in these figures to have been used in full.
+  return totals.usedCost === 0 && totals.coveredOnDemandCost === 0 ? 'No commitment paid for this usage' : 'Every commitment was used in full';
 }
 
 function Tiles({ totals, unusedCount, unusedCountCapped, endedUnused, hourly }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean; endedUnused: CommitmentsResult['endedUnused']; hourly: boolean }>) {
@@ -354,9 +357,6 @@ function CommitmentDetails({ row }: Readonly<{ row: CommitmentView }>) {
   );
 }
 
-/** Why the list shows no row. With no commitment to filter (`listed` is 0),
- *  no filter is the reason: the used and unused lines carry no
- *  CommitmentDiscountId to list them under. */
 /** How many of the commitments listed ended in the period, and whether the list shows them. */
 function endedSummary(count: number, shown: boolean): string {
   const n = count.toLocaleString();
@@ -364,7 +364,12 @@ function endedSummary(count: number, shown: boolean): string {
   return count === 1 ? '1 that ended in the period is hidden' : `${n} that ended in the period are hidden`;
 }
 
-function listEmptyMessage(listed: number, unusedOnly: boolean, showEnded: boolean): string {
+/** Why the list shows no row. With no commitment to filter (`listed` is 0),
+ *  neither box is the reason: the used and unused lines carry no
+ *  CommitmentDiscountId to list them under. Unless no commitment paid for the
+ *  usage the usage filters keep (`unpaid`): then there is none to name. */
+function listEmptyMessage(listed: number, unusedOnly: boolean, showEnded: boolean, unpaid: boolean): string {
+  if (listed === 0 && unpaid) return 'No commitment paid for the usage these filters keep.';
   if (listed === 0 || (!unusedOnly && showEnded)) return 'No line in this period names its commitment.';
   if (unusedOnly) return showEnded ? 'No commitment was left unused.' : 'No commitment still running was left unused.';
   return 'Every commitment listed has ended. Tick "Show ended" to see them.';
@@ -494,8 +499,12 @@ function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, on
                   type="button"
                   aria-pressed={activePlan === kind}
                   aria-busy={working}
-                  disabled={plan.status === 'loading'}
-                  onClick={() => { onPlan(kind); }}
+                  // The one being worked out keeps the focus its press gave
+                  // it, which a disabled button loses: it is marked disabled
+                  // and ignores a second press until its services are in.
+                  aria-disabled={working}
+                  disabled={plan.status === 'loading' && !working}
+                  onClick={() => { if (!working) onPlan(kind); }}
                   className={`flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors ${activePlan === kind ? 'bg-accent text-bg-primary' : 'text-text-secondary hover:text-text-primary'} ${working ? 'text-text-primary' : ''}`}
                 >
                   {working && <span aria-hidden="true" className={SPINNER} />}
@@ -593,7 +602,7 @@ function Methodology() {
         </div>
         <div>
           <dt className="font-medium text-text-primary">Savings plan filters</dt>
-          <dd>Compute, Database and SageMaker set the service filter to the services such a plan covers: those AWS lists for it, and any a plan of that kind paid for in the period. Reservations on those services stay in the figures.</dd>
+          <dd>Compute, Database and SageMaker set the service filter to the services such a plan covers: those AWS lists for it, and any a plan of that kind paid for in the period. The plan&apos;s own service is added too, so that a plan left wholly idle keeps its unused cost in the figures. Reservations on those services stay in them.</dd>
         </div>
         <div>
           <dt className="font-medium text-text-primary">Coverage and utilization</dt>
@@ -1026,7 +1035,7 @@ export function Commitments() {
                   sorting={commitmentSorting}
                   onSortingChange={setCommitmentSorting}
                   renderExpandedRow={renderCommitment}
-                  emptyMessage={listEmptyMessage(commitments.length, unusedOnly, showEnded)}
+                  emptyMessage={listEmptyMessage(commitments.length, unusedOnly, showEnded, filtered && overview.totals.usedCost === 0 && overview.totals.unusedCost === 0)}
                   totalRows={listFiltered ? undefined : overview.commitmentCount}
                   height={420}
                   fitRows

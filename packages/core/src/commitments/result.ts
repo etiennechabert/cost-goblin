@@ -118,11 +118,12 @@ export function buildCommitmentSeries(rows: readonly QueryRow[]): Pick<Commitmen
   return { totals: toTotals(totals), byType: types, series };
 }
 
-/** The commitments of `buildCommitmentListQuery`'s rows and their uncapped
- *  count. `accountNames` maps an account id to the name the app shows for it;
- *  an id it lacks keeps the name the export gave. */
 const NO_ENDED_UNUSED: CommitmentsResult['endedUnused'] = { cost: asDollars(0), count: 0, ofCost: asDollars(0) };
 
+/** The commitments of `buildCommitmentListQuery`'s rows, their uncapped count
+ *  and the unused cost on those that ended. `accountNames` maps an account id
+ *  to the name the app shows for it; an id it lacks keeps the name the export
+ *  gave. */
 export function buildCommitmentList(
   rows: readonly QueryRow[],
   accountNames: ReadonlyMap<string, string>,

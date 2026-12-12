@@ -676,7 +676,8 @@ test.describe('Commitments', () => {
     const plans = page.getByRole('toolbar', { name: 'Covered by a savings plan:' });
     const filters = page.getByRole('group', { name: 'Filter usage' });
     await plans.getByRole('button', { name: 'Compute', exact: true }).click();
-    await expect(filters.getByRole('button', { name: 'Service: Amazon Elastic Compute Cloud' })).toBeVisible();
+    // The instance hours, and the plan's own service: its unused line's.
+    await expect(filters.getByRole('button', { name: 'Service · 2' })).toBeVisible();
     await expect(plans.getByRole('button', { name: 'Compute', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
     await plans.getByRole('button', { name: 'Database', exact: true }).click();

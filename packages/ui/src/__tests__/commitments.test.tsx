@@ -760,6 +760,12 @@ describe('Commitments', () => {
       await user.click(within(section).getByRole('button', { name: RDS }));
       await waitFor(() => { expect(within(tile('Coverage')).getByText('0.0%')).toBeDefined(); });
       expect(within(tile('Coverage')).getByText('$500.00 of eligible usage ran on demand')).toBeDefined();
+      // No commitment is in these figures: none was "used in full", and the
+      // empty list is the filter's doing, not lines that name no commitment.
+      expect(within(tile('Unused commitment')).getByText('No commitment paid for this usage')).toBeDefined();
+      const list = screen.getByRole('region', { name: '0 commitments' });
+      expect(within(list).getByText('No commitment paid for the usage these filters keep.')).toBeDefined();
+      expect(within(list).queryByText('No line in this period names its commitment.')).toBeNull();
     });
   });
 
@@ -803,18 +809,28 @@ describe('Commitments', () => {
       const api = new MockCostApi();
       const split = api.queryCommitmentCoverage.bind(api);
       let answer: () => void = () => undefined;
-      vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => (params.plan === undefined
+      const coverage = vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => (params.plan === undefined
         ? split(params)
         : new Promise((resolve) => { answer = () => { resolve(mockCommitmentCoverageResult(params.dateRange, params.groupBy, params.filters, params.plan)); }; })));
+      const planReads = (): number => coverage.mock.calls.filter(([params]) => params.plan !== undefined).length;
       const { user } = renderCommitments(api);
       await loaded();
       await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
       const compute = within(plans()).getByRole('button', { name: 'Compute' });
       await waitFor(() => { expect(compute.getAttribute('aria-busy')).toBe('true'); });
       expect(within(plans()).getByRole('button', { name: 'Database' }).getAttribute('aria-busy')).toBe('false');
+      // The other plans cannot be pressed meanwhile. The one pressed keeps the
+      // focus, which a disabled button loses, and takes no second press.
+      expect(within(plans()).getByRole('button', { name: 'Database' })).toHaveProperty('disabled', true);
+      expect(compute).toHaveProperty('disabled', false);
+      expect(compute.getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(compute);
+      await user.click(compute);
+      expect(planReads()).toBe(1);
       answer();
       await waitFor(() => { expect(compute.getAttribute('aria-pressed')).toBe('true'); });
       expect(compute.getAttribute('aria-busy')).toBe('false');
+      expect(compute.getAttribute('aria-disabled')).toBe('false');
     });
 
     it('takes back the services a plan set when its pressed button is pressed again', async () => {

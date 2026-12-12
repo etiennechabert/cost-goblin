@@ -1046,6 +1046,7 @@ describe('commitment queries (DuckDB execution)', () => {
   });
 
   describe('the usage a kind of savings plan covers', () => {
+    const PLAN_SERVICE = 'Savings Plans for AWS Compute usage';
     async function services(plan: 'compute' | 'database' | 'sagemaker', options: CommitmentQueryOptions): Promise<string[]> {
       const query = buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service'), plan }, options);
       return buildCommitmentCoverage(await run(query)).rows.map(r => r.entity);
@@ -1054,10 +1055,29 @@ describe('commitment queries (DuckDB execution)', () => {
     it('keeps the services AWS lists for the plan, whatever commitment covered them', async () => {
       // January's instance hours are covered by a plan and a reservation; its
       // database hours by a reservation alone.
-      expect(await services('compute', opts(AWS))).toEqual(['Amazon Elastic Compute Cloud']);
+      // A plan's own unused line comes last: see the next test.
+      expect(await services('compute', opts(AWS))).toEqual(['Amazon Elastic Compute Cloud', PLAN_SERVICE]);
       expect(await services('database', opts(AWS))).toEqual(['Amazon Relational Database Service']);
       expect(await services('sagemaker', opts(AWS))).toEqual([]);
-      expect(await services('compute', opts(provider('shared', ['2026-01'])))).toEqual(['Amazon Elastic Compute Cloud', 'AWS Lambda']);
+      expect(await services('compute', opts(provider('shared', ['2026-01'])))).toEqual(['Amazon Elastic Compute Cloud', 'AWS Lambda', PLAN_SERVICE]);
+    });
+
+    // A plan that paid for nothing has only its own unused line to place it,
+    // and that line's service is the plan's. The split lists it, so that the
+    // filter the page sets from it keeps the plan's unused cost.
+    it('lists the service of a plan\'s own unused line, which keeps an idle plan under the filter', async () => {
+      const shared = opts(provider('shared', ['2026-01']));
+      // The 6th: the plan paid for nothing that day, and left 8 unused.
+      const sixth: DateRange = { start: asDateString('2026-01-06'), end: asDateString('2026-01-06') };
+      const split = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: sixth, groupBy: asDimensionId('service'), plan: 'compute' }, shared)));
+      expect(split.rows).toEqual([{ entity: PLAN_SERVICE, usedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }]);
+      const totalsUnder = async (range: DateRange, names: string[]) => buildCommitmentSeries(await run(buildCommitmentSeriesQuery({ dateRange: range, filters: toFilterMap({ service: names }) }, shared))).totals.unusedCost;
+      expect(await totalsUnder(sixth, [PLAN_SERVICE])).toBeCloseTo(8, 10);
+      // Without it the plan is in no service's figures that day.
+      expect(await totalsUnder(sixth, ['Amazon Elastic Compute Cloud', 'AWS Lambda'])).toBeCloseTo(5, 10);
+      // Over the month the plan has use, and its service changes nothing: 8 by its use, 5 on the idle reservation.
+      expect(await totalsUnder(JAN, await services('compute', shared))).toBeCloseTo(13, 10);
+      expect(await totalsUnder(JAN, ['Amazon Elastic Compute Cloud', 'AWS Lambda'])).toBeCloseTo(13, 10);
     });
 
     it('adds what a plan of the kind paid for, told by the plan\'s own lines', async () => {

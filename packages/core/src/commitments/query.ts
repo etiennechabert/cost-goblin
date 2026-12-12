@@ -657,7 +657,8 @@ function planUsage(kind: SavingsPlanKind, source: string, qb: QueryBuilder): { r
  *  `(entity, used_cost, covered_cost, uncovered_cost)`, the most eligible
  *  usage first, capped at COMMITMENT_COVERAGE_ROW_LIMIT; every row carries
  *  the uncapped count as `entity_count`. Unused commitment is no entity's
- *  usage and is left out. `params.filters` and `params.plan` keep the usage
+ *  usage and is left out, but for the entity of a plan's own unused line when
+ *  `params.plan` asks for a kind of plan: it comes last, with no usage. `params.filters` and `params.plan` keep the usage
  *  they match, after the eligible kinds are read from all of it. */
 export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
   const group = resolveField(params.groupBy, opts.dimensions);
@@ -675,7 +676,42 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
   const lead = conditions.length === 0 ? entity : `${entity}, ${conditions.join(' AND ')} AS in_scope`;
   const where = `${dateRangeWhere(qb, params.dateRange)} AND commitment_status <> 'Unused'`;
   const limit = qb.addParam(COMMITMENT_COVERAGE_ROW_LIMIT);
-  const sql = `${eligibleUsageCtes(source, where, lead, plan?.cte)}
+  if (plan !== null) {
+    // A plan's own unused line is no usage, but it is what places a plan that
+    // paid for nothing: its entity is listed too, with no usage, so that a
+    // filter set from this split keeps such a plan's unused cost (scopeCte).
+    // Read over the billing periods, not the range: AWS dates the line of a
+    // period's unbilled days on the period's first.
+    const ownScope = scope.condition === null ? '' : ` AND ${scope.condition}`;
+    const sql = `${eligibleUsageCtes(source, where, lead, plan.cte)},
+    split AS (
+      SELECT
+        entity,
+        CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS used_cost,
+        CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS covered_cost,
+        CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost
+      FROM eligible
+      WHERE in_scope
+      GROUP BY entity
+    ),
+    own AS (
+      SELECT DISTINCT ${entity}
+      FROM ${source}
+      WHERE commitment_status = 'Unused' AND (provider, commitment_id) IN (SELECT provider, commitment_id FROM plans)${ownScope}
+    ),
+    listed AS (
+      SELECT * FROM split
+      UNION ALL
+      SELECT entity, 0, 0, 0 FROM own WHERE entity NOT IN (SELECT entity FROM split)
+    )
+    SELECT *, CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
+    FROM listed
+    ORDER BY covered_cost + uncovered_cost DESC, entity
+    LIMIT ${limit}
+  `.trim();
+    return { sql, params: qb.build().params };
+  }
+  const sql = `${eligibleUsageCtes(source, where, lead)}
     SELECT
       entity,
       CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS used_cost,

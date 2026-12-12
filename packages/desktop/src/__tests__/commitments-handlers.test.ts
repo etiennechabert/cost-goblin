@@ -255,7 +255,8 @@ describe('usage filters', () => {
   it('gives the services a kind of savings plan covers', async () => {
     const h = await queryApp();
     const services = async (plan: string): Promise<string[]> => list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', plan }), 'rows')).map(r => str(at(r, 'entity')));
-    expect(await services('compute')).toEqual(['Amazon Elastic Compute Cloud']);
+    // The plan's own service comes last, for a plan that paid for nothing to stay under the filter.
+    expect(await services('compute')).toEqual(['Amazon Elastic Compute Cloud', 'Savings Plans for AWS Compute usage']);
     expect(await services('database')).toEqual([]);
     await expect(h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', plan: 'nope' })).rejects.toThrow(/Unknown savings plan kind/);
   });
