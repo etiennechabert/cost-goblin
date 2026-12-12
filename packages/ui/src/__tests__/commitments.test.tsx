@@ -525,7 +525,8 @@ describe('Commitments', () => {
       await waitFor(() => { expect(tile('Coverage').parentElement?.parentElement?.getAttribute('aria-busy')).toBe('true'); });
       expect(within(tile('Coverage')).getByText('74.0%')).toBeDefined();
       // Dimming alone does not say "loading": a marker does.
-      expect(screen.getByRole('status').textContent).toBe('Updating the figures…');
+      // By its words, not its role: the coverage table reloading is a status too.
+      expect(screen.getByText('Updating the figures…').closest('output')).not.toBeNull();
       expect(within(filterRow()).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined();
       answer();
       await narrowed();
