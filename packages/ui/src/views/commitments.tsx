@@ -6,6 +6,7 @@ import type {
   CommitmentTotals,
   CommitmentTypeTotals,
   CommitmentsResult,
+  DateString,
   Dimension,
   DimensionId,
   FilterMap,
@@ -464,7 +465,7 @@ function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, on
               </button>
             ))}
           </div>
-          {message !== null && <span role="status" className="text-text-muted">{message}</span>}
+          {message !== null && <output className="text-text-muted">{message}</output>}
         </div>
       )}
       <FilterBar dimensions={dimensions} filters={filters} onFilterChange={onFilterChange} getFilterValues={getFilterValues} />
@@ -556,6 +557,113 @@ interface Answer {
   readonly data: CommitmentsResult;
 }
 
+/** The answer to put on screen. New filters over the same days and bucket:
+ *  the figures read under the old ones stay, dimmed (`refreshing`), until the
+ *  new ones are in. A new range or bucket clears the page instead: its bars
+ *  would not be the old ones'. So does an answer with no figure: there is
+ *  nothing to keep, and its "nothing here" would be said, undimmed, of the
+ *  filters still being read. The request of the answer shown also keys the
+ *  list: its rows change when this does, not when the filters are picked. */
+function useShownAnswer(settled: Answer | null, failed: boolean, view: string, request: string): { shown: Answer | null; refreshing: boolean; failed: boolean } {
+  const [held, setHeld] = useState<Answer | null>(null);
+  useEffect(() => {
+    if (settled !== null) setHeld(settled);
+  }, [settled]);
+  const fresh = settled !== null && settled.request === request ? settled : null;
+  const stale = fresh === null && held !== null && held.view === view && hasActivity(held.data.totals) ? held : null;
+  const shown = failed ? null : fresh ?? stale;
+  return { shown, refreshing: shown !== null && fresh === null, failed };
+}
+
+interface PlanFilterInput {
+  readonly start: DateString;
+  readonly end: DateString;
+  /** Null where no dimension filters by service. */
+  readonly serviceDimension: DimensionId | null;
+  readonly filters: FilterMap;
+  readonly filterKey: string;
+  readonly setFilters: (update: (prev: FilterMap) => FilterMap) => void;
+}
+
+/** The savings plan filters: one sets the service filter to the services such
+ *  a plan covers in the period, which the main process works out from the
+ *  export. */
+function usePlanFilter({ start, end, serviceDimension, filters, filterKey, setFilters }: PlanFilterInput): {
+  plan: PlanFilterState;
+  activePlan: SavingsPlanKind | null;
+  onPlan: ((kind: SavingsPlanKind) => void) | null;
+} {
+  const api = useCostApi();
+  const [plan, setPlan] = useState<PlanFilterState>({ status: 'idle' });
+  // The plan filter last applied, with the service filter's key as it left it.
+  const [appliedPlan, setAppliedPlan] = useState<{ readonly kind: SavingsPlanKind; readonly services: string } | null>(null);
+  const planRequestRef = useRef(0);
+  // The filters as of the last render, for a plan's answer to be checked
+  // against: the cancel a new filter sends cannot stop an answer already on
+  // its way back.
+  const filterKeyRef = useRef(filterKey);
+  useEffect(() => { filterKeyRef.current = filterKey; }, [filterKey]);
+  const applyPlan = useCallback((kind: SavingsPlanKind) => {
+    if (serviceDimension === null) return;
+    const id = ++planRequestRef.current;
+    const asked = filterKeyRef.current;
+    setPlan({ status: 'loading', kind });
+    api.queryCommitmentCoverage({
+      dateRange: { start, end },
+      groupBy: serviceDimension,
+      plan: kind,
+      origin: `commitments:plan:${kind}`,
+    }).then(
+      (split) => {
+        if (id !== planRequestRef.current) return;
+        // The filters changed since the click: it is moot, as when the new
+        // filter's cancel stops the query, and must not undo that change.
+        if (filterKeyRef.current !== asked) {
+          setPlan({ status: 'idle' });
+          return;
+        }
+        const services = split.rows.map(row => asTagValue(row.entity)).filter(name => name !== '');
+        if (services.length === 0) {
+          setPlan({ status: 'empty', kind });
+          return;
+        }
+        setPlan({ status: 'idle' });
+        setAppliedPlan({ kind, services: filterKeyOf({ [serviceDimension]: services }) });
+        setFilters(prev => ({ ...prev, [serviceDimension]: services }));
+      },
+      (err: unknown) => {
+        if (id !== planRequestRef.current) return;
+        // Cancelled by a new range or filter: the click it answered is moot.
+        setPlan(isQueryCancelled(err) ? { status: 'idle' } : { status: 'error', kind, message: err instanceof Error ? err.message : String(err) });
+      },
+    );
+  }, [api, start, end, serviceDimension, setFilters]);
+  // A new range has other services: what a plan filter said of the old one is
+  // moot, and the services it set are no longer those it would set. They stay
+  // as a service filter, with no plan marked on.
+  useEffect(() => {
+    planRequestRef.current += 1;
+    setPlan({ status: 'idle' });
+    setAppliedPlan(null);
+  }, [start, end]);
+  if (serviceDimension === null) return { plan, activePlan: null, onPlan: null };
+  const serviceFilter = filters[serviceDimension];
+  const activePlan = appliedPlan !== null && serviceFilter !== undefined
+    && filterKeyOf({ [serviceDimension]: serviceFilter }) === appliedPlan.services
+    ? appliedPlan.kind
+    : null;
+  // The pressed plan is a toggle: pressed again, it takes back the services it set.
+  const onPlan = (kind: SavingsPlanKind): void => {
+    if (activePlan !== kind) {
+      applyPlan(kind);
+      return;
+    }
+    setAppliedPlan(null);
+    setFilters(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== serviceDimension)));
+  };
+  return { plan, activePlan, onPlan };
+}
+
 export function Commitments() {
   const api = useCostApi();
   const { lagDays, dateRange, setDateRange } = useViewDateRange();
@@ -563,9 +671,6 @@ export function Commitments() {
   const [pickedGroupBy, setPickedGroupBy] = useState<DimensionId | null>(null);
   // Filters on the usage, which every figure of the page is then read under.
   const [filters, setFilters] = useState<FilterMap>({});
-  const [plan, setPlan] = useState<PlanFilterState>({ status: 'idle' });
-  // The plan filter last applied, with the service filter's key as it left it.
-  const [appliedPlan, setAppliedPlan] = useState<{ readonly kind: SavingsPlanKind; readonly services: string } | null>(null);
   const [unusedOnly, setUnusedOnly] = useState(false);
   const [hideEnded, setHideEnded] = useState(false);
   const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
@@ -631,24 +736,8 @@ export function Commitments() {
     [dateRange.start, dateRange.end, groupBy, filterKey, api],
   );
 
-  // New filters over the same days and bucket: the figures read under the old
-  // ones stay on screen, dimmed, until the new ones are in. A new range or
-  // bucket clears the page instead: its bars would not be the old ones'. So
-  // does an answer with no figure: there is nothing to keep, and its "nothing
-  // here" would be said, undimmed, of the filters still being read.
-  const settled = overviewQuery.status === 'success' ? overviewQuery.data : null;
-  const [held, setHeld] = useState<Answer | null>(null);
-  useEffect(() => {
-    if (settled !== null) setHeld(settled);
-  }, [settled]);
-  const fresh = settled !== null && settled.request === request ? settled : null;
-  const stale = fresh === null && held !== null && held.view === view && hasActivity(held.data.totals) ? held : null;
-  const failed = overviewQuery.status === 'error';
-  // The answer on screen, whose request also keys the list: its rows change
-  // when this does, not when the filters are picked.
-  const shown = failed ? null : fresh ?? stale;
+  const { shown, refreshing, failed } = useShownAnswer(overviewQuery.status === 'success' ? overviewQuery.data : null, overviewQuery.status === 'error', view, request);
   const overview = shown?.data ?? null;
-  const refreshing = shown !== null && fresh === null;
 
   const getFilterValues = useCallback(
     // A dimension's values are its entities with eligible usage, under the
@@ -672,71 +761,7 @@ export function Commitments() {
     [api, dateRange.start, dateRange.end],
   );
 
-  // A savings plan filter sets the service filter to the services such a plan
-  // covers in the period, which the main process works out from the export.
-  const planRequestRef = useRef(0);
-  // The filters as of the last render, for a plan's answer to be checked
-  // against: the cancel a new filter sends cannot stop an answer already on
-  // its way back.
-  const filterKeyRef = useRef(filterKey);
-  useEffect(() => { filterKeyRef.current = filterKey; }, [filterKey]);
-  const applyPlan = useCallback((kind: SavingsPlanKind) => {
-    if (serviceDimension === null) return;
-    const id = ++planRequestRef.current;
-    const asked = filterKeyRef.current;
-    setPlan({ status: 'loading', kind });
-    api.queryCommitmentCoverage({
-      dateRange: { start: dateRange.start, end: dateRange.end },
-      groupBy: serviceDimension,
-      plan: kind,
-      origin: `commitments:plan:${kind}`,
-    }).then(
-      (split) => {
-        if (id !== planRequestRef.current) return;
-        // The filters changed since the click: it is moot, as when the new
-        // filter's cancel stops the query, and must not undo that change.
-        if (filterKeyRef.current !== asked) {
-          setPlan({ status: 'idle' });
-          return;
-        }
-        const services = split.rows.map(row => asTagValue(row.entity)).filter(name => name !== '');
-        if (services.length === 0) {
-          setPlan({ status: 'empty', kind });
-          return;
-        }
-        setPlan({ status: 'idle' });
-        setAppliedPlan({ kind, services: filterKeyOf({ [serviceDimension]: services }) });
-        setFilters(prev => ({ ...prev, [serviceDimension]: services }));
-      },
-      (err: unknown) => {
-        if (id !== planRequestRef.current) return;
-        // Cancelled by a new range or filter: the click it answered is moot.
-        setPlan(isQueryCancelled(err) ? { status: 'idle' } : { status: 'error', kind, message: err instanceof Error ? err.message : String(err) });
-      },
-    );
-  }, [api, dateRange.start, dateRange.end, serviceDimension]);
-  // A new range has other services: what a plan filter said of the old one is
-  // moot, and the services it set are no longer those it would set. They stay
-  // as a service filter, with no plan marked on.
-  useEffect(() => {
-    planRequestRef.current += 1;
-    setPlan({ status: 'idle' });
-    setAppliedPlan(null);
-  }, [dateRange.start, dateRange.end]);
-  const serviceFilter = serviceDimension === null ? undefined : filters[serviceDimension];
-  const activePlan = appliedPlan !== null && serviceDimension !== null && serviceFilter !== undefined
-    && filterKeyOf({ [serviceDimension]: serviceFilter }) === appliedPlan.services
-    ? appliedPlan.kind
-    : null;
-  // The pressed plan is a toggle: pressed again, it takes back the services it set.
-  const togglePlan = (kind: SavingsPlanKind): void => {
-    if (serviceDimension === null || activePlan !== kind) {
-      applyPlan(kind);
-      return;
-    }
-    setAppliedPlan(null);
-    setFilters(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== serviceDimension)));
-  };
+  const planFilter = usePlanFilter({ start: dateRange.start, end: dateRange.end, serviceDimension, filters, filterKey, setFilters });
 
   const typeSeries = useMemo(
     () => (overview === null ? [] : overview.byType.map(t => ({ name: t.type, cost: t.usedCost + t.unusedCost }))),
@@ -817,9 +842,9 @@ export function Commitments() {
           filters={filters}
           onFilterChange={setFilters}
           getFilterValues={getFilterValues}
-          onPlan={serviceDimension === null ? null : togglePlan}
-          plan={plan}
-          activePlan={activePlan}
+          onPlan={planFilter.onPlan}
+          plan={planFilter.plan}
+          activePlan={planFilter.activePlan}
         />
       )}
 
