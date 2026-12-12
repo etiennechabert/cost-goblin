@@ -43,11 +43,30 @@ function column(container: HTMLElement, index: number): HTMLElement {
   return col;
 }
 
+/** The bar a column draws from the baseline up: the stack of its segments. */
+function bar(col: HTMLElement): HTMLElement {
+  const stack = col.querySelector(':scope > .rounded-t-sm');
+  if (!(stack instanceof HTMLElement)) throw new Error('column has no bar');
+  return stack;
+}
+
+/** The empty part of a column, from the top of its bar to the top of the plot. */
+function spaceAbove(col: HTMLElement): HTMLElement {
+  const space = col.firstElementChild;
+  if (!(space instanceof HTMLElement) || space === bar(col)) throw new Error('column has no space above its bar');
+  return space;
+}
+
+/** The strip along a column's baseline that opens the day's tooltip, however
+ *  short the bar; null on a day with nothing to read. */
+function reach(col: HTMLElement): HTMLElement | null {
+  const strip = col.querySelector(':scope > .absolute');
+  return strip instanceof HTMLElement ? strip : null;
+}
+
 /** The stacked segments of a bar, largest first. */
 function segments(col: HTMLElement): HTMLElement[] {
-  const stack = col.firstElementChild;
-  if (stack === null) throw new Error('bar has no stack');
-  return [...stack.children].filter((el): el is HTMLElement => el instanceof HTMLElement);
+  return [...bar(col).children].filter((el): el is HTMLElement => el instanceof HTMLElement);
 }
 
 function segment(col: HTMLElement, index: number): HTMLElement {
@@ -135,7 +154,7 @@ describe('StackedBarChart — layout', () => {
       expect(screen.getByText(label)).toBeDefined();
     }
 
-    const heights = columns(container).map(c => c.firstElementChild instanceof HTMLElement ? c.firstElementChild.style.height : '');
+    const heights = columns(container).map(c => bar(c).style.height);
     expect(heights[1]).toBe('100%');
     expect(heights[3]).toBe('0%');
     // Zero-value segments are not drawn.
@@ -159,9 +178,8 @@ describe('StackedBarChart — layout', () => {
     const { container, rerender } = renderChart(<StackedBarChart days={months} granularity="monthly" onRangeSelect={vi.fn()} />);
 
     for (const label of ['Aug 2026', 'Sep 2026', 'Oct 2026']) expect(screen.getByText(label)).toBeDefined();
-    fireEvent.mouseEnter(column(container, 1));
+    fireEvent.mouseEnter(bar(column(container, 1)));
     expect(within(openTooltip()).getByText('Sep 2026')).toBeDefined();
-    fireEvent.mouseLeave(column(container, 1));
 
     rerender(
       <PaletteProvider>
@@ -238,7 +256,7 @@ describe('StackedBarChart — day tooltip', () => {
   it('breaks the hovered day down, largest first, with day-over-day deltas', () => {
     const { container } = renderChart(<StackedBarChart days={DAYS} />);
 
-    fireEvent.mouseEnter(column(container, 1));
+    fireEvent.mouseEnter(bar(column(container, 1)));
 
     const tip = openTooltip();
     expect(within(tip).getByText('2026-03-02')).toBeDefined();
@@ -258,7 +276,7 @@ describe('StackedBarChart — day tooltip', () => {
   it('shows a drop in green and opens late tooltips on the left', () => {
     const { container } = renderChart(<StackedBarChart days={DAYS} />);
 
-    fireEvent.mouseEnter(column(container, 2));
+    fireEvent.mouseEnter(bar(column(container, 2)));
 
     const tip = openTooltip();
     expect(within(tip).getByText('↓76.2%').className).toContain('text-positive');
@@ -271,7 +289,7 @@ describe('StackedBarChart — day tooltip', () => {
   it('has no deltas on the first day, and closes when the pointer leaves', () => {
     const { container } = renderChart(<StackedBarChart days={DAYS} />);
 
-    fireEvent.mouseEnter(column(container, 0));
+    fireEvent.mouseEnter(bar(column(container, 0)));
     expect(within(openTooltip()).getByText(/^Total:/).textContent).toBe('Total: $100.00');
     expect(tooltipRows()).toEqual(['EC2$60.00 (60.0%)', 'S3$40.00 (40.0%)']);
 
@@ -281,9 +299,115 @@ describe('StackedBarChart — day tooltip', () => {
     expect(tooltip()).toBeNull();
   });
 
+  // A column is as tall as the plot and its bar only as tall as the day's
+  // cost, so most of a chart scaled by one spike is space above short bars.
+  it('opens on a bar only, not in the space above it', () => {
+    const { container } = renderChart(<StackedBarChart days={DAYS} />);
+
+    fireEvent.mouseEnter(spaceAbove(column(container, 0)));
+    expect(tooltip()).toBeNull();
+    fireEvent.mouseEnter(column(container, 0));
+    expect(tooltip()).toBeNull();
+
+    fireEvent.mouseEnter(bar(column(container, 0)));
+    expect(within(openTooltip()).getByText('2026-03-01')).toBeDefined();
+  });
+
+  it('closes, and drops the focused series, when the pointer moves up off the bar', () => {
+    const onSegmentHover = vi.fn<(name: string | null) => void>();
+    const { container } = renderChart(<StackedBarChart days={DAYS} onSegmentHover={onSegmentHover} />);
+    const day1 = column(container, 0);
+
+    fireEvent.mouseEnter(segment(day1, 0));
+    expect(within(openTooltip()).getByText('2026-03-01')).toBeDefined();
+    expect(onSegmentHover).toHaveBeenLastCalledWith('EC2');
+    expect(seriesAlpha(container)).toBe('0.25');
+
+    fireEvent.mouseEnter(spaceAbove(day1));
+    expect(tooltip()).toBeNull();
+    expect(onSegmentHover).toHaveBeenLastCalledWith(null);
+    expect(seriesAlpha(container)).toBe('0.85');
+    expect(segments(day1).map(looksFocused)).toEqual([false, false]);
+  });
+
+  it('follows the pointer from bar to bar, and stays open between them and on its own rows', () => {
+    const { container } = renderChart(<StackedBarChart days={DAYS} />);
+
+    fireEvent.mouseEnter(bar(column(container, 0)));
+    // Leaving a bar closes nothing: the pointer may be crossing the gap to
+    // the next column, or going to the tooltip, whose rows are there to be
+    // pointed at. (mouseOut to a named element: the pointer stays in the chart.)
+    fireEvent.mouseOut(bar(column(container, 0)), { relatedTarget: barsArea(container) });
+    expect(within(openTooltip()).getByText('2026-03-01')).toBeDefined();
+    const s3Row = within(openTooltip()).getByText('S3').closest('.pointer-events-auto');
+    if (s3Row === null) throw new Error('no S3 row');
+    fireEvent.mouseEnter(s3Row);
+    expect(s3Row.className).toContain('bg-white/10');
+    fireEvent.mouseOut(s3Row, { relatedTarget: openTooltip() });
+    expect(within(openTooltip()).getByText('2026-03-01')).toBeDefined();
+
+    fireEvent.mouseEnter(bar(column(container, 1)));
+    expect(within(openTooltip()).getByText('2026-03-02')).toBeDefined();
+    // A shorter neighbour's column, entered above its bar.
+    fireEvent.mouseEnter(spaceAbove(column(container, 2)));
+    expect(tooltip()).toBeNull();
+  });
+
+  // In a chart scaled by one spike a small day's bar is a couple of pixels
+  // tall: no target for a pointer. A strip along the baseline opens the day
+  // too, and a day whose credits outweigh its charges has no bar at all.
+  it('opens from a strip along the baseline, whatever the height of the bar', () => {
+    const days: readonly BarDay[] = [
+      { date: '2026-03-01', total: 10_000, breakdown: { EC2: 10_000 } },
+      { date: '2026-03-02', total: 1, breakdown: { S3: 1 } },
+      { date: '2026-03-03', total: -30, breakdown: { EC2: 50, Refund: -80 } },
+    ];
+    const { container } = renderChart(<StackedBarChart days={days} />);
+
+    const small = reach(column(container, 1));
+    if (small === null) throw new Error('no strip under the small day');
+    fireEvent.mouseEnter(small);
+    expect(within(openTooltip()).getByText('2026-03-02')).toBeDefined();
+    fireEvent.mouseEnter(spaceAbove(column(container, 1)));
+    expect(tooltip()).toBeNull();
+
+    const credited = reach(column(container, 2));
+    if (credited === null) throw new Error('no strip under the credited day');
+    fireEvent.mouseEnter(credited);
+    expect(within(openTooltip()).getByText(/^Total:/).textContent).toBe('Total: $-30.00↓3100.0%');
+    expect(tooltipRows()).toEqual(['EC2$50.00 (100.0%)']);
+  });
+
+  it('drops the focused series when the pointer moves from a segment to the strip', () => {
+    const onSegmentHover = vi.fn<(name: string | null) => void>();
+    const { container } = renderChart(<StackedBarChart days={DAYS} onSegmentHover={onSegmentHover} />);
+    const day3 = column(container, 2);
+
+    fireEvent.mouseEnter(segment(day3, 0));
+    expect(onSegmentHover).toHaveBeenLastCalledWith('S3');
+    const strip = reach(day3);
+    if (strip === null) throw new Error('no strip under day 3');
+    fireEvent.mouseEnter(strip);
+    expect(onSegmentHover).toHaveBeenLastCalledWith(null);
+    expect(within(openTooltip()).getByText('2026-03-03')).toBeDefined();
+  });
+
+  it('has nothing to point at on a day without spend', () => {
+    const { container } = renderChart(<StackedBarChart days={DAYS} />);
+    const day4 = column(container, 3);
+
+    // The bar is 0% tall, with no minimum height and no segment, and no strip
+    // lies under it: the column is all space, which closes the tooltip.
+    expect(bar(day4).style.minHeight).toBe('0px');
+    expect(segments(day4)).toHaveLength(0);
+    expect(reach(day4)).toBeNull();
+    // A day with spend, however little, keeps a bar that can be pointed at.
+    expect(bar(column(container, 2)).style.minHeight).toBe('2px');
+  });
+
   it('drops the tooltip when the hovered day leaves the data', () => {
     const { container, rerender } = renderChart(<StackedBarChart days={DAYS} />);
-    fireEvent.mouseEnter(column(container, 3));
+    fireEvent.mouseEnter(bar(column(container, 2)));
     expect(tooltip()).not.toBeNull();
 
     // A refresh (new range) no longer contains the hovered date.
@@ -294,13 +418,13 @@ describe('StackedBarChart — day tooltip', () => {
   it('compares against the previous period when it is supplied', () => {
     const { container } = renderChart(<StackedBarChart days={DAYS} previousTotals={[80, 0, 100, 10]} />);
 
-    fireEvent.mouseEnter(column(container, 0));
+    fireEvent.mouseEnter(bar(column(container, 0)));
     let tip = openTooltip();
     expect(within(tip).getAllByText(/^Total:/).map(t => t.textContent)).toEqual(['Total: $100.00↑25.0%', 'Total: $80.00']);
     expect(within(tip).getByText('Previous period')).toBeDefined();
 
     // A zero previous total gives no ratio and no previous-period line.
-    fireEvent.mouseEnter(column(container, 1));
+    fireEvent.mouseEnter(bar(column(container, 1)));
     tip = openTooltip();
     expect(within(tip).getByText(/^Total:/).textContent).toBe('Total: $210.00');
     expect(within(tip).queryByText('Previous period')).toBeNull();
@@ -366,7 +490,7 @@ describe('StackedBarChart — series focus', () => {
     expect(looksFocused(segment(day1, 0))).toBe(true);
     expect(looksFocused(segment(day1, 1))).toBe(false);
 
-    fireEvent.mouseEnter(day1);
+    fireEvent.mouseEnter(bar(day1));
     const ec2Row = within(openTooltip()).getByText('EC2').closest('.pointer-events-auto');
     expect(ec2Row?.className).toContain('bg-white/10');
   });
@@ -474,11 +598,11 @@ describe('StackedBarChart — renders on hover', () => {
     const { container } = renderChart(<StackedBarChart days={DAYS} />);
     expect(takeRenders()).toEqual(ALL);
 
-    fireEvent.mouseEnter(column(container, 1));
+    fireEvent.mouseEnter(bar(column(container, 1)));
     expect(within(openTooltip()).getByText('2026-03-02')).toBeDefined();
     expect(takeRenders()).toEqual(NONE);
 
-    fireEvent.mouseEnter(column(container, 2));
+    fireEvent.mouseEnter(bar(column(container, 2)));
     expect(within(openTooltip()).getByText('2026-03-03')).toBeDefined();
     expect(takeRenders()).toEqual(NONE);
 
@@ -506,7 +630,7 @@ describe('StackedBarChart — renders on hover', () => {
     expect(takeRenders()).toEqual({ BarColumn: 4, BarSegment: 5 });
 
     // Entering another bar clears the focus, and S3 with it.
-    fireEvent.mouseEnter(column(container, 0));
+    fireEvent.mouseEnter(bar(column(container, 0)));
     expect(seriesAlpha(container)).toBe('0.85');
     expect(takeRenders()).toEqual({ BarColumn: 4, BarSegment: 3 });
   });
@@ -578,7 +702,7 @@ describe('StackedBarChart — drag to zoom', () => {
     expect(area.getAttribute('role')).toBe('button');
     expect(area.className).toContain('cursor-crosshair');
 
-    fireEvent.mouseEnter(column(container, 1));
+    fireEvent.mouseEnter(bar(column(container, 1)));
     expect(tooltip()).not.toBeNull();
 
     drag(container, 110, 390, false);

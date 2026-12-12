@@ -151,7 +151,7 @@ function seriesAlpha(container: HTMLElement): string {
 
 /** The stacked segments of a bar, largest first. */
 function segments(col: HTMLElement | undefined): HTMLElement[] {
-  const stack = col?.firstElementChild;
+  const stack = col?.querySelector(':scope > .rounded-t-sm');
   if (stack === null || stack === undefined) throw new Error('bar has no stack');
   return [...stack.children].filter((el): el is HTMLElement => el instanceof HTMLElement);
 }

@@ -67,8 +67,9 @@ async function pieColors(look: Look, slices: readonly PieSlice[] = SLICES): Prom
   return new Map(slices.map(s => [s.name, normalized(swatch(root, s.name, 'span.inline-block').style.backgroundColor)]));
 }
 
+/** The last day's bar: the stack of its segments, which opens the day's tooltip. */
 function lastBar(root: HTMLElement): Element {
-  const bar = [...root.querySelectorAll('.group.relative')].at(-1);
+  const bar = [...root.querySelectorAll('.group.relative > .rounded-t-sm')].at(-1);
   if (bar === undefined) throw new Error('no bars');
   return bar;
 }
@@ -86,7 +87,7 @@ function stackedBarColors(look: Look, days: readonly BarDay[] = DAYS): Map<strin
 /** Read off the last bar's segments, which stack costliest first. */
 function stackedSegmentColors(look: Look, day: BarDay): Map<string, string> {
   const root = renderIn(look, <StackedBarChart days={[day]} />);
-  const segments = [...(lastBar(root).firstElementChild?.children ?? [])];
+  const segments = [...lastBar(root).children];
   const names = Object.entries(day.breakdown).sort((a, b) => b[1] - a[1]).map(([name]) => name);
   return new Map(names.map((name, i) => {
     const seg = segments[i];
