@@ -109,6 +109,19 @@ describe('WhatChanged', () => {
     expect(screen.queryByText(/^Dashed:/)).toBeNull();
   });
 
+  it('draws no dashed part, and no legend for one, when the days left add nothing', async () => {
+    class FlatForecastApi extends MockCostApi {
+      override getDigest(params: DigestParams): Promise<DigestResult> {
+        const digest = mockDigest(params);
+        return Promise.resolve({ ...digest, history: digest.history.map((p) => ({ ...p, forecast: p.forecast === null ? null : p.total })) });
+      }
+    }
+    renderDigest({ api: new FlatForecastApi() });
+    expect(await screen.findByText('Through Fri, Mar 27: this week is still running, on track for about $12.3k.')).toBeDefined();
+    expect(screen.queryByTestId('forecast-rest')).toBeNull();
+    expect(screen.queryByText(/^Dashed:/)).toBeNull();
+  });
+
   it('steps back and forth a week at a time, and back to the latest', async () => {
     const { api } = renderDigest();
     await screen.findByText('$12.3k');

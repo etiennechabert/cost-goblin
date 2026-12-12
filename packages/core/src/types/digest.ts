@@ -75,8 +75,9 @@ export interface DigestPeriodTotal extends DigestDayRange {
   /** Spend in the period, through the newest day with data. */
   readonly total: Dollars;
   /** For a period still running, the total it is on track for: its spend so
-   *  far plus the run rate for each day left (`forecastPeriod`). Null once it
-   *  is over, and when no day before it has data to read a rate from. */
+   *  far plus the run rate for each day left (`forecastPeriod`). Null for a
+   *  period that is over, and for every period when the workspace has no
+   *  settled day with data. */
   readonly forecast: Dollars | null;
 }
 

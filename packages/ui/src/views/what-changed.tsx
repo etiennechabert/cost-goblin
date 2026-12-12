@@ -192,14 +192,15 @@ function MoverRow({ mover, onEntityClick }: Readonly<{ mover: DigestMover; onEnt
   );
 }
 
-/** One bar per recent period: how the total moved, and a way to jump. */
 /** The bar of one period, as heights in percent of the strip's tallest. A
  *  period still running is drawn in two parts: its spend so far, solid, and
- *  under a dashed outline what the days left add at its run rate. */
+ *  under a dashed outline what the days left add at its run rate. The solid
+ *  part is never under 4%, and the two together never over 100%. */
 function stripBar(period: DigestPeriodTotal, max: number): { actual: number; rest: number } {
   const actual = Math.abs(period.total);
   const rest = period.forecast === null ? 0 : Math.max(0, Math.abs(period.forecast) - actual);
-  return { actual: Math.max(4, (actual / max) * 100), rest: (rest / max) * 100 };
+  const actualHeight = Math.max(4, (actual / max) * 100);
+  return { actual: actualHeight, rest: Math.min((rest / max) * 100, Math.max(0, 100 - actualHeight)) };
 }
 
 function stripLabel(period: DigestPeriodTotal): string {
@@ -208,9 +209,12 @@ function stripLabel(period: DigestPeriodTotal): string {
     : `${period.label}: ${formatDollars(period.total)} so far, on track for about ${formatDollars(period.forecast)}`;
 }
 
+/** One bar per recent period: how the total moved, and a way to jump. */
 function PeriodStrip({ history, selected, noun, onSelect }: Readonly<{ history: readonly DigestPeriodTotal[]; selected: string; noun: string; onSelect: (day: DateString) => void }>) {
   const max = Math.max(1e-9, ...history.map((p) => Math.max(Math.abs(p.total), Math.abs(p.forecast ?? 0))));
-  const running = history.some((p) => p.forecast !== null);
+  // The legend explains the dashed part, so it shows only when one is drawn:
+  // a forecast at or under the spend so far (no spend in the last days) has none.
+  const dashed = history.some((p) => stripBar(p, max).rest > 0);
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-end gap-1.5" aria-label="Recent periods">
@@ -247,7 +251,7 @@ function PeriodStrip({ history, selected, noun, onSelect }: Readonly<{ history: 
           );
         })}
       </div>
-      {running && (
+      {dashed && (
         <p className="text-right text-[11px] text-text-muted">
           Dashed: what the rest of the running {noun} adds at its recent daily rate.
         </p>

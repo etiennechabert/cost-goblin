@@ -113,6 +113,13 @@ describe('digestHistory', () => {
     ]);
   });
 
+  it('forecasts from the newest day with data, not from a newer settled day that has none', () => {
+    // Settled through Saturday, data through Thursday: Friday and Saturday
+    // are not days without spend, and the week has three days left.
+    const history = digestHistory({ days, range, granularity: 'weekly', newestDay: asDateString('2026-12-05') });
+    expect(history.at(-1)).toMatchObject({ label: 'W49 2026', total: 400, forecast: 700 });
+  });
+
   it('keeps a period without data after the first as zero, and has nothing to show without data', () => {
     const gap = days.filter((d) => d.date < '2026-11-23' || d.date > '2026-11-29');
     expect(digestHistory({ days: gap, range, granularity: 'weekly', newestDay: asDateString('2026-12-03') }).map((p) => p.total)).toEqual([700, 0, 400]);
