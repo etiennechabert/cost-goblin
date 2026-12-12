@@ -526,6 +526,22 @@ describe('Commitments', () => {
       expect(usage).toHaveBeenCalledTimes(2);
     });
 
+    // Accounts are shown by name and filtered by id: a blank name is an
+    // unnamed account, and '' would filter on usage with no account at all.
+    it('offers no filter on an account with a blank name', async () => {
+      const { user } = renderCommitments();
+      await loaded();
+      const section = await coverageSection();
+      await user.click(within(section).getByRole('button', { name: 'Account' }));
+      const byAccount = await screen.findByRole('region', { name: 'Coverage by account' });
+      await waitFor(() => { expect(within(byAccount).getByRole('button', { name: 'account-a' })).toBeDefined(); });
+      expect(within(byAccount).getByRole('row', { name: /\(none\)/ })).toBeDefined();
+      expect(within(byAccount).queryByRole('button', { name: '(none)' })).toBeNull();
+      await user.click(within(filterRow()).getByRole('button', { name: 'Account' }));
+      expect(await within(filterRow()).findByRole('checkbox', { name: 'account-a' })).toBeDefined();
+      expect(within(filterRow()).queryByRole('checkbox', { name: '(none)' })).toBeNull();
+    });
+
     it('offers a dimension\'s values with their eligible usage, read under the other filters', async () => {
       const api = new MockCostApi();
       const coverage = vi.spyOn(api, 'queryCommitmentCoverage');

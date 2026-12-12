@@ -19,6 +19,7 @@ import { useCostApi } from '../hooks/use-cost-api.js';
 import { useSeriesColors } from '../hooks/use-palette.js';
 import { useQuery } from '../hooks/use-query.js';
 import { useViewDateRange } from '../hooks/use-view-date-range.js';
+import { filtersEmptyGroup } from '../lib/agg-column.js';
 import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
 import type { SeriesColors } from '../lib/palette.js';
 import { fillRangeBuckets } from '../lib/period-fill.js';
@@ -258,8 +259,12 @@ const ENTITY_COLUMN = 'entity';
 function coverageColumns(dimensionLabel: string, dimensionId: DimensionId | null): readonly TableColumn<CoverageView>[] {
   return [
     // A name is a button that adds it to the usage filters, the group with no
-    // value included.
-    { id: ENTITY_COLUMN, header: dimensionLabel, accessorFn: r => r.entity, cell: v => (v === '' ? EMPTY_VALUE_LABEL : String(v)), truncate: true, dimId: dimensionId, clickable: true, emptyLabel: EMPTY_VALUE_LABEL },
+    // value included where a filter on '' keeps that group. Accounts are
+    // shown by name and filtered by id: one with a blank name is no such group.
+    {
+      id: ENTITY_COLUMN, header: dimensionLabel, accessorFn: r => r.entity, cell: v => (v === '' ? EMPTY_VALUE_LABEL : String(v)), truncate: true,
+      dimId: dimensionId, clickable: true, emptyLabel: dimensionId !== null && filtersEmptyGroup(dimensionId) ? EMPTY_VALUE_LABEL : undefined,
+    },
     { id: 'eligible', header: 'Eligible usage', align: 'right', mono: true, accessorFn: r => r.eligible, cell: dollarsCell },
     { id: 'covered', header: 'Covered', align: 'right', mono: true, accessorFn: r => r.covered, cell: dollarsCell },
     { id: 'onDemand', header: 'On demand', align: 'right', mono: true, accessorFn: r => r.onDemand, cell: dollarsCell },
@@ -490,11 +495,14 @@ export function Commitments() {
         filters: hasFilter(current) ? current : undefined,
         origin: `commitments:filter:${dimensionId}`,
       });
-      return split.rows.map(row => ({
-        value: row.entity,
-        label: row.entity === '' ? EMPTY_VALUE_LABEL : row.entity,
-        count: row.coveredOnDemandCost + row.uncoveredOnDemandCost,
-      }));
+      return split.rows
+        // An account with a blank name: '' would filter on usage with no account.
+        .filter(row => row.entity !== '' || filtersEmptyGroup(dimensionId))
+        .map(row => ({
+          value: row.entity,
+          label: row.entity === '' ? EMPTY_VALUE_LABEL : row.entity,
+          count: row.coveredOnDemandCost + row.uncoveredOnDemandCost,
+        }));
     },
     [api, dateRange.start, dateRange.end],
   );
