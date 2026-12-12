@@ -60,8 +60,8 @@ describe('commitment results', () => {
     );
     expect(coverage).toEqual({
       rows: [
-        { entity: 'Other', usedCost: 64, coveredOnDemandCost: 128, uncoveredOnDemandCost: 0 },
-        { entity: 'Shared', usedCost: 9, coveredOnDemandCost: 18, uncoveredOnDemandCost: 36 },
+        { entity: 'Other', usedCost: 64, coveredOnDemandCost: 128, uncoveredOnDemandCost: 0, spotCost: 0 },
+        { entity: 'Shared', usedCost: 9, coveredOnDemandCost: 18, uncoveredOnDemandCost: 36, spotCost: 0 },
       ],
       entityCount: 2,
     });
@@ -92,7 +92,7 @@ describe('commitment results', () => {
     expect(buildCommitmentList([], new Map())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } });
     const range = { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') };
     expect(emptyCommitmentsResult(range)).toEqual({
-      dateRange: range, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 },
+      dateRange: range, totals: EMPTY_COMMITMENT_TOTALS, spot: { cost: 0, onDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 },
     });
   });
 });

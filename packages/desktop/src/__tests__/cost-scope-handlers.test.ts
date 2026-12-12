@@ -148,7 +148,7 @@ describe('cost-scope:preview', () => {
     expect(excludedSamples.every(r => at(r, 'service') === 'Amazon Elastic Compute Cloud')).toBe(true);
     expect(at(samples[0], 'date')).toMatch(/^2026-02-\d{2}$/);
     expect(at(samples[0], 'tags')).toEqual(expect.any(Object));
-    expect(num(at(result, 'sampleTotalRowCount'))).toBe(1403);
+    expect(num(at(result, 'sampleTotalRowCount'))).toBe(1431);
     expect(list(at(result, 'tagColumns')).map(t => at(t, 'label'))).toEqual(expect.arrayContaining(['Team', 'Environment']));
   });
 

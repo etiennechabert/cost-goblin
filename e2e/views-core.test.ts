@@ -628,12 +628,16 @@ test.describe('Findings', () => {
 // Commitments
 // ---------------------------------------------------------------------------
 test.describe('Commitments', () => {
+  // The usage chart's title when the range has spot usage, as the fixture's has.
+  const USAGE_CHART = 'Eligible usage and spot, at on-demand cost';
+
   test.beforeAll(async () => {
     await navigateToText(page, 'Commitments', 'What your reservations and savings plans cover');
   });
 
   // The synthetic bill has one savings plan: it covers EC2 usage every day
-  // and leaves a part unused.
+  // and leaves a part unused. It has spot instance hours every day too, at a
+  // third of their list price.
   test('shows what the fixture\'s savings plan covered, saved and left unused', async () => {
     for (const label of ['Effective savings rate', 'Net savings', 'Coverage', 'Utilization', 'Unused commitment']) {
       await expect(page.getByRole('group', { name: label })).toBeVisible();
@@ -641,7 +645,11 @@ test.describe('Commitments', () => {
     await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
     await expect(page.getByRole('group', { name: 'Unused commitment' })).toContainText('Across 1 commitment');
     await expect(page.getByRole('table', { name: 'Commitments by type' }).getByRole('row', { name: /^SavingsPlan/ })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).toContainText('Covered: SavingsPlan');
+    const usage = page.getByRole('region', { name: USAGE_CHART });
+    await expect(usage).toContainText('Covered: SavingsPlan');
+    await expect(usage).toContainText('Spot, at list price');
+    await expect(page.getByRole('group', { name: 'Spot usage' })).toContainText('66.7% under its on-demand price');
+    await expect(page.getByRole('region', { name: 'Coverage by service' }).getByRole('columnheader', { name: /Spot cost/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Commitment cost' })).toContainText('Unused');
     await screenshot(page, 'commitments');
   });
@@ -659,7 +667,7 @@ test.describe('Commitments', () => {
     // The figures read under no filter stay on screen, marked busy, until the
     // filtered ones are in: what follows is of those.
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).toContainText('Covered: SavingsPlan');
+    await expect(page.getByRole('region', { name: USAGE_CHART })).toContainText('Covered: SavingsPlan');
     await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Unused commitment' })).toHaveText(unused);
     await expect(page.getByRole('region', { name: '1 commitment', exact: true })).toContainText('Those that paid for the usage the filters keep');

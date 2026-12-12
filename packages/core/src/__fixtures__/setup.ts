@@ -15,8 +15,9 @@ const SYNTHETIC_DIR = join(__dirname, 'synthetic');
  *  only notices a missing file, so a generator change that rewrites files a
  *  tree already has (a column added, values changed) bumps this, and a tree
  *  stamped otherwise is rebuilt instead of served stale.
- *  2: GCP rows name multi-region and global locations in x_Location. */
-const TREE_VERSION = '2';
+ *  2: GCP rows name multi-region and global locations in x_Location.
+ *  3: a row of spot usage a day. */
+const TREE_VERSION = '3';
 const TREE_VERSION_FILE = join(SYNTHETIC_DIR, '.tree-version');
 
 type FixtureConfig = FocusFixtureConfig;

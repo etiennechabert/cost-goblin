@@ -6,9 +6,11 @@ import type {
   CommitmentTotals,
   CommitmentTypeTotals,
   CommitmentsResult,
+  SpotUsage,
 } from '../types/commitments.js';
 import type { DateRange } from '../types/query.js';
 import { asDateString, asDollars, asEntityRef } from '../types/branded.js';
+import { NO_SPOT_USAGE } from './metrics.js';
 import { commitmentOffer } from './offer.js';
 
 /** A result row as DuckDB hands it back. */
@@ -62,8 +64,18 @@ function addSeriesRow(into: MutableTotals, kind: string, effective: number, cont
   }
 }
 
+interface MutableSpot {
+  cost: number;
+  onDemandCost: number;
+}
+
+function toSpot(s: MutableSpot): SpotUsage {
+  return { cost: asDollars(s.cost), onDemandCost: asDollars(s.onDemandCost) };
+}
+
 interface SeriesBucket {
   readonly totals: MutableTotals;
+  readonly spot: MutableSpot;
   readonly coveredByType: Map<string, number>;
 }
 
@@ -76,22 +88,30 @@ function typeLabel(raw: unknown): string {
 }
 
 /** The series, totals and per-type totals of `buildCommitmentSeriesQuery`'s rows. */
-export function buildCommitmentSeries(rows: readonly QueryRow[]): Pick<CommitmentsResult, 'totals' | 'byType' | 'series'> {
+export function buildCommitmentSeries(rows: readonly QueryRow[]): Pick<CommitmentsResult, 'totals' | 'spot' | 'byType' | 'series'> {
   const totals = emptyTotals();
+  const spot: MutableSpot = { cost: 0, onDemandCost: 0 };
   const byType = new Map<string, MutableTotals>();
   const buckets = new Map<string, SeriesBucket>();
   for (const row of rows) {
     const kind = str(row['kind']);
     const effective = num(row['effective_cost']);
     const contracted = num(row['contracted_cost']);
-    addSeriesRow(totals, kind, effective, contracted);
-
     const date = str(row['bucket']);
     let bucket = buckets.get(date);
     if (bucket === undefined) {
-      bucket = { totals: emptyTotals(), coveredByType: new Map() };
+      bucket = { totals: emptyTotals(), spot: { cost: 0, onDemandCost: 0 }, coveredByType: new Map() };
       buckets.set(date, bucket);
     }
+    if (kind === 'spot') {
+      // Its contracted cost is its on-demand worth; it is no commitment's.
+      for (const sums of [spot, bucket.spot]) {
+        sums.cost += effective;
+        sums.onDemandCost += contracted;
+      }
+      continue;
+    }
+    addSeriesRow(totals, kind, effective, contracted);
     addSeriesRow(bucket.totals, kind, effective, contracted);
 
     if (kind === 'ondemand') continue;
@@ -110,12 +130,13 @@ export function buildCommitmentSeries(rows: readonly QueryRow[]): Pick<Commitmen
     .map(([date, bucket]) => ({
       date: asDateString(date),
       ...toTotals(bucket.totals),
+      spot: toSpot(bucket.spot),
       coveredByType: Object.fromEntries([...bucket.coveredByType].map(([type, cost]) => [type, asDollars(cost)])),
     }));
   const types: CommitmentTypeTotals[] = [...byType.entries()]
     .map(([type, t]) => ({ type, ...toTotals(t) }))
     .sort((a, b) => (b.usedCost + b.unusedCost) - (a.usedCost + a.unusedCost) || a.type.localeCompare(b.type));
-  return { totals: toTotals(totals), byType: types, series };
+  return { totals: toTotals(totals), spot: toSpot(spot), byType: types, series };
 }
 
 const NO_ENDED_UNUSED: CommitmentsResult['endedUnused'] = { cost: asDollars(0), count: 0, ofCost: asDollars(0) };
@@ -171,13 +192,14 @@ export function buildCommitmentCoverage(
   rows: readonly QueryRow[],
   entityName: (entity: string) => string = e => e,
 ): Pick<CommitmentCoverageResult, 'rows' | 'entityCount'> {
-  const merged = new Map<string, { used: number; covered: number; uncovered: number }>();
+  const merged = new Map<string, { used: number; covered: number; uncovered: number; spot: number }>();
   for (const row of rows) {
     const entity = entityName(str(row['entity']));
-    const sums = merged.get(entity) ?? { used: 0, covered: 0, uncovered: 0 };
+    const sums = merged.get(entity) ?? { used: 0, covered: 0, uncovered: 0, spot: 0 };
     sums.used += num(row['used_cost']);
     sums.covered += num(row['covered_cost']);
     sums.uncovered += num(row['uncovered_cost']);
+    sums.spot += num(row['spot_cost']);
     merged.set(entity, sums);
   }
   const coverage = [...merged.entries()]
@@ -187,6 +209,7 @@ export function buildCommitmentCoverage(
       usedCost: asDollars(sums.used),
       coveredOnDemandCost: asDollars(sums.covered),
       uncoveredOnDemandCost: asDollars(sums.uncovered),
+      spotCost: asDollars(sums.spot),
     }));
   // The query counts what it grouped, before its cap. When it returned every
   // group, the count is of the rows shown, which a shared name has merged.
@@ -196,5 +219,5 @@ export function buildCommitmentCoverage(
 
 /** What a commitments query answers when there is nothing to read. */
 export function emptyCommitmentsResult(dateRange: DateRange): CommitmentsResult {
-  return { dateRange, totals: toTotals(emptyTotals()), byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED };
+  return { dateRange, totals: toTotals(emptyTotals()), spot: NO_SPOT_USAGE, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED };
 }

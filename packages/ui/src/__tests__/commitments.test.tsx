@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_COMMITMENT_TOTALS, asDateString, asDollars } from '@costgoblin/core/browser';
+import { EMPTY_COMMITMENT_TOTALS, NO_SPOT_USAGE, asDateString, asDollars } from '@costgoblin/core/browser';
 import type { CommitmentsResult } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
@@ -25,6 +25,9 @@ function renderCommitments(api = new MockCostApi()) {
     ),
   };
 }
+
+/** The usage chart's title when the range has spot usage, as the mock's has. */
+const USAGE_CHART = 'Eligible usage and spot, at on-demand cost';
 
 /** The tile headed `label`: its value and detail line. */
 function tile(label: string): HTMLElement {
@@ -169,10 +172,10 @@ describe('Commitments', () => {
     await waitFor(() => { expect(within(section).getByText('Amazon Elastic Compute Cloud')).toBeDefined(); });
     const ec2 = within(section).getByRole('row', { name: /Amazon Elastic Compute Cloud/ });
     // 9k covered of 12k eligible, bought for 5k.
-    expect(within(ec2).getAllByRole('cell').map(c => c.textContent)).toEqual(['Amazon Elastic Compute Cloud', '$12.0k', '$9.0k', '$3.0k', '75.0%', '$4.0k']);
+    expect(within(ec2).getAllByRole('cell').map(c => c.textContent)).toEqual(['Amazon Elastic Compute Cloud', '$12.0k', '$9.0k', '$3.0k', '75.0%', '$4.0k', '$1.2k']);
     // Usage with no value for the dimension is a group of its own, never covered here.
     const none = within(section).getByRole('row', { name: /\(none\)/ });
-    expect(within(none).getAllByRole('cell').map(c => c.textContent)).toEqual(['(none)', '$200.00', '$0.00', '$200.00', '0.0%', '$0.00']);
+    expect(within(none).getAllByRole('cell').map(c => c.textContent)).toEqual(['(none)', '$200.00', '$0.00', '$200.00', '0.0%', '$0.00', '$0.00']);
 
     await user.click(within(section).getByRole('button', { name: 'Team' }));
     const byTeam = await screen.findByRole('region', { name: 'Coverage by team' });
@@ -363,13 +366,80 @@ describe('Commitments', () => {
     expect(within(plan).getByText('$0.00').className).not.toContain('text-negative');
   });
 
+  // Spot usage is no commitment's and no gap in coverage: it is shown beside
+  // the figures, and only where there is some.
+  describe('spot usage', () => {
+    const withoutSpot = (base: CommitmentsResult): CommitmentsResult => ({ ...base, spot: NO_SPOT_USAGE, series: base.series.map(p => ({ ...p, spot: NO_SPOT_USAGE })) });
+
+    it('gives what spot usage cost in a tile, a series at list price and a column of the split', async () => {
+      renderCommitments();
+      await loaded();
+      expect(within(tile('Spot usage')).getByText('$1.2k')).toBeDefined();
+      expect(within(tile('Spot usage')).getByText(/^60\.0% under its on-demand price of \$3\.0k\. No commitment can cover it/)).toBeDefined();
+      // The other figures are those of the usage a commitment can cover.
+      expect(within(tile('Coverage')).getByText('74.0%')).toBeDefined();
+      const chart = screen.getByRole('region', { name: USAGE_CHART });
+      expect(within(chart).getByText('Spot, at list price')).toBeDefined();
+      // 7.4k covered, 2.6k on demand and 1.5k of spot at list price a day.
+      expect(within(chart).getAllByText('$11.5k').length).toBeGreaterThan(0);
+      const section = screen.getByRole('region', { name: 'Coverage by service' });
+      expect(await within(section).findByRole('columnheader', { name: /Spot cost/ })).toBeDefined();
+      expect(within(section).getByText(/Spot cost is what the spot usage there was billed/)).toBeDefined();
+    });
+
+    it('shows no tile, series or column for usage with no spot', async () => {
+      const api = withOverview(withoutSpot);
+      vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation((params) => {
+        const base = mockCommitmentCoverageResult(params.dateRange, params.groupBy, params.filters, params.plan);
+        return Promise.resolve({ ...base, rows: base.rows.map(row => ({ ...row, spotCost: asDollars(0) })) });
+      });
+      renderCommitments(api);
+      await loaded();
+      expect(screen.queryByRole('group', { name: 'Spot usage' })).toBeNull();
+      const chart = screen.getByRole('region', { name: 'Eligible usage, at on-demand cost' });
+      expect(within(chart).queryByText('Spot, at list price')).toBeNull();
+      const section = screen.getByRole('region', { name: 'Coverage by service' });
+      await waitFor(() => { expect(within(section).getByText('Amazon Elastic Compute Cloud')).toBeDefined(); });
+      expect(within(section).queryByRole('columnheader', { name: /Spot cost/ })).toBeNull();
+    });
+
+    it('says nothing of a discount for spot lines that list no price above what they cost', async () => {
+      renderCommitments(withOverview(base => ({ ...base, spot: { cost: asDollars(128), onDemandCost: asDollars(128) } })));
+      await loaded();
+      expect(within(tile('Spot usage')).getByText('No commitment can cover it, so it is in no other figure here.')).toBeDefined();
+    });
+
+    it('shows spot usage alone under a filter, and a period with no commitment without one', async () => {
+      const spotOnly = (params: { dateRange: CommitmentsResult['dateRange'] }): CommitmentsResult => ({
+        dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, spot: { cost: asDollars(40), onDemandCost: asDollars(100) }, byType: [],
+        series: [{ date: asDateString('2026-03-01'), ...EMPTY_COMMITMENT_TOTALS, spot: { cost: asDollars(40), onDemandCost: asDollars(100) }, coveredByType: {} }],
+        commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED,
+      });
+      const api = new MockCostApi();
+      const whole = api.queryCommitments.bind(api);
+      const overview = vi.spyOn(api, 'queryCommitments').mockImplementation(params => (params.filters === undefined ? whole(params) : Promise.resolve(spotOnly(params))));
+      const { user, unmount } = renderCommitments(api);
+      await loaded();
+      const section = screen.getByRole('region', { name: 'Coverage by service' });
+      await user.click(await within(section).findByRole('button', { name: 'Amazon Elastic Compute Cloud' }));
+      await waitFor(() => { expect(within(tile('Spot usage')).getByText('$40.00')).toBeDefined(); });
+      expect(screen.queryByText('No commitment usage matches these filters')).toBeNull();
+      unmount();
+
+      overview.mockImplementation(params => Promise.resolve(spotOnly(params)));
+      renderCommitments(api);
+      expect(await screen.findByText('No commitments in this period')).toBeDefined();
+      expect(screen.queryByRole('group', { name: 'Spot usage' })).toBeNull();
+    });
+  });
+
   // The bars sit side by side with only the ends of the axis labelled: a day
   // left out would close the gap it should leave.
   it('gives every day of the range a bar, an empty one where nothing was read', async () => {
     renderCommitments();
     await loaded();
     // The mock answers two days of March, for the range Feb 16 to Mar 18.
-    for (const title of ['Eligible usage, at on-demand cost', 'Commitment cost']) {
+    for (const title of [USAGE_CHART, 'Commitment cost']) {
       const chart = screen.getByRole('region', { name: title });
       expect(within(chart).getByText('Feb 16')).toBeDefined();
       expect(within(chart).getByText('Mar 18')).toBeDefined();
@@ -456,7 +526,7 @@ describe('Commitments', () => {
   it('says the hourly files hold nothing, not that the period has no commitment', async () => {
     const api = new HourlyApi();
     vi.spyOn(api, 'queryCommitments').mockImplementation(params => Promise.resolve(params.granularity === 'hourly'
-      ? { dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED }
+      ? { dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, spot: NO_SPOT_USAGE, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED }
       : mockCommitmentsResult(params.dateRange)));
     const { user } = renderCommitments(api);
     await loaded();
@@ -532,8 +602,8 @@ describe('Commitments', () => {
       expect(within(tile('Utilization')).getByText('95.2%')).toBeDefined();
       expect(within(tile('Unused commitment')).getByText('$200.00')).toBeDefined();
       expect(within(screen.getByRole('table', { name: 'Commitments by type' })).queryByRole('row', { name: /^Savings Plan/ })).toBeNull();
-      // Both charts: 2.9k covered and 1k on demand a day, 2k used and 100 unused.
-      expect(within(screen.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).getByText('$3.9k')).toBeDefined();
+      // Both charts: 2.9k covered, 1k on demand and 500 of spot a day, 2k used and 100 unused.
+      expect(within(screen.getByRole('region', { name: USAGE_CHART })).getByText('$4.4k')).toBeDefined();
       expect(within(screen.getByRole('region', { name: 'Commitment cost' })).getByText('$2.1k')).toBeDefined();
       expect(screen.getByRole('region', { name: '1 commitment' })).toBeDefined();
       expect(screen.getByText(/Those that paid for the usage the filters keep, with their whole figures\./)).toBeDefined();
@@ -718,7 +788,7 @@ describe('Commitments', () => {
       let answer: () => void = () => undefined;
       vi.spyOn(api, 'queryCommitments').mockImplementation((params) => {
         if (params.filters !== undefined) {
-          return Promise.resolve({ dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED });
+          return Promise.resolve({ dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, spot: NO_SPOT_USAGE, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED });
         }
         unfiltered += 1;
         // The read after the filter is cleared is held back.
@@ -748,8 +818,9 @@ describe('Commitments', () => {
         : Promise.resolve({
           dateRange: params.dateRange,
           totals: { ...EMPTY_COMMITMENT_TOTALS, uncoveredOnDemandCost: asDollars(500) },
+          spot: NO_SPOT_USAGE,
           byType: [],
-          series: [{ date: asDateString('2026-03-01'), ...EMPTY_COMMITMENT_TOTALS, uncoveredOnDemandCost: asDollars(500), coveredByType: {} }],
+          series: [{ date: asDateString('2026-03-01'), ...EMPTY_COMMITMENT_TOTALS, uncoveredOnDemandCost: asDollars(500), spot: NO_SPOT_USAGE, coveredByType: {} }],
           commitments: [],
           commitmentCount: 0,
           endedUnused: NO_ENDED_UNUSED,
@@ -940,7 +1011,7 @@ describe('Commitments', () => {
     });
 
     it('offers nothing where the period has no commitment', async () => {
-      renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED })));
+      renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, spot: NO_SPOT_USAGE, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED })));
       await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
       expect(screen.queryByRole('note', { name: 'Hourly view' })).toBeNull();
     });
@@ -953,7 +1024,7 @@ describe('Commitments', () => {
     expect(within(pointer).getByRole('link', { name: 'SP Autopilot on GitHub' }).getAttribute('href')).toBe('https://github.com/etiennechabert/terraform-aws-sp-autopilot');
     expect(within(pointer).getByRole('link', { name: 'Try its simulator' }).getAttribute('href')).toBe('https://etiennechabert.github.io/terraform-aws-sp-autopilot/');
     cleanup();
-    renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED })));
+    renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, spot: NO_SPOT_USAGE, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED })));
     await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
     expect(screen.getByRole('complementary', { name: 'SP Autopilot' })).toBeDefined();
     expect(screen.queryByRole('group', { name: 'Filter usage' })).toBeNull();

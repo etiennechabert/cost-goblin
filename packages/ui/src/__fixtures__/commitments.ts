@@ -55,19 +55,23 @@ export const MOCK_ENDED_RESERVATION: CommitmentRow = {
   endsAt: '2026-03-10 12:16',
 };
 
+const MOCK_DAY_SPOT = { cost: asDollars(600), onDemandCost: asDollars(1500) };
+
 function hasValues(filters: FilterMap | undefined): boolean {
   return Object.values(filters ?? {}).some(values => values !== undefined && values.length > 0);
 }
 
 /** What any filter keeps of `mockCommitmentsResult`: the reservation, its
- *  usage and a tenth of the unused cost. 74.4% coverage, 95.2% utilization. */
+ *  usage, a tenth of the unused cost and a third of the spot usage. 74.4%
+ *  coverage, 95.2% utilization. */
 function mockFilteredCommitmentsResult(dateRange: DateRange, dates: readonly [string, string]): CommitmentsResult {
   const point = { usedCost: asDollars(2000), unusedCost: asDollars(100), coveredOnDemandCost: asDollars(2900), uncoveredOnDemandCost: asDollars(1000) };
   return {
     dateRange,
     totals: { usedCost: asDollars(4000), unusedCost: asDollars(200), coveredOnDemandCost: asDollars(5800), uncoveredOnDemandCost: asDollars(2000) },
     byType: [{ type: 'Reservation', usedCost: asDollars(4000), unusedCost: asDollars(200), coveredOnDemandCost: asDollars(5800), uncoveredOnDemandCost: asDollars(0) }],
-    series: dates.map(date => ({ date: asDateString(date), ...point, coveredByType: { Reservation: asDollars(2900) } })),
+    spot: { cost: asDollars(400), onDemandCost: asDollars(1000) },
+    series: dates.map(date => ({ date: asDateString(date), ...point, spot: { cost: asDollars(200), onDemandCost: asDollars(500) }, coveredByType: { Reservation: asDollars(2900) } })),
     commitments: [MOCK_RESERVATION],
     commitmentCount: 1,
     endedUnused: { cost: asDollars(0), count: 0, ofCost: asDollars(0) },
@@ -88,15 +92,19 @@ export function mockCommitmentsResult(dateRange: DateRange, granularity?: Granul
       { type: 'Savings Plan', usedCost: asDollars(5000), unusedCost: asDollars(1000), coveredOnDemandCost: asDollars(9000), uncoveredOnDemandCost: asDollars(0) },
       { type: 'Reservation', usedCost: asDollars(4000), unusedCost: asDollars(0), coveredOnDemandCost: asDollars(5800), uncoveredOnDemandCost: asDollars(0) },
     ],
+    // Spot usage at 40% of its on-demand price, half of it each day.
+    spot: { cost: asDollars(1200), onDemandCost: asDollars(3000) },
     series: [
       {
         date: asDateString(first),
         usedCost: asDollars(4500), unusedCost: asDollars(300), coveredOnDemandCost: asDollars(7400), uncoveredOnDemandCost: asDollars(2600),
+        spot: MOCK_DAY_SPOT,
         coveredByType: { 'Savings Plan': asDollars(4500), Reservation: asDollars(2900) },
       },
       {
         date: asDateString(second),
         usedCost: asDollars(4500), unusedCost: asDollars(700), coveredOnDemandCost: asDollars(7400), uncoveredOnDemandCost: asDollars(2600),
+        spot: MOCK_DAY_SPOT,
         coveredByType: { 'Savings Plan': asDollars(4500), Reservation: asDollars(2900) },
       },
     ],
@@ -120,12 +128,13 @@ export function mockCommitmentCoverageResult(dateRange: DateRange, groupBy: stri
   const names = groupBy === 'service'
     ? ['Amazon Elastic Compute Cloud', 'Amazon Relational Database Service', '']
     : [`${groupBy}-a`, `${groupBy}-b`, ''];
-  const sums: readonly (readonly [used: number, covered: number, uncovered: number])[] = [[5000, 9000, 3000], [4000, 5800, 2000], [0, 0, 200]];
+  // The first entity has all the spot usage.
+  const sums: readonly (readonly [used: number, covered: number, uncovered: number, spot: number])[] = [[5000, 9000, 3000, 1200], [4000, 5800, 2000, 0], [0, 0, 200, 0]];
   const kept = Object.entries(filters).find(([id, values]) => id === groupBy && values !== undefined && values.length > 0)?.[1];
   const rows = names
     .map((name, i) => {
-      const [used, covered, uncovered] = sums[i] ?? [0, 0, 0];
-      return { entity: asEntityRef(name), usedCost: asDollars(used), coveredOnDemandCost: asDollars(covered), uncoveredOnDemandCost: asDollars(uncovered) };
+      const [used, covered, uncovered, spot] = sums[i] ?? [0, 0, 0, 0];
+      return { entity: asEntityRef(name), usedCost: asDollars(used), coveredOnDemandCost: asDollars(covered), uncoveredOnDemandCost: asDollars(uncovered), spotCost: asDollars(spot) };
     })
     .filter(row => kept === undefined || kept.some(value => String(value) === String(row.entity)))
     .filter(row => plan === undefined || MOCK_PLAN_SERVICES[plan].includes(row.entity));

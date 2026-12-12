@@ -270,8 +270,8 @@ describe('GCP Pricing Category takes the FOCUS casing', () => {
     ] });
     const rows = await rowsOf(`SELECT DISTINCT provider, pricing_category FROM ${source} ORDER BY 1, 2`);
     expect(rows.map(r => [r['provider'], r['pricing_category']])).toEqual([
-      [FIXTURE_PROVIDER_NAME, ''], [FIXTURE_PROVIDER_NAME, 'Committed'], [FIXTURE_PROVIDER_NAME, 'Standard'],
-      [FIXTURE_GCP_PROVIDER_NAME, ''], [FIXTURE_GCP_PROVIDER_NAME, 'Committed'], [FIXTURE_GCP_PROVIDER_NAME, 'Standard'],
+      [FIXTURE_PROVIDER_NAME, ''], [FIXTURE_PROVIDER_NAME, 'Committed'], [FIXTURE_PROVIDER_NAME, 'Dynamic'], [FIXTURE_PROVIDER_NAME, 'Standard'],
+      [FIXTURE_GCP_PROVIDER_NAME, ''], [FIXTURE_GCP_PROVIDER_NAME, 'Committed'], [FIXTURE_GCP_PROVIDER_NAME, 'Dynamic'], [FIXTURE_GCP_PROVIDER_NAME, 'Standard'],
     ]);
   });
 
