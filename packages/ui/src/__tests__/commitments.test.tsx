@@ -403,6 +403,22 @@ describe('Commitments', () => {
       expect(within(section).queryByRole('columnheader', { name: /Spot cost/ })).toBeNull();
     });
 
+    // The column is there only while a row has spot usage: a sort left on it
+    // would order the rows by nothing, with no header saying so.
+    it('goes back to the default order when the split sorted by spot cost has no spot usage left', async () => {
+      const { user } = renderCommitments();
+      await loaded();
+      const section = screen.getByRole('region', { name: 'Coverage by service' });
+      await user.click(await within(section).findByRole('button', { name: /Spot cost/ }));
+      expect(within(section).getByRole('columnheader', { name: /Spot cost/ }).textContent).toMatch(/[↑↓]/);
+      // The database service has no spot usage: filtered to it, the split has none.
+      await user.click(within(section).getByRole('button', { name: 'Amazon Relational Database Service' }));
+      await waitFor(() => {
+        expect(within(section).queryByRole('columnheader', { name: /Spot cost/ })).toBeNull();
+        expect(within(section).getByRole('columnheader', { name: /Eligible usage/ }).textContent).toContain('↓');
+      });
+    });
+
     it('says nothing of a discount for spot lines that list no price above what they cost', async () => {
       renderCommitments(withOverview(base => ({ ...base, spot: { cost: asDollars(128), onDemandCost: asDollars(128) } })));
       await loaded();
@@ -707,7 +723,7 @@ describe('Commitments', () => {
       expect(within(filterRow()).queryByRole('checkbox', { name: '(none)' })).toBeNull();
     });
 
-    it('offers a dimension\'s values with their eligible usage, read under the other filters', async () => {
+    it('offers a dimension\'s values with the usage a filter on them keeps, read under the other filters', async () => {
       const api = new MockCostApi();
       const coverage = vi.spyOn(api, 'queryCommitmentCoverage');
       const overview = vi.spyOn(api, 'queryCommitments');
@@ -718,9 +734,10 @@ describe('Commitments', () => {
       await waitFor(() => {
         expect(coverage).toHaveBeenLastCalledWith({ dateRange, groupBy: 'tag_team', origin: 'commitments:filter:tag_team' });
       });
-      // A value is listed with its eligible usage: 9k covered and 3k on demand.
+      // A value is listed with its eligible usage, 9k covered and 3k on demand,
+      // and what its spot usage cost: one that runs on spot alone is not at $0.
       const value = await within(filterRow()).findByRole('checkbox', { name: 'tag_team-a' });
-      expect(within(filterRow()).getByText('$12.0k')).toBeDefined();
+      expect(within(filterRow()).getByText('$13.2k')).toBeDefined();
       await user.click(within(filterRow()).getByRole('checkbox', { name: 'tag_team-b' }));
       await user.click(within(filterRow()).getByRole('checkbox', { name: '(none)' }));
       expect(value).toHaveProperty('checked', true);

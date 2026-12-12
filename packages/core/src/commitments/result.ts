@@ -187,7 +187,9 @@ export function buildCommitmentList(
 /** The coverage rows of `buildCommitmentCoverageQuery`'s rows and how many
  *  entities the split has. `entityName` renames an entity for display (an
  *  account id to its name); entities that come out with one name are summed
- *  into one row. Most eligible usage first. */
+ *  into one row. Most eligible usage first, then most spot cost, as the query
+ *  orders them: an entity with spot usage alone comes before one with nothing
+ *  (the entity of a plan's own unused line). */
 export function buildCommitmentCoverage(
   rows: readonly QueryRow[],
   entityName: (entity: string) => string = e => e,
@@ -203,7 +205,7 @@ export function buildCommitmentCoverage(
     merged.set(entity, sums);
   }
   const coverage = [...merged.entries()]
-    .sort(([a, x], [b, y]) => (y.covered + y.uncovered) - (x.covered + x.uncovered) || a.localeCompare(b))
+    .sort(([a, x], [b, y]) => (y.covered + y.uncovered) - (x.covered + x.uncovered) || y.spot - x.spot || a.localeCompare(b))
     .map(([entity, sums]): CommitmentCoverageRow => ({
       entity: asEntityRef(entity),
       usedCost: asDollars(sums.used),

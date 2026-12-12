@@ -93,10 +93,15 @@ const SPOT_USAGE_SQL = `charge_category = 'Usage' AND ${SPOT_ROW_SQL}`;
 /** `KIND_SQL` over rows that may be spot usage: theirs is 'spot'. */
 const KIND_OR_SPOT_SQL = `CASE WHEN ${SPOT_ROW_SQL} THEN 'spot' ELSE ${KIND_SQL} END`;
 
-/** What a usage row is worth on demand, where spot rows are read: a spot
- *  row's contracted cost is its spot price, so its on-demand worth is the
- *  list price. Never under what it cost: AWS lists no price for Fargate Spot. */
-const ON_DEMAND_OR_SPOT_SQL = `CASE WHEN ${SPOT_ROW_SQL} THEN GREATEST(list_cost, effective_cost) ELSE contracted_cost END`;
+/** A spot row's on-demand worth: its list price, its contracted cost being
+ *  the spot price. Never nearer zero than what it cost: AWS lists no price
+ *  for Fargate Spot. A row a correction took below zero is worth its list
+ *  price below zero, and so takes back all that the row it corrects added:
+ *  the greater of the two would leave the difference standing as usage. */
+const SPOT_ON_DEMAND_SQL = `CASE WHEN effective_cost < 0 THEN LEAST(list_cost, effective_cost) ELSE GREATEST(list_cost, effective_cost) END`;
+
+/** What a usage row is worth on demand, where spot rows are read. */
+const ON_DEMAND_OR_SPOT_SQL = `CASE WHEN ${SPOT_ROW_SQL} THEN ${SPOT_ON_DEMAND_SQL} ELSE contracted_cost END`;
 
 /** What makes on-demand usage "the kind a commitment covers": the same
  *  provider, service, operation and pricing unit as usage one covered. On AWS

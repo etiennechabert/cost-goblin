@@ -307,12 +307,14 @@ function rateCell(v: unknown): string {
 }
 
 const ENTITY_COLUMN = 'entity';
+const SPOT_COLUMN = 'spot';
+const DEFAULT_COVERAGE_SORTING: SortingState = [{ id: 'eligible', desc: true }];
 
 function coverageColumns(dimensionLabel: string, dimensionId: DimensionId | null, withSpot: boolean): readonly TableColumn<CoverageView>[] {
   // What the spot usage cost, beside the columns it is in none of. Shown
   // only when a row has some.
   const spot: readonly TableColumn<CoverageView>[] = withSpot
-    ? [{ id: 'spot', header: 'Spot cost', align: 'right', mono: true, accessorFn: r => r.spot, cell: dollarsCell }]
+    ? [{ id: SPOT_COLUMN, header: 'Spot cost', align: 'right', mono: true, accessorFn: r => r.spot, cell: dollarsCell }]
     : [];
   return [
     // A name is a button that adds it to the usage filters, the group with no
@@ -807,7 +809,7 @@ export function Commitments() {
   // Ended commitments are left out of the list until asked for: nothing can
   // be done about them. Their cost stays in the period's figures.
   const [showEnded, setShowEnded] = useState(false);
-  const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
+  const [coverageSorting, setCoverageSorting] = useState<SortingState>(DEFAULT_COVERAGE_SORTING);
   const [commitmentSorting, setCommitmentSorting] = useState<SortingState>([{ id: 'unused', desc: true }]);
 
   const hourlyRetentionDays = useHourlyRetentionDays();
@@ -883,8 +885,10 @@ export function Commitments() {
   const overview = shown?.data ?? null;
 
   const getFilterValues = useCallback(
-    // A dimension's values are its entities with eligible usage, under the
-    // other filters: the coverage split by it, each with that usage.
+    // A dimension's values are its entities with eligible or spot usage, under
+    // the other filters: the coverage split by it. Each comes with the usage
+    // a filter on it keeps: its eligible usage and what its spot usage cost,
+    // so that an entity that runs on spot alone is not listed at nothing.
     async (dimensionId: DimensionId, current: FilterMap) => {
       const split = await api.queryCommitmentCoverage({
         dateRange: { start: dateRange.start, end: dateRange.end },
@@ -898,7 +902,7 @@ export function Commitments() {
         .map(row => ({
           value: row.entity,
           label: row.entity === '' ? EMPTY_VALUE_LABEL : row.entity,
-          count: row.coveredOnDemandCost + row.uncoveredOnDemandCost,
+          count: row.coveredOnDemandCost + row.uncoveredOnDemandCost + row.spotCost,
         }));
     },
     [api, dateRange.start, dateRange.end],
@@ -942,6 +946,13 @@ export function Commitments() {
   const groupLabel = dimensions.find(d => getDimensionId(d) === groupBy)?.label ?? 'Group';
   const coverageHasSpot = coverageQuery.status === 'success' && coverageQuery.data !== null && coverageQuery.data.rows.some(row => row.spotCost !== 0);
   const coverageCols = useMemo(() => coverageColumns(groupLabel, groupBy, coverageHasSpot), [groupLabel, groupBy, coverageHasSpot]);
+  // The spot column is left out while no row has spot usage: a sort by it
+  // then has no column to go by, and would leave the rows in no order any
+  // header shows. The table goes by its default until the column is back.
+  const shownCoverageSorting = useMemo(
+    () => (coverageHasSpot || coverageSorting.every(sort => sort.id !== SPOT_COLUMN) ? coverageSorting : DEFAULT_COVERAGE_SORTING),
+    [coverageSorting, coverageHasSpot],
+  );
   const addCoverageFilter = useCallback((_row: CoverageView, columnId: string, value: unknown) => {
     if (columnId !== ENTITY_COLUMN || groupBy === null || typeof value !== 'string') return;
     const picked = asTagValue(value);
@@ -1045,7 +1056,7 @@ export function Commitments() {
                 <DataTable<CoverageView>
                   data={coverageRows}
                   columns={coverageCols}
-                  sorting={coverageSorting}
+                  sorting={shownCoverageSorting}
                   onSortingChange={setCoverageSorting}
                   onCellClick={addCoverageFilter}
                   loading={coverageQuery.status === 'loading' || coverageQuery.status === 'idle'}

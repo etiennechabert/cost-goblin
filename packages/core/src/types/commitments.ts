@@ -35,9 +35,10 @@ export interface CommitmentTypeTotals extends CommitmentTotals {
 export interface SpotUsage {
   /** What the spot usage was billed, amortized (EffectiveCost). */
   readonly cost: Dollars;
-  /** The same usage at the provider's on-demand list price (ListCost), and
-   *  never less than `cost`: a provider that lists no price for a spot line
-   *  counts it at what it cost. */
+  /** The same usage at the provider's on-demand list price (ListCost). A
+   *  line never counts nearer zero than it cost: a provider that lists no
+   *  price for a spot line counts it at what it cost, and a line a correction
+   *  took below zero takes back the list price of the line it corrects. */
   readonly onDemandCost: Dollars;
 }
 

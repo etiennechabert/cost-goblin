@@ -43,10 +43,22 @@ describe('commitment results', () => {
 
   it('ignores a kind it does not know and a cost that is no number', () => {
     const { totals: t } = buildCommitmentSeries([
-      { bucket: '2026-01-05', kind: 'spot', commitment_type: '', effective_cost: 4, contracted_cost: 6 },
+      { bucket: '2026-01-05', kind: 'credit', commitment_type: '', effective_cost: 4, contracted_cost: 6 },
       { bucket: '2026-01-05', kind: 'used', commitment_type: 'Reservation', effective_cost: null, contracted_cost: Number.NaN },
     ]);
     expect(t).toEqual(EMPTY_COMMITMENT_TOTALS);
+  });
+
+  // The query orders by spot cost what has no eligible usage, and cuts at its
+  // cap in that order: the rows keep it.
+  it('lists entities with spot usage alone by what it cost, ahead of one with no usage', () => {
+    const coverage = buildCommitmentCoverage([
+      { entity: 'compute', used_cost: 4, covered_cost: 8, uncovered_cost: 0, spot_cost: 0, entity_count: 4 },
+      { entity: 'zeta', used_cost: 0, covered_cost: 0, uncovered_cost: 0, spot_cost: 7, entity_count: 4 },
+      { entity: 'beta', used_cost: 0, covered_cost: 0, uncovered_cost: 0, spot_cost: 2, entity_count: 4 },
+      { entity: 'a plan', used_cost: 0, covered_cost: 0, uncovered_cost: 0, spot_cost: 0, entity_count: 4 },
+    ]);
+    expect(coverage.rows.map(r => [r.entity, r.spotCost])).toEqual([['compute', 0], ['zeta', 7], ['beta', 2], ['a plan', 0]]);
   });
 
   it('sums coverage rows that come out under one name, and counts the rows left', () => {

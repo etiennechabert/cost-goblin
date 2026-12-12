@@ -342,6 +342,19 @@ const SPOT_OCTOBER: readonly Line[] = [
   atHour({ day: '2026-10-01', account: '222', service: FARGATE, operation: 'FargateTask', unit: 'Hours', meter: 'EU-SpotUsage-Fargate-vCPU-Hours:perCPU', pricing: 'Dynamic', effective: 2, contracted: 0 }, 7),
 ];
 
+// A day of November where spot lines were corrected: instance hours at ten
+// (twelve at list price) and a Fargate task at two (no list price), each
+// taken back by a line of the same amounts below zero, beside instance hours
+// at five (six at list price) that stand.
+const SPOT_CORRECTED: readonly Line[] = [
+  atHour(usedOn('2026-11-01', [RI, 'Reservation'], 4), 3),
+  atHour({ day: '2026-11-01', account: '111', service: EC2, operation: 'RunInstances:SV002', unit: 'Hours', pricing: 'Dynamic', effective: 5, contracted: 5 }, 3),
+  atHour({ day: '2026-11-01', account: '111', service: EC2, operation: 'RunInstances:SV002', unit: 'Hours', pricing: 'Dynamic', effective: 10, contracted: 10 }, 3),
+  atHour({ day: '2026-11-01', account: '111', service: EC2, operation: 'RunInstances:SV002', unit: 'Hours', pricing: 'Dynamic', effective: -10, contracted: -10 }, 3),
+  atHour({ day: '2026-11-01', account: '222', service: FARGATE, operation: 'FargateTask', unit: 'Hours', pricing: 'Dynamic', effective: 2, contracted: 0 }, 3),
+  atHour({ day: '2026-11-01', account: '222', service: FARGATE, operation: 'FargateTask', unit: 'Hours', pricing: 'Dynamic', effective: -2, contracted: 0 }, 3),
+];
+
 const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags,
@@ -428,6 +441,8 @@ describe('commitment queries (DuckDB execution)', () => {
     await writeLines(conn, join(dataDir, 'plans', 'raw', 'daily-2026-01'), PLANS);
     await writeLines(conn, join(dataDir, 'spots', 'raw', 'daily-2026-10'), SPOT_OCTOBER);
     await writeLines(conn, join(dataDir, 'spots', 'raw', 'hourly-2026-10'), SPOT_OCTOBER);
+    await writeLines(conn, join(dataDir, 'corrected', 'raw', 'daily-2026-11'), SPOT_CORRECTED);
+    await writeLines(conn, join(dataDir, 'corrected', 'raw', 'hourly-2026-11'), SPOT_CORRECTED);
   });
 
   afterAll(async () => {
@@ -1095,6 +1110,18 @@ describe('commitment queries (DuckDB execution)', () => {
         // An hour with spot usage alone has its bucket.
         { date: '2026-10-01 07:00', usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0, spot: { cost: 2, onDemandCost: 2 }, coveredByType: {} },
       ]);
+    });
+
+    // The greater of list price and cost would count a correction at what it
+    // cost alone, and leave the rest of the corrected line's list price standing.
+    it('takes a corrected spot line\'s on-demand worth back whole, by the day and by the hour', async () => {
+      const corrected = provider('corrected', ['2026-11']);
+      const day: DateRange = { start: asDateString('2026-11-01'), end: asDateString('2026-11-01') };
+      for (const granularity of [undefined, 'hourly'] as const) {
+        const { spot, totals } = await series(day, granularity, corrected);
+        expect(spot).toEqual({ cost: 5, onDemandCost: 6 });
+        expect(totals).toEqual({ usedCost: 4, unusedCost: 0, coveredOnDemandCost: 8, uncoveredOnDemandCost: 0 });
+      }
     });
 
     it('follows the usage filters, by the day and by the hour', async () => {
