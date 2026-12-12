@@ -855,17 +855,16 @@ describe('Commitments', () => {
   });
 
   describe('the nudge toward the hourly view', () => {
-    it('offers the last 7 days by the hour where hourly data is synced, and goes once there', async () => {
+    it('offers the hourly view beside the toggle where hourly data is synced, and goes once there', async () => {
       const api = new HourlyApi();
       const overview = vi.spyOn(api, 'queryCommitments');
       const { user } = renderCommitments(api);
       await loaded();
       const note = screen.getByRole('note', { name: 'Hourly view' });
-      expect(note.textContent).toContain('A commitment is an amount per hour.');
-      expect(note.textContent).not.toContain('syncs no hourly data');
-      await user.click(await within(note).findByRole('button', { name: 'See the last 7 days by the hour' }));
+      // The toggle's Hourly, one click away: the same days, by the hour.
+      await user.click(await within(note).findByRole('button', { name: 'Try hourly: usage vs commitments, hour by hour' }));
       await waitFor(() => {
-        expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-03-11', end: '2026-03-18' }, granularity: 'hourly', filters: undefined, origin: 'commitments:overview' });
+        expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-02-16', end: '2026-03-18' }, granularity: 'hourly', filters: undefined, origin: 'commitments:overview' });
       });
       await waitFor(() => { expect(screen.queryByRole('note', { name: 'Hourly view' })).toBeNull(); });
     });
@@ -874,8 +873,14 @@ describe('Commitments', () => {
       renderCommitments();
       await loaded();
       const note = screen.getByRole('note', { name: 'Hourly view' });
-      expect(note.textContent).toContain('This workspace syncs no hourly data yet: add a provider\u2019s hourly export under Settings, Data & Sync.');
+      expect(note.textContent).toBe('Hourly data shows usage against commitments hour by hour. Add it in Settings, Data & Sync.');
       expect(within(note).queryByRole('button')).toBeNull();
+    });
+
+    it('offers nothing where the period has no commitment', async () => {
+      renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 })));
+      await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
+      expect(screen.queryByRole('note', { name: 'Hourly view' })).toBeNull();
     });
   });
 

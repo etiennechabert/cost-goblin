@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 import type {
   CommitmentCoverageRow,
   CommitmentRow,
@@ -34,8 +35,9 @@ import { fillRangeBuckets } from '../lib/period-fill.js';
 import type { TableColumn } from '../lib/table-types.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 import { DataTable } from '../components/data-table.js';
-import { DateRangePicker, lastNDaysRange } from '../components/date-range-picker.js';
-import { useHourlyConfigured } from '../hooks/use-hourly-configured.js';
+import { DateRangePicker, switchGranularity } from '../components/date-range-picker.js';
+import { useHourlyRetentionDays } from '../hooks/use-hourly-configured.js';
+import { daysAgo } from '../lib/dates.js';
 import type { Granularity } from '../components/date-range-picker.js';
 import { DimensionSelector } from '../components/dimension-selector.js';
 import { FilterBar } from '../components/filter-bar.js';
@@ -491,18 +493,22 @@ function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, on
 }
 
 /** Commitments are bought and used by the hour, and a day's bar hides the
- *  hours usage rose above them: say so while the charts are by the day or
- *  coarser. `onSwitch` is null where no provider syncs the hourly files. */
+ *  hours usage rose above them: a badge beside the granularity toggle says so
+ *  while the page is by the day or coarser, and switches as the toggle's
+ *  Hourly does. `onSwitch` is null where no provider syncs the hourly files. */
 function HourlyNudge({ onSwitch }: Readonly<{ onSwitch: (() => void) | null }>) {
+  const pill = 'flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs';
   return (
-    <div role="note" aria-label="Hourly view" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-bg-secondary/50 px-4 py-2 text-xs text-text-secondary">
-      <span>
-        A commitment is an amount per hour. By the hour, the charts show when your usage rises above what the commitments cover, and when they sit idle.
-        {onSwitch === null && ' This workspace syncs no hourly data yet: add a provider\u2019s hourly export under Settings, Data & Sync.'}
-      </span>
-      {onSwitch !== null && (
-        <button type="button" onClick={onSwitch} className="rounded-md border border-border px-3 py-1 font-medium text-text-primary">
-          See the last 7 days by the hour
+    <div role="note" aria-label="Hourly view">
+      {onSwitch === null ? (
+        <span className={`${pill} border-border text-text-muted`}>
+          Hourly data shows usage against commitments hour by hour. Add it in Settings, Data & Sync.
+        </span>
+      ) : (
+        <button type="button" onClick={onSwitch} className={`${pill} border-accent/50 bg-accent/10 font-medium text-accent`}>
+          <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>Try hourly: usage vs commitments, hour by hour</span>
+          <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       )}
     </div>
@@ -709,7 +715,13 @@ export function Commitments() {
   const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
   const [commitmentSorting, setCommitmentSorting] = useState<SortingState>([{ id: 'unused', desc: true }]);
 
-  const hourlyConfigured = useHourlyConfigured();
+  const hourlyRetentionDays = useHourlyRetentionDays();
+  // What the toggle's Hourly does: the same days where the hourly files reach
+  // them, the last 7 otherwise.
+  const switchToHourly = (): void => {
+    setDateRange(switchGranularity(dateRange, granularity, 'hourly', { newestDay: daysAgo(lagDays), hourlyRetentionDays }));
+    setGranularity('hourly');
+  };
 
   const dimensionsQuery = useQuery(() => api.getDimensions(), [api], { urgent: true });
   const configQuery = useQuery(() => api.getConfig(), [api]);
@@ -855,12 +867,15 @@ export function Commitments() {
           <h1 className="text-base font-medium text-text-secondary">Commitments</h1>
           <p className="mt-1 text-xs text-text-muted">What your reservations and savings plans cover, what they save, and what goes unused.</p>
         </div>
-        <DateRangePicker
-          value={dateRange}
-          granularity={granularity}
-          onChange={(range, g) => { setDateRange(range); setGranularity(g); }}
-          lagDays={lagDays}
-        />
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {active && granularity !== 'hourly' && <HourlyNudge onSwitch={hourlyRetentionDays === null ? null : switchToHourly} />}
+          <DateRangePicker
+            value={dateRange}
+            granularity={granularity}
+            onChange={(range, g) => { setDateRange(range); setGranularity(g); }}
+            lagDays={lagDays}
+          />
+        </div>
       </div>
 
       {hasGcp && (
@@ -902,10 +917,6 @@ export function Commitments() {
           <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
             <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
             <TypeTable types={overview.byType} />
-
-            {granularity !== 'hourly' && (
-              <HourlyNudge onSwitch={hourlyConfigured ? () => { setDateRange(lastNDaysRange(7, lagDays)); setGranularity('hourly'); } : null} />
-            )}
 
             {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
             <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
