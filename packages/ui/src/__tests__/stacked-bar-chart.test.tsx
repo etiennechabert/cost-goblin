@@ -57,6 +57,13 @@ function spaceAbove(col: HTMLElement): HTMLElement {
   return space;
 }
 
+/** The strip along a column's baseline that opens the day's tooltip, however
+ *  short the bar; null on a day with nothing to read. */
+function reach(col: HTMLElement): HTMLElement | null {
+  const strip = col.querySelector(':scope > .absolute');
+  return strip instanceof HTMLElement ? strip : null;
+}
+
 /** The stacked segments of a bar, largest first. */
 function segments(col: HTMLElement): HTMLElement[] {
   return [...bar(col).children].filter((el): el is HTMLElement => el instanceof HTMLElement);
@@ -173,7 +180,6 @@ describe('StackedBarChart — layout', () => {
     for (const label of ['Aug 2026', 'Sep 2026', 'Oct 2026']) expect(screen.getByText(label)).toBeDefined();
     fireEvent.mouseEnter(bar(column(container, 1)));
     expect(within(openTooltip()).getByText('Sep 2026')).toBeDefined();
-    fireEvent.mouseLeave(column(container, 1));
 
     rerender(
       <PaletteProvider>
@@ -347,17 +353,56 @@ describe('StackedBarChart — day tooltip', () => {
     expect(tooltip()).toBeNull();
   });
 
+  // In a chart scaled by one spike a small day's bar is a couple of pixels
+  // tall: no target for a pointer. A strip along the baseline opens the day
+  // too, and a day whose credits outweigh its charges has no bar at all.
+  it('opens from a strip along the baseline, whatever the height of the bar', () => {
+    const days: readonly BarDay[] = [
+      { date: '2026-03-01', total: 10_000, breakdown: { EC2: 10_000 } },
+      { date: '2026-03-02', total: 1, breakdown: { S3: 1 } },
+      { date: '2026-03-03', total: -30, breakdown: { EC2: 50, Refund: -80 } },
+    ];
+    const { container } = renderChart(<StackedBarChart days={days} />);
+
+    const small = reach(column(container, 1));
+    if (small === null) throw new Error('no strip under the small day');
+    fireEvent.mouseEnter(small);
+    expect(within(openTooltip()).getByText('2026-03-02')).toBeDefined();
+    fireEvent.mouseEnter(spaceAbove(column(container, 1)));
+    expect(tooltip()).toBeNull();
+
+    const credited = reach(column(container, 2));
+    if (credited === null) throw new Error('no strip under the credited day');
+    fireEvent.mouseEnter(credited);
+    expect(within(openTooltip()).getByText(/^Total:/).textContent).toBe('Total: $-30.00↓3100.0%');
+    expect(tooltipRows()).toEqual(['EC2$50.00 (100.0%)']);
+  });
+
+  it('drops the focused series when the pointer moves from a segment to the strip', () => {
+    const onSegmentHover = vi.fn<(name: string | null) => void>();
+    const { container } = renderChart(<StackedBarChart days={DAYS} onSegmentHover={onSegmentHover} />);
+    const day3 = column(container, 2);
+
+    fireEvent.mouseEnter(segment(day3, 0));
+    expect(onSegmentHover).toHaveBeenLastCalledWith('S3');
+    const strip = reach(day3);
+    if (strip === null) throw new Error('no strip under day 3');
+    fireEvent.mouseEnter(strip);
+    expect(onSegmentHover).toHaveBeenLastCalledWith(null);
+    expect(within(openTooltip()).getByText('2026-03-03')).toBeDefined();
+  });
+
   it('has nothing to point at on a day without spend', () => {
     const { container } = renderChart(<StackedBarChart days={DAYS} />);
     const day4 = column(container, 3);
 
-    // The bar takes no room and holds no segment: the column is all space.
-    expect(bar(day4).style.height).toBe('0%');
+    // The bar is 0% tall, with no minimum height and no segment, and no strip
+    // lies under it: the column is all space, which closes the tooltip.
     expect(bar(day4).style.minHeight).toBe('0px');
     expect(segments(day4)).toHaveLength(0);
-    fireEvent.mouseEnter(bar(column(container, 1)));
-    fireEvent.mouseEnter(spaceAbove(day4));
-    expect(tooltip()).toBeNull();
+    expect(reach(day4)).toBeNull();
+    // A day with spend, however little, keeps a bar that can be pointed at.
+    expect(bar(column(container, 2)).style.minHeight).toBe('2px');
   });
 
   it('drops the tooltip when the hovered day leaves the data', () => {

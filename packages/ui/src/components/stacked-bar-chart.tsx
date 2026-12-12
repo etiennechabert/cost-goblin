@@ -202,10 +202,17 @@ interface BarColumnProps extends Bar {
 // A column is as tall as the plot, and its bar as tall as the day's cost: in a
 // chart scaled by one spike, most columns are mostly empty. The day's tooltip
 // opens on the bar, the part there is something to read about, and the space
-// above it closes it. Nothing closes it on the way out of a bar: the pointer
-// may be crossing the gap to the next bar, or going to the tooltip's rows. The
+// above it closes it. Leaving a bar closes nothing: the pointer may be crossing
+// the gap to the next bar, or going to the tooltip's rows along the bars. The
 // plot's surroundings close it when the pointer leaves the chart.
+//
+// A small day's bar is a couple of pixels tall in such a chart, and a day
+// whose credits outweigh its charges has none. A strip along the baseline
+// opens the day too, so each day with something to read keeps a target a
+// pointer can stop on. The bar is drawn over it and takes the pointer first.
 function BarColumn({ day, segments, segTotal, barPct, highlightedGroup, fades, onSegmentClick, setHoveredDay, setHoveredSegment }: BarColumnProps) {
+  const openDay = (): void => { setHoveredDay(day.date); setHoveredSegment(null); };
+  const hasSomethingToRead = segments.length > 0 || day.total !== 0;
   return (
     <div
       className="group relative flex-1 min-w-0"
@@ -215,10 +222,11 @@ function BarColumn({ day, segments, segTotal, barPct, highlightedGroup, fades, o
         className="min-h-0 flex-1"
         onMouseEnter={() => { setHoveredDay(null); setHoveredSegment(null); }}
       />
+      {hasSomethingToRead && <div className="absolute inset-x-0 bottom-0 h-3" onMouseEnter={openDay} />}
       <div
-        className="w-full shrink-0 overflow-hidden rounded-t-sm"
+        className="relative w-full shrink-0 overflow-hidden rounded-t-sm"
         style={{ height: `${String(barPct)}%`, minHeight: barPct > 0 ? '2px' : '0' }}
-        onMouseEnter={() => { setHoveredDay(day.date); setHoveredSegment(null); }}
+        onMouseEnter={openDay}
       >
         {segments.map(seg => (
           <MemoBarSegment

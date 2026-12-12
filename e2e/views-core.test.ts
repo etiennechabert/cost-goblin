@@ -241,7 +241,7 @@ test.describe('Cost Overview', () => {
       const drawn = bar.getBoundingClientRect();
       // Room to point well inside the bar, and well inside the space above it.
       if (column === undefined || drawn.height < 12 || drawn.top - column.top < 12) return [];
-      return [{ x: drawn.left + drawn.width / 2, onBar: drawn.top + drawn.height / 2, aboveBar: (column.top + drawn.top) / 2 }];
+      return [{ x: drawn.left + drawn.width / 2, onBar: drawn.top + drawn.height / 2, aboveBar: (column.top + drawn.top) / 2, baseline: drawn.bottom }];
     }));
     // The pinned clock keeps the default range in data. The leftmost such bar
     // opens its tooltip on the far side of the plot, clear of the pointer.
@@ -251,13 +251,24 @@ test.describe('Cost Overview', () => {
     const tooltipTotal = plot.locator('xpath=..').getByText(/^Total:/).first();
     await expect(tooltipTotal).toBeHidden();
 
-    await page.mouse.move(target.x, target.onBar, { steps: 4 });
+    // Straight onto the bar, not walked there from wherever the test before
+    // left the pointer: a walk crosses other columns, and a bar it crossed in
+    // the far half would open its tooltip over this one.
+    await page.mouse.move(target.x, target.onBar);
     await expect(tooltipTotal).toBeVisible();
     await screenshot(page, 'overview-histogram-hover');
 
     // Same column, above its bar: nothing there to read a tooltip for.
     await page.mouse.move(target.x, target.aboveBar, { steps: 4 });
     await expect(tooltipTotal).toBeHidden();
+
+    // A strip along the baseline opens the day under a bar too short to point
+    // at. It lies under the bar: the bar's lowest pixels are still its segments'.
+    const lowestIsBar = await page.evaluate(
+      ({ x, y }) => (document.elementFromPoint(x, y)?.closest('.rounded-t-sm') ?? null) !== null,
+      { x: target.x, y: target.baseline - 2 },
+    );
+    expect(lowestIsBar).toBe(true);
   });
 });
 
