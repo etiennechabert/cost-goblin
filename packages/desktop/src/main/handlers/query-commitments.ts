@@ -31,11 +31,13 @@ import { originStore } from '../query-log.js';
  *  commitment's figures are sums of two fixed columns over every account that
  *  drew on it. */
 export function registerCommitmentHandlers(app: AppContext): void {
-  const { ctx, getQueryDimensions: getDimensions, getAccountMap, getOrgAccountsPath, getQueryCostScope, getQueryProviders, runPreparedQuery } = app;
+  const { ctx, getQueryDimensions: getDimensions, getAccountMap, getAccountReverseMap, getOrgAccountsPath, getQueryCostScope, getQueryProviders, runPreparedQuery } = app;
 
   async function queryOptions(tier: CommitmentTier = 'daily'): Promise<CommitmentQueryOptions> {
-    const [dimensions, orgAccountsPath, providers] = await Promise.all([getDimensions(), getOrgAccountsPath(), getQueryProviders(tier)]);
-    return { dataDir: ctx.dataDir, dimensions, orgAccountsPath, providers };
+    const [dimensions, orgAccountsPath, providers, accountReverseMap] = await Promise.all([
+      getDimensions(), getOrgAccountsPath(), getQueryProviders(tier), getAccountReverseMap(),
+    ]);
+    return { dataDir: ctx.dataDir, dimensions, orgAccountsPath, providers, accountReverseMap };
   }
 
   ipcMain.handle('query:commitments', (_event, params: CommitmentsParams): Promise<CommitmentsResult> => originStore.run(params.origin ?? 'commitments', async () => {
@@ -54,7 +56,7 @@ export function registerCommitmentHandlers(app: AppContext): void {
     const series = buildCommitmentSeriesQuery(ranged, seriesOpts ?? opts);
     const list = buildCommitmentListQuery(ranged, opts);
     if (series === null || list === null) return emptyCommitmentsResult(dateRange);
-    logger.info('query:commitments', { granularity: params.granularity ?? 'daily' });
+    logger.info('query:commitments', { granularity: params.granularity ?? 'daily', filters: Object.keys(params.filters ?? {}).length });
     const [seriesRows, listRows] = await Promise.all([
       runPreparedQuery(series.sql, series.params, false),
       runPreparedQuery(list.sql, list.params, false),
@@ -68,7 +70,7 @@ export function registerCommitmentHandlers(app: AppContext): void {
     if (dateRange === null) return { dateRange: params.dateRange, rows: [], entityCount: 0 };
     const query = buildCommitmentCoverageQuery({ ...params, dateRange }, opts);
     if (query === null) return { dateRange, rows: [], entityCount: 0 };
-    logger.info('query:commitment-coverage', { groupBy: params.groupBy });
+    logger.info('query:commitment-coverage', { groupBy: params.groupBy, filters: Object.keys(params.filters ?? {}).length, plan: params.plan ?? 'none' });
     const rows = await runPreparedQuery(query.sql, query.params, false);
     // Accounts are grouped by id and shown by name, as on the cost pages.
     const byAccount = columnForDimension(opts.dimensions, params.groupBy) === 'account_id';

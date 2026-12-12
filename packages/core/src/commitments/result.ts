@@ -118,13 +118,16 @@ export function buildCommitmentSeries(rows: readonly QueryRow[]): Pick<Commitmen
   return { totals: toTotals(totals), byType: types, series };
 }
 
-/** The commitments of `buildCommitmentListQuery`'s rows and their uncapped
- *  count. `accountNames` maps an account id to the name the app shows for it;
- *  an id it lacks keeps the name the export gave. */
+const NO_ENDED_UNUSED: CommitmentsResult['endedUnused'] = { cost: asDollars(0), count: 0, ofCost: asDollars(0) };
+
+/** The commitments of `buildCommitmentListQuery`'s rows, their uncapped count
+ *  and the unused cost on those that ended. `accountNames` maps an account id
+ *  to the name the app shows for it; an id it lacks keeps the name the export
+ *  gave. */
 export function buildCommitmentList(
   rows: readonly QueryRow[],
   accountNames: ReadonlyMap<string, string>,
-): Pick<CommitmentsResult, 'commitments' | 'commitmentCount'> {
+): Pick<CommitmentsResult, 'commitments' | 'commitmentCount' | 'endedUnused'> {
   const commitments = rows.map((row): CommitmentRow => {
     const accountId = str(row['account_id']);
     const type = typeLabel(row['commitment_type']);
@@ -146,7 +149,18 @@ export function buildCommitmentList(
       endsAt: textOrNull(row['ends_at']),
     };
   });
-  return { commitments, commitmentCount: rows[0] === undefined ? 0 : num(rows[0]['commitment_count']) };
+  // The counts are of every commitment, written on each row listed.
+  const first = rows[0];
+  if (first === undefined) return { commitments, commitmentCount: 0, endedUnused: NO_ENDED_UNUSED };
+  return {
+    commitments,
+    commitmentCount: num(first['commitment_count']),
+    endedUnused: {
+      cost: asDollars(num(first['ended_unused_cost'])),
+      count: num(first['ended_unused_count']),
+      ofCost: asDollars(num(first['scoped_unused_cost'])),
+    },
+  };
 }
 
 /** The coverage rows of `buildCommitmentCoverageQuery`'s rows and how many
@@ -182,5 +196,5 @@ export function buildCommitmentCoverage(
 
 /** What a commitments query answers when there is nothing to read. */
 export function emptyCommitmentsResult(dateRange: DateRange): CommitmentsResult {
-  return { dateRange, totals: toTotals(emptyTotals()), byType: [], series: [], commitments: [], commitmentCount: 0 };
+  return { dateRange, totals: toTotals(emptyTotals()), byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED };
 }
