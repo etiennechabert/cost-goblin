@@ -84,6 +84,25 @@ const KIND_SQL = `CASE commitment_status WHEN 'Used' THEN 'used' WHEN 'Unused' T
  *  on-demand ones. Spot (`Dynamic`) and other pricing is neither. */
 const COMMITMENT_USAGE_SQL = `charge_category = 'Usage' AND (commitment_status IN ('Used', 'Unused') OR pricing_category = 'Standard')`;
 
+/** Spot usage: priced by the market (`Dynamic`), by no commitment. It is read
+ *  beside the commitment figures and is in none of them: no commitment can
+ *  cover it, so it is neither eligible usage nor a gap in coverage. */
+const SPOT_ROW_SQL = `pricing_category = 'Dynamic' AND commitment_status NOT IN ('Used', 'Unused')`;
+const SPOT_USAGE_SQL = `charge_category = 'Usage' AND ${SPOT_ROW_SQL}`;
+
+/** `KIND_SQL` over rows that may be spot usage: theirs is 'spot'. */
+const KIND_OR_SPOT_SQL = `CASE WHEN ${SPOT_ROW_SQL} THEN 'spot' ELSE ${KIND_SQL} END`;
+
+/** A spot row's on-demand worth: its list price, its contracted cost being
+ *  the spot price. Never nearer zero than what it cost: AWS lists no price
+ *  for Fargate Spot. A row a correction took below zero is worth its list
+ *  price below zero, and so takes back all that the row it corrects added:
+ *  the greater of the two would leave the difference standing as usage. */
+const SPOT_ON_DEMAND_SQL = `CASE WHEN effective_cost < 0 THEN LEAST(list_cost, effective_cost) ELSE GREATEST(list_cost, effective_cost) END`;
+
+/** What a usage row is worth on demand, where spot rows are read. */
+const ON_DEMAND_OR_SPOT_SQL = `CASE WHEN ${SPOT_ROW_SQL} THEN ${SPOT_ON_DEMAND_SQL} ELSE contracted_cost END`;
+
 /** What makes on-demand usage "the kind a commitment covers": the same
  *  provider, service, operation and pricing unit as usage one covered. On AWS
  *  that separates instance hours (`RunInstances`, `Hours`) from the storage
@@ -168,11 +187,11 @@ function eligibleUsageCtes(source: string, where: string, lead: string, first?: 
       SELECT
         ${lead},
         ${COVERED_KIND_COLUMNS},
-        ${KIND_SQL} AS kind,
+        ${KIND_OR_SPOT_SQL} AS kind,
         SUM(effective_cost) AS effective_cost,
         SUM(contracted_cost) AS contracted_cost
       FROM ${source}
-      WHERE ${where} AND ${COMMITMENT_USAGE_SQL}
+      WHERE ${where} AND (${COMMITMENT_USAGE_SQL} OR ${SPOT_USAGE_SQL})
       GROUP BY ALL
     ),
     covered_kinds AS (
@@ -215,6 +234,10 @@ interface LedgerOptions {
   readonly usageColumns: string;
   /** Also read the purchase lines, and what every line says about its commitment. */
   readonly describe: boolean;
+  /** Also read the range's spot usage, as rows of kind 'spot' whose
+   *  `contracted_cost` is their on-demand worth (`ON_DEMAND_OR_SPOT_SQL`).
+   *  A series by the hour reads it in `hour_lines` instead. */
+  readonly spot?: boolean;
 }
 
 /** The CTEs the series and the list are cut from: `lines`, one scan of the
@@ -251,8 +274,11 @@ interface LedgerOptions {
  *  the range. Rows of `lines` outside the range are for `unused` alone. */
 function ledgerCtes(source: string, opts: LedgerOptions): string {
   const inRange = `usage_date BETWEEN ${opts.start} AND ${opts.end}`;
-  const kind = opts.describe ? `CASE WHEN charge_category = 'Purchase' THEN 'purchase' ELSE ${KIND_SQL} END` : KIND_SQL;
-  const rows = `${COMMITMENT_USAGE_SQL} AND (commitment_status IN ('Used', 'Unused') OR ${inRange})`;
+  const spot = opts.spot === true;
+  const usageKind = spot ? KIND_OR_SPOT_SQL : KIND_SQL;
+  const kind = opts.describe ? `CASE WHEN charge_category = 'Purchase' THEN 'purchase' ELSE ${usageKind} END` : usageKind;
+  const usageRows = spot ? `(${COMMITMENT_USAGE_SQL} OR ${SPOT_USAGE_SQL})` : COMMITMENT_USAGE_SQL;
+  const rows = `${usageRows} AND (commitment_status IN ('Used', 'Unused') OR ${inRange})`;
   const where = opts.describe ? `(${rows}) OR (charge_category = 'Purchase' AND commitment_id <> '')` : rows;
   const line = 'provider, commitment_id, commitment_type, line_start, line_end';
   // The seconds of a day that fall in its line's charge period: never 0, a
@@ -270,7 +296,7 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
         CASE WHEN commitment_status = 'Unused' THEN charge_end END AS line_end,
         MAX(CASE WHEN charge_end <= charge_start + INTERVAL 1 DAY THEN charge_end END) AS reported_until,
         SUM(effective_cost) AS effective_cost,
-        SUM(contracted_cost) AS contracted_cost${opts.describe ? DESCRIBING_COLUMNS : ''}
+        SUM(${spot ? ON_DEMAND_OR_SPOT_SQL : 'contracted_cost'}) AS contracted_cost${opts.describe ? DESCRIBING_COLUMNS : ''}
       FROM ${source}
       WHERE ${where}
       GROUP BY ALL
@@ -393,17 +419,19 @@ function hourCtes(source: string, start: string, end: string, scopeColumn: strin
       SELECT
         provider,
         date_trunc('hour', usage_hour) AS usage_slot,
-        ${KIND_SQL} AS kind,
+        ${KIND_OR_SPOT_SQL} AS kind,
         CASE
           WHEN (provider, commitment_id, usage_date) IN (SELECT provider, commitment_id, day FROM idle_days) THEN commitment_id
           ELSE ''
         END AS commitment_id,
         commitment_type${scopeColumn},
         SUM(effective_cost) AS effective_cost,
-        SUM(contracted_cost) AS contracted_cost
+        SUM(${ON_DEMAND_OR_SPOT_SQL}) AS contracted_cost
       FROM ${source}
-      WHERE ${COMMITMENT_USAGE_SQL} AND commitment_status <> 'Unused' AND usage_date BETWEEN ${start} AND ${end}
-        AND (commitment_status = 'Used' OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds))
+      WHERE usage_date BETWEEN ${start} AND ${end} AND (
+        ${SPOT_USAGE_SQL}
+        OR (${COMMITMENT_USAGE_SQL} AND commitment_status <> 'Unused'
+          AND (commitment_status = 'Used' OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds))))
       GROUP BY ALL
     ),
     used_hours AS (
@@ -448,8 +476,9 @@ function hourCtes(source: string, start: string, end: string, scopeColumn: strin
 
 /** The commitment figures per series bucket and commitment type: rows of
  *  `(bucket, kind, commitment_type, effective_cost, contracted_cost)`, `kind`
- *  one of `used`, `unused`, `ondemand` (whose type is ''). A series by the
- *  hour reads the hourly files (`opts.providers` are then that tier's); its
+ *  one of `used`, `unused`, `ondemand` and `spot` (the last two with type '').
+ *  A spot row's `contracted_cost` is its on-demand worth, at list price. A
+ *  series by the hour reads the hourly files (`opts.providers` are then that tier's); its
  *  buckets read `YYYY-MM-DD HH:00`, as the cost pages' hourly ones do.
  *  `params.filters` keep the usage rows they match, and of each commitment's
  *  unused cost the share `scopeCte` gives it. */
@@ -463,7 +492,7 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
   const scopeColumn = scopeColumnSql(scope);
   const source = commitmentSource(params.dateRange, opts, scope.tags, namesShortDescription([scopeColumn]), hourly ? 'hourly' : 'daily');
   if (source === null) return null;
-  const ledger = ledgerCtes(source, { start, end, usageColumns: `, service_code, operation, pricing_unit${scopeColumn}`, describe: false });
+  const ledger = ledgerCtes(source, { start, end, usageColumns: `, service_code, operation, pricing_unit${scopeColumn}`, describe: false, spot: !hourly });
   const inScope = filtered ? ' AND in_scope' : '';
   const hoursInScope = filtered ? ' WHERE in_scope' : '';
   const scopeCtes = filtered ? `${scopeCte(start, end)},` : '';
@@ -482,14 +511,14 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
     )`
     : `
     usage AS (
-      SELECT * FROM lines WHERE kind IN ('used', 'ondemand') AND usage_date BETWEEN ${start} AND ${end}
+      SELECT * FROM lines WHERE kind IN ('used', 'ondemand', 'spot') AND usage_date BETWEEN ${start} AND ${end}
     ),
     covered_kinds AS (
       SELECT DISTINCT ${COVERED_KIND_COLUMNS} FROM usage WHERE kind = 'used'
     ),
     figures AS (
       SELECT usage_date, kind, commitment_type, effective_cost, contracted_cost FROM usage
-      WHERE (kind = 'used'
+      WHERE (kind IN ('used', 'spot')
          OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds))${inScope}
       UNION ALL
       SELECT u.usage_date, 'unused' AS kind, u.commitment_type, ${unusedFrom('unused')}
@@ -656,7 +685,9 @@ function planUsage(kind: SavingsPlanKind, source: string, qb: QueryBuilder): { r
 /** Commitment coverage of the usage, split by a dimension: rows of
  *  `(entity, used_cost, covered_cost, uncovered_cost)`, the most eligible
  *  usage first, capped at COMMITMENT_COVERAGE_ROW_LIMIT; every row carries
- *  the uncapped count as `entity_count`. Unused commitment is no entity's
+ *  the uncapped count as `entity_count`, and what the entity's spot usage
+ *  cost as `spot_cost` (an entity with spot usage alone has a row for it,
+ *  after those with eligible usage). Unused commitment is no entity's
  *  usage and is left out, but for the entity of a plan's own unused line when
  *  `params.plan` asks for a kind of plan: it comes last, with no usage. `params.filters` and `params.plan` keep the usage
  *  they match, after the eligible kinds are read from all of it. */
@@ -689,7 +720,8 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
         entity,
         CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS used_cost,
         CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS covered_cost,
-        CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost
+        CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost,
+        CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'spot'), 0) AS DOUBLE) AS spot_cost
       FROM eligible
       WHERE in_scope
       GROUP BY entity
@@ -702,11 +734,11 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
     listed AS (
       SELECT * FROM split
       UNION ALL
-      SELECT entity, 0, 0, 0 FROM own WHERE entity NOT IN (SELECT entity FROM split)
+      SELECT entity, 0, 0, 0, 0 FROM own WHERE entity NOT IN (SELECT entity FROM split)
     )
     SELECT *, CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
     FROM listed
-    ORDER BY covered_cost + uncovered_cost DESC, entity
+    ORDER BY covered_cost + uncovered_cost DESC, spot_cost DESC, entity
     LIMIT ${limit}
   `.trim();
     return { sql, params: qb.build().params };
@@ -717,11 +749,12 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
       CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS used_cost,
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS covered_cost,
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost,
+      CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'spot'), 0) AS DOUBLE) AS spot_cost,
       CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
     FROM eligible
     ${conditions.length === 0 ? '' : 'WHERE in_scope'}
     GROUP BY entity
-    ORDER BY SUM(contracted_cost) DESC, entity
+    ORDER BY COALESCE(SUM(contracted_cost) FILTER (kind <> 'spot'), 0) DESC, spot_cost DESC, entity
     LIMIT ${limit}
   `.trim();
   return { sql, params: qb.build().params };

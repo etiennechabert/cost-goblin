@@ -55,7 +55,7 @@ describe('explorer:query-overview', () => {
       filters: {}, dateRange: { ...HOURLY_DAY, startHour: '2026-02-25 00:00:00', endHour: '2026-02-25 03:00:00' }, origin: 'histogram',
     });
     expect(list(at(result, 'dailyTotals')).map(d => at(d, 'date'))).toEqual(['2026-02-25 00:00:00']);
-    expect(num(at(result, 'totalRows'))).toBe(50);
+    expect(num(at(result, 'totalRows'))).toBe(51);
     expect(h.db.statements.some(s => s.includes("usage_hour BETWEEN TIMESTAMP '2026-02-25 00:00:00' AND TIMESTAMP '2026-02-25 03:00:00'"))).toBe(true);
   });
 
@@ -241,7 +241,7 @@ describe('explorer:query-aggregated-table', () => {
     expect(at(total, 'rows', 0, 'values')).toEqual({});
     const sum = list(at(grouped, 'rows')).reduce<number>((n, r) => n + num(at(r, 'cost')), 0);
     expect(num(at(total, 'rows', 0, 'cost'))).toBeCloseTo(sum, 4);
-    expect(num(at(total, 'rows', 0, 'rowCount'))).toBe(1403);
+    expect(num(at(total, 'rows', 0, 'rowCount'))).toBe(1431);
   });
 
   it('orders grouped rows by any aggregate column', async () => {

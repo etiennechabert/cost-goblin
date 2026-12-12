@@ -95,7 +95,8 @@ const JANUARY: readonly Line[] = [
   // Usage on the day of the plan's unused line: unused commitment only counts
   // on days the export has usage for.
   { day: '2026-01-06', account: '111', service: `'Amazon ElastiCache', 'AmazonElastiCache'`, operation: 'CreateCacheCluster', unit: 'Hours', pricing: 'Standard', effective: 3, contracted: 3 },
-  // Spot is neither covered nor on demand.
+  // Spot is neither covered nor on demand: it is read beside them. Its list
+  // price (ListCost, 1.2 times the contracted cost here) is 6.
   { day: '2026-01-05', account: '111', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Dynamic', effective: 5, contracted: 5 },
   // The fees: the plan's on the payer, the reservation's on its holder.
   { day: '2026-01-01', account: '999', region: '', service: SP_SERVICE, operation: '', unit: '', meter: 'ComputeSP:1yrNoUpfront', description: '1 year No Upfront Compute Savings Plan', category: 'Purchase', pricing: 'Committed', commitment: [SP, 'Savings Plan'], effective: 0, contracted: 70, billed: 70 },
@@ -331,6 +332,29 @@ const PLANS: readonly Line[] = [
   { day: '2026-01-05', account: '222', service: EC2, operation: 'RunInstances', unit: 'Hours', pricing: 'Committed', status: 'Used', commitment: [RI, 'Reservation'], effective: 30, contracted: 40 },
 ];
 
+// A day of October with spot usage beside a reservation's: instance hours at
+// three, which list a price, and a Fargate task at seven, which lists none
+// (a contracted cost of 0 makes the fixture's list cost 0).
+const FARGATE = `'Amazon Elastic Container Service', 'AmazonECS'`;
+const SPOT_OCTOBER: readonly Line[] = [
+  atHour(usedOn('2026-10-01', [RI, 'Reservation'], 4), 3),
+  atHour({ day: '2026-10-01', account: '111', service: EC2, operation: 'RunInstances:SV002', unit: 'Hours', meter: 'EU-SpotUsage:c5.xlarge', pricing: 'Dynamic', effective: 5, contracted: 5 }, 3),
+  atHour({ day: '2026-10-01', account: '222', service: FARGATE, operation: 'FargateTask', unit: 'Hours', meter: 'EU-SpotUsage-Fargate-vCPU-Hours:perCPU', pricing: 'Dynamic', effective: 2, contracted: 0 }, 7),
+];
+
+// A day of November where spot lines were corrected: instance hours at ten
+// (twelve at list price) and a Fargate task at two (no list price), each
+// taken back by a line of the same amounts below zero, beside instance hours
+// at five (six at list price) that stand.
+const SPOT_CORRECTED: readonly Line[] = [
+  atHour(usedOn('2026-11-01', [RI, 'Reservation'], 4), 3),
+  atHour({ day: '2026-11-01', account: '111', service: EC2, operation: 'RunInstances:SV002', unit: 'Hours', pricing: 'Dynamic', effective: 5, contracted: 5 }, 3),
+  atHour({ day: '2026-11-01', account: '111', service: EC2, operation: 'RunInstances:SV002', unit: 'Hours', pricing: 'Dynamic', effective: 10, contracted: 10 }, 3),
+  atHour({ day: '2026-11-01', account: '111', service: EC2, operation: 'RunInstances:SV002', unit: 'Hours', pricing: 'Dynamic', effective: -10, contracted: -10 }, 3),
+  atHour({ day: '2026-11-01', account: '222', service: FARGATE, operation: 'FargateTask', unit: 'Hours', pricing: 'Dynamic', effective: 2, contracted: 0 }, 3),
+  atHour({ day: '2026-11-01', account: '222', service: FARGATE, operation: 'FargateTask', unit: 'Hours', pricing: 'Dynamic', effective: -2, contracted: 0 }, 3),
+];
+
 const COLUMNS = `ChargePeriodStart, ChargePeriodEnd, SubAccountId, SubAccountName, RegionId, ServiceName, x_ServiceCode, ServiceCategory,
   ChargeDescription, ConsumedQuantity, ResourceId, BilledCost, EffectiveCost, ListCost, ContractedCost, ChargeCategory,
   PricingCategory, CommitmentDiscountStatus, CommitmentDiscountId, CommitmentDiscountType, PricingUnit, x_Operation, SkuMeter, Tags,
@@ -360,6 +384,8 @@ function provider(name: string, periods: readonly string[]): ProviderSourceSpec 
   return { name: asProviderName(name), type: 'aws', availablePeriods: periods };
 }
 const AWS = provider('aws', ['2026-01', '2026-02']);
+
+const NO_SPOT = { cost: 0, onDemandCost: 0 };
 
 describe('commitment queries (DuckDB execution)', () => {
   let db: DuckDBInstance;
@@ -413,6 +439,10 @@ describe('commitment queries (DuckDB execution)', () => {
     await writeLines(conn, join(dataDir, 'split', 'raw', 'daily-2026-01'), SPLIT);
     await writeLines(conn, join(dataDir, 'shared', 'raw', 'daily-2026-01'), SHARED);
     await writeLines(conn, join(dataDir, 'plans', 'raw', 'daily-2026-01'), PLANS);
+    await writeLines(conn, join(dataDir, 'spots', 'raw', 'daily-2026-10'), SPOT_OCTOBER);
+    await writeLines(conn, join(dataDir, 'spots', 'raw', 'hourly-2026-10'), SPOT_OCTOBER);
+    await writeLines(conn, join(dataDir, 'corrected', 'raw', 'daily-2026-11'), SPOT_CORRECTED);
+    await writeLines(conn, join(dataDir, 'corrected', 'raw', 'hourly-2026-11'), SPOT_CORRECTED);
   });
 
   afterAll(async () => {
@@ -442,10 +472,10 @@ describe('commitment queries (DuckDB execution)', () => {
   it('buckets the series by day, week or month', async () => {
     const daily = await series(JAN);
     expect(daily.series).toEqual([
-      { date: '2026-01-05', usedCost: 90, unusedCost: 0, coveredOnDemandCost: 140, uncoveredOnDemandCost: 50, coveredByType: { 'Savings Plan': 100, Reservation: 40 } },
-      { date: '2026-01-06', usedCost: 0, unusedCost: 10, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0, coveredByType: {} },
-      { date: '2026-01-07', usedCost: 8, unusedCost: 0, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0, coveredByType: { Reservation: 12 } },
-      { date: '2026-01-12', usedCost: 15, unusedCost: 0, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0, coveredByType: { Reservation: 20 } },
+      { date: '2026-01-05', usedCost: 90, unusedCost: 0, coveredOnDemandCost: 140, uncoveredOnDemandCost: 50, spot: { cost: 5, onDemandCost: 6 }, coveredByType: { 'Savings Plan': 100, Reservation: 40 } },
+      { date: '2026-01-06', usedCost: 0, unusedCost: 10, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0, spot: NO_SPOT, coveredByType: {} },
+      { date: '2026-01-07', usedCost: 8, unusedCost: 0, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0, spot: NO_SPOT, coveredByType: { Reservation: 12 } },
+      { date: '2026-01-12', usedCost: 15, unusedCost: 0, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0, spot: NO_SPOT, coveredByType: { Reservation: 20 } },
     ]);
     const weekly = await series(JAN, 'weekly');
     expect(weekly.series.map(p => [p.date, p.usedCost, p.unusedCost])).toEqual([['2026-01-05', 98, 10], ['2026-01-12', 15, 0]]);
@@ -704,10 +734,10 @@ describe('commitment queries (DuckDB execution)', () => {
       expect(points).toHaveLength(48);
       expect(points[0]?.date).toBe('2026-05-01 00:00');
       expect(points[5]).toEqual({
-        date: '2026-05-01 05:00', usedCost: 4, unusedCost: 2, coveredOnDemandCost: 8, uncoveredOnDemandCost: 4,
+        date: '2026-05-01 05:00', usedCost: 4, unusedCost: 2, coveredOnDemandCost: 8, uncoveredOnDemandCost: 4, spot: NO_SPOT,
         coveredByType: { Reservation: 2, 'Savings Plan': 6 },
       });
-      expect(points.at(-1)).toEqual({ date: '2026-05-02 23:00', usedCost: 0, unusedCost: 1, coveredOnDemandCost: 0, uncoveredOnDemandCost: 4, coveredByType: {} });
+      expect(points.at(-1)).toEqual({ date: '2026-05-02 23:00', usedCost: 0, unusedCost: 1, coveredOnDemandCost: 0, uncoveredOnDemandCost: 4, spot: NO_SPOT, coveredByType: {} });
     });
 
     it('puts a reservation\'s unused line on the hours it sat idle', async () => {
@@ -750,17 +780,17 @@ describe('commitment queries (DuckDB execution)', () => {
     const { rows, entityCount } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('account') }, opts(AWS))));
     expect(entityCount).toBe(2);
     expect(rows).toEqual([
-      { entity: '111', usedCost: 75, coveredOnDemandCost: 120, uncoveredOnDemandCost: 50 },
-      { entity: '222', usedCost: 38, coveredOnDemandCost: 52, uncoveredOnDemandCost: 0 },
+      { entity: '111', usedCost: 75, coveredOnDemandCost: 120, uncoveredOnDemandCost: 50, spotCost: 5 },
+      { entity: '222', usedCost: 38, coveredOnDemandCost: 52, uncoveredOnDemandCost: 0, spotCost: 0 },
     ]);
   });
 
   it('splits coverage by a tag, untagged usage under the empty value', async () => {
     const { rows } = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: TEAM_ID }, opts(AWS))));
     expect(rows).toEqual([
-      { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 },
-      { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 },
-      { entity: '', usedCost: 23, coveredOnDemandCost: 32, uncoveredOnDemandCost: 0 },
+      { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50, spotCost: 0 },
+      { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0, spotCost: 0 },
+      { entity: '', usedCost: 23, coveredOnDemandCost: 32, uncoveredOnDemandCost: 0, spotCost: 5 },
     ]);
   });
 
@@ -780,10 +810,10 @@ describe('commitment queries (DuckDB execution)', () => {
     // The untagged reservation hours of account 111 take its team; those of
     // account 222, which has none, stay untagged.
     expect(buildCommitmentCoverage(await run(byTeam)).rows).toEqual([
-      { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 },
-      { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 },
-      { entity: 'platform', usedCost: 15, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0 },
-      { entity: '', usedCost: 8, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0 },
+      { entity: 'core', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50, spotCost: 0 },
+      { entity: 'data', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0, spotCost: 0 },
+      { entity: 'platform', usedCost: 15, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0, spotCost: 5 },
+      { entity: '', usedCost: 8, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0, spotCost: 0 },
     ]);
     // The join costs a hash probe per row: only the split by that tag pays it.
     expect(byTeam?.sql).toContain('read_json');
@@ -804,7 +834,7 @@ describe('commitment queries (DuckDB execution)', () => {
     expect(byShort?.sql).toContain('short_description');
     const { rows } = buildCommitmentCoverage(await run(byShort));
     // Every usage line of the fixture is described 'usage'.
-    expect(rows).toEqual([{ entity: 'usage', usedCost: 113, coveredOnDemandCost: 172, uncoveredOnDemandCost: 50 }]);
+    expect(rows).toEqual([{ entity: 'usage', usedCost: 113, coveredOnDemandCost: 172, uncoveredOnDemandCost: 50, spotCost: 5 }]);
     expect(buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service') }, withShort)?.sql).not.toContain('short_description');
     expect(buildCommitmentSeriesQuery({ dateRange: JAN }, withShort)?.sql).not.toContain('short_description');
     expect(buildCommitmentListQuery({ dateRange: JAN }, withShort)?.sql).not.toContain('short_description');
@@ -850,7 +880,7 @@ describe('commitment queries (DuckDB execution)', () => {
     it('keeps the used, covered and on-demand usage of the service a filter names', async () => {
       const rds = await filtered({ service: [RDS] });
       expect(rds.totals).toEqual(sums(8, 0, 12, 0));
-      expect(rds.series).toEqual([{ date: '2026-01-07', ...sums(8, 0, 12, 0), coveredByType: { Reservation: 12 } }]);
+      expect(rds.series).toEqual([{ date: '2026-01-07', ...sums(8, 0, 12, 0), spot: NO_SPOT, coveredByType: { Reservation: 12 } }]);
       expect(rds.byType).toEqual([{ type: 'Reservation', ...sums(8, 0, 12, 0) }]);
       // The plan paid for instance hours alone: all its unused cost follows them.
       const compute = await filtered({ service: [COMPUTE] });
@@ -858,7 +888,7 @@ describe('commitment queries (DuckDB execution)', () => {
       expect(compute.series.map(p => [p.date, p.usedCost, p.unusedCost, p.uncoveredOnDemandCost])).toEqual([
         ['2026-01-05', 90, 0, 50], ['2026-01-06', 0, 10, 0], ['2026-01-12', 15, 0, 0],
       ]);
-      expect(await filtered({ service: ['Amazon ElastiCache'] })).toEqual({ totals: sums(0, 0, 0, 0), byType: [], series: [] });
+      expect(await filtered({ service: ['Amazon ElastiCache'] })).toEqual({ totals: sums(0, 0, 0, 0), spot: NO_SPOT, byType: [], series: [] });
     });
 
     it('keeps the rows that match every dimension filtered, as each entity of the coverage split has them', async () => {
@@ -945,25 +975,25 @@ describe('commitment queries (DuckDB execution)', () => {
       expect((await filtered({}, JAN, undefined, split)).totals).toEqual(sums(30, 0, 60, 50));
       expect((await filtered({ account: ['111'] }, JAN, undefined, split)).totals).toEqual(sums(0, 0, 0, 50));
       expect((await coverage('service', { account: ['111'] }, split)).rows).toEqual([
-        { entity: COMPUTE, usedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 50 },
+        { entity: COMPUTE, usedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 50, spotCost: 0 },
       ]);
     });
 
     it('filters the coverage split, and counts the entities left', async () => {
       expect(await coverage('service', { account: ['222'] })).toEqual({
         rows: [
-          { entity: COMPUTE, usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 },
-          { entity: RDS, usedCost: 8, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0 },
+          { entity: COMPUTE, usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0, spotCost: 0 },
+          { entity: RDS, usedCost: 8, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0, spotCost: 0 },
         ],
         entityCount: 2,
       });
       // A filter on the dimension the split is by leaves the entities it lists.
       expect(await coverage('service', { service: [RDS] })).toEqual({
-        rows: [{ entity: RDS, usedCost: 8, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0 }],
+        rows: [{ entity: RDS, usedCost: 8, coveredOnDemandCost: 12, uncoveredOnDemandCost: 0, spotCost: 0 }],
         entityCount: 1,
       });
       expect(await coverage('account', { [TEAM_ID]: ['core'] })).toEqual({
-        rows: [{ entity: '111', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50 }],
+        rows: [{ entity: '111', usedCost: 60, coveredOnDemandCost: 100, uncoveredOnDemandCost: 50, spotCost: 0 }],
         entityCount: 1,
       });
     });
@@ -980,10 +1010,11 @@ describe('commitment queries (DuckDB execution)', () => {
       // Account 111 has the savings plan's hour, its unused part and the on-demand usage.
       expect(await filtered({ account: ['111'] }, may, 'hourly', hours)).toEqual({
         totals: sums(3, 2, 6, 8),
+        spot: NO_SPOT,
         byType: [{ type: 'Savings Plan', ...sums(3, 2, 6, 0) }],
         series: [
-          { date: '2026-05-01 05:00', ...sums(3, 2, 6, 4), coveredByType: { 'Savings Plan': 6 } },
-          { date: '2026-05-02 23:00', ...sums(0, 0, 0, 4), coveredByType: {} },
+          { date: '2026-05-01 05:00', ...sums(3, 2, 6, 4), spot: NO_SPOT, coveredByType: { 'Savings Plan': 6 } },
+          { date: '2026-05-02 23:00', ...sums(0, 0, 0, 4), spot: NO_SPOT, coveredByType: {} },
         ],
       });
       // Account 222 has the reservation: its twelve idle hours, and no other.
@@ -1022,7 +1053,7 @@ describe('commitment queries (DuckDB execution)', () => {
       }
       // The coverage split reads the tag of a filter as it reads the tag it splits by.
       const byService = buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service'), filters: toFilterMap({ [TEAM_ID]: ['platform'] }) }, wide);
-      expect(buildCommitmentCoverage(await run(byService)).rows).toEqual([{ entity: COMPUTE, usedCost: 15, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0 }]);
+      expect(buildCommitmentCoverage(await run(byService)).rows).toEqual([{ entity: COMPUTE, usedCost: 15, coveredOnDemandCost: 20, uncoveredOnDemandCost: 0, spotCost: 5 }]);
     });
 
     it('binds a filter\'s values and refuses a dimension that is not configured', async () => {
@@ -1042,6 +1073,79 @@ describe('commitment queries (DuckDB execution)', () => {
       const none = opts(provider('aws', []));
       expect(buildCommitmentSeriesQuery({ dateRange: december, filters: toFilterMap({ service: [RDS] }) }, none)).toBeNull();
       expect(buildCommitmentListQuery({ dateRange: december, filters: toFilterMap({ service: [RDS] }) }, none)).toBeNull();
+    });
+  });
+
+  // Spot usage is priced by the market and no commitment can cover it: it is
+  // read beside the four sums and is in none of them.
+  describe('spot usage', () => {
+    const SPOT_PROVIDER = provider('spots', ['2026-10']);
+    // Built per test: the data directory exists once the fixtures are written.
+    const spots = (): CommitmentQueryOptions => opts(SPOT_PROVIDER);
+    const FIRST: DateRange = { start: asDateString('2026-10-01'), end: asDateString('2026-10-01') };
+    const filteredBy = async (filters: Record<string, string[]>, options: CommitmentQueryOptions = opts(AWS), range: DateRange = JAN, granularity?: Granularity) =>
+      buildCommitmentSeries(await run(buildCommitmentSeriesQuery({ dateRange: range, granularity, filters: toFilterMap(filters) }, options)));
+
+    it('gives what spot usage cost and its on-demand worth, in no commitment figure', async () => {
+      const jan = await series(JAN);
+      expect(jan.spot).toEqual({ cost: 5, onDemandCost: 6 });
+      expect(jan.series.map(p => [p.date, p.spot.cost, p.spot.onDemandCost])).toEqual([
+        ['2026-01-05', 5, 6], ['2026-01-06', 0, 0], ['2026-01-07', 0, 0], ['2026-01-12', 0, 0],
+      ]);
+      // Neither covered nor eligible on-demand usage, and no commitment type of its own.
+      expect(jan.totals).toEqual({ usedCost: 113, unusedCost: 10, coveredOnDemandCost: 172, uncoveredOnDemandCost: 50 });
+      expect(jan.byType.map(t => t.type).sort()).toEqual(['Reservation', 'Savings Plan']);
+      expect((await series(JAN, 'monthly')).series.map(p => [p.date, p.spot.cost])).toEqual([['2026-01-01', 5]]);
+    });
+
+    it('counts a spot line with no list price at what it cost, and buckets it where no commitment is', async () => {
+      const day = await series(FIRST, undefined, SPOT_PROVIDER);
+      expect(day.spot).toEqual({ cost: 7, onDemandCost: 8 });
+      expect(day.totals).toEqual({ usedCost: 4, unusedCost: 0, coveredOnDemandCost: 8, uncoveredOnDemandCost: 0 });
+      const hours = await series(FIRST, 'hourly', SPOT_PROVIDER);
+      expect(hours.spot).toEqual(day.spot);
+      expect(hours.totals).toEqual(day.totals);
+      expect(hours.series).toEqual([
+        { date: '2026-10-01 03:00', usedCost: 4, unusedCost: 0, coveredOnDemandCost: 8, uncoveredOnDemandCost: 0, spot: { cost: 5, onDemandCost: 6 }, coveredByType: { Reservation: 8 } },
+        // An hour with spot usage alone has its bucket.
+        { date: '2026-10-01 07:00', usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0, spot: { cost: 2, onDemandCost: 2 }, coveredByType: {} },
+      ]);
+    });
+
+    // The greater of list price and cost would count a correction at what it
+    // cost alone, and leave the rest of the corrected line's list price standing.
+    it('takes a corrected spot line\'s on-demand worth back whole, by the day and by the hour', async () => {
+      const corrected = provider('corrected', ['2026-11']);
+      const day: DateRange = { start: asDateString('2026-11-01'), end: asDateString('2026-11-01') };
+      for (const granularity of [undefined, 'hourly'] as const) {
+        const { spot, totals } = await series(day, granularity, corrected);
+        expect(spot).toEqual({ cost: 5, onDemandCost: 6 });
+        expect(totals).toEqual({ usedCost: 4, unusedCost: 0, coveredOnDemandCost: 8, uncoveredOnDemandCost: 0 });
+      }
+    });
+
+    it('follows the usage filters, by the day and by the hour', async () => {
+      expect((await filteredBy({ account: ['111'] })).spot).toEqual({ cost: 5, onDemandCost: 6 });
+      expect((await filteredBy({ account: ['222'] })).spot).toEqual(NO_SPOT);
+      expect((await filteredBy({ service: ['Amazon Relational Database Service'] })).spot).toEqual(NO_SPOT);
+      for (const granularity of [undefined, 'hourly'] as const) {
+        expect((await filteredBy({ account: ['222'] }, spots(), FIRST, granularity)).spot).toEqual({ cost: 2, onDemandCost: 2 });
+        expect((await filteredBy({ service: ['Amazon Elastic Compute Cloud'] }, spots(), FIRST, granularity)).spot).toEqual({ cost: 5, onDemandCost: 6 });
+      }
+    });
+
+    it('gives each entity of the coverage split its spot cost, one with spot usage alone after the others', async () => {
+      const split = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: FIRST, groupBy: asDimensionId('service') }, spots())));
+      expect(split).toEqual({
+        rows: [
+          { entity: 'Amazon Elastic Compute Cloud', usedCost: 4, coveredOnDemandCost: 8, uncoveredOnDemandCost: 0, spotCost: 5 },
+          { entity: 'Amazon Elastic Container Service', usedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0, spotCost: 2 },
+        ],
+        entityCount: 2,
+      });
+      // A Compute savings plan's services hold the spot usage of both.
+      const compute = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: FIRST, groupBy: asDimensionId('service'), plan: 'compute' }, spots())));
+      expect(compute.rows.map(r => [r.entity, r.spotCost])).toEqual([['Amazon Elastic Compute Cloud', 5], ['Amazon Elastic Container Service', 2]]);
     });
   });
 
@@ -1070,7 +1174,7 @@ describe('commitment queries (DuckDB execution)', () => {
       // The 6th: the plan paid for nothing that day, and left 8 unused.
       const sixth: DateRange = { start: asDateString('2026-01-06'), end: asDateString('2026-01-06') };
       const split = buildCommitmentCoverage(await run(buildCommitmentCoverageQuery({ dateRange: sixth, groupBy: asDimensionId('service'), plan: 'compute' }, shared)));
-      expect(split.rows).toEqual([{ entity: PLAN_SERVICE, usedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }]);
+      expect(split.rows).toEqual([{ entity: PLAN_SERVICE, usedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0, spotCost: 0 }]);
       const totalsUnder = async (range: DateRange, names: string[]) => buildCommitmentSeries(await run(buildCommitmentSeriesQuery({ dateRange: range, filters: toFilterMap({ service: names }) }, shared))).totals.unusedCost;
       expect(await totalsUnder(sixth, [PLAN_SERVICE])).toBeCloseTo(8, 10);
       // Without it the plan is in no service's figures that day.
@@ -1092,7 +1196,7 @@ describe('commitment queries (DuckDB execution)', () => {
 
     it('keeps the usage the filters keep as well', async () => {
       const query = buildCommitmentCoverageQuery({ dateRange: JAN, groupBy: asDimensionId('service'), plan: 'compute', filters: toFilterMap({ account: ['222'] }) }, opts(AWS));
-      expect(buildCommitmentCoverage(await run(query)).rows).toEqual([{ entity: 'Amazon Elastic Compute Cloud', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0 }]);
+      expect(buildCommitmentCoverage(await run(query)).rows).toEqual([{ entity: 'Amazon Elastic Compute Cloud', usedCost: 30, coveredOnDemandCost: 40, uncoveredOnDemandCost: 0, spotCost: 0 }]);
     });
   });
 });

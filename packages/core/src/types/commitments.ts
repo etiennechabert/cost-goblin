@@ -29,11 +29,26 @@ export interface CommitmentTypeTotals extends CommitmentTotals {
   readonly type: string;
 }
 
+/** Spot usage: what it cost, and what the same usage costs on demand. A
+ *  commitment cannot cover it and it is no gap in coverage, so it is in none
+ *  of the four sums of `CommitmentTotals`. */
+export interface SpotUsage {
+  /** What the spot usage was billed, amortized (EffectiveCost). */
+  readonly cost: Dollars;
+  /** The same usage at the provider's on-demand list price (ListCost). A
+   *  line never counts nearer zero than it cost: a provider that lists no
+   *  price for a spot line counts it at what it cost, and a line a correction
+   *  took below zero takes back the list price of the line it corrects. */
+  readonly onDemandCost: Dollars;
+}
+
 /** One bucket of the commitments series. */
 export interface CommitmentSeriesPoint extends CommitmentTotals {
   /** The bucket's first day (the day, the week's Monday, the month's first),
    *  or for a series by the hour the hour, as `YYYY-MM-DD HH:00`. */
   readonly date: DateString;
+  /** The bucket's spot usage. */
+  readonly spot: SpotUsage;
   /** `coveredOnDemandCost` split by commitment type. */
   readonly coveredByType: Readonly<Record<string, Dollars>>;
 }
@@ -111,7 +126,10 @@ export interface CommitmentsResult {
   readonly totals: CommitmentTotals;
   /** Largest commitment cost first. */
   readonly byType: readonly CommitmentTypeTotals[];
-  /** Oldest bucket first; a bucket with no commitment-related usage is absent. */
+  /** The range's spot usage, of the usage the filters keep. */
+  readonly spot: SpotUsage;
+  /** Oldest bucket first; a bucket with no commitment-related usage and no
+   *  spot usage is absent. */
   readonly series: readonly CommitmentSeriesPoint[];
   /** Most unused cost first, then most cost. At most `COMMITMENT_ROW_LIMIT`. */
   readonly commitments: readonly CommitmentRow[];
@@ -158,6 +176,9 @@ export interface CommitmentCoverageRow {
   readonly usedCost: Dollars;
   readonly coveredOnDemandCost: Dollars;
   readonly uncoveredOnDemandCost: Dollars;
+  /** What the entity's spot usage cost. In no other figure of the row: an
+   *  entity with spot usage alone has a row of zeros beside it. */
+  readonly spotCost: Dollars;
 }
 
 export interface CommitmentCoverageResult {

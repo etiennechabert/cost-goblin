@@ -12,9 +12,11 @@ import type {
   DimensionId,
   FilterMap,
   SavingsPlanKind,
+  SpotUsage,
 } from '@costgoblin/core/browser';
 import {
   EMPTY_COMMITMENT_TOTALS,
+  NO_SPOT_USAGE,
   SAVINGS_PLAN_KINDS,
   UNUSED_COST_FLOOR,
   asDateString,
@@ -114,10 +116,34 @@ function unusedDetail(totals: CommitmentTotals, unusedCount: number, capped: boo
   return totals.usedCost === 0 && totals.coveredOnDemandCost === 0 ? 'No commitment paid for this usage' : 'Every commitment was used in full';
 }
 
-function Tiles({ totals, unusedCount, unusedCountCapped, endedUnused, hourly }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean; endedUnused: CommitmentsResult['endedUnused']; hourly: boolean }>) {
+function hasSpot(spot: SpotUsage): boolean {
+  return spot.cost !== 0 || spot.onDemandCost !== 0;
+}
+
+/** What the spot tile says under its amount: how far under the on-demand
+ *  price the usage ran, when its lines list one above what they cost. */
+function spotDetail(spot: SpotUsage): string {
+  const apart = 'No commitment can cover it, so it is in no other figure here.';
+  if (spot.onDemandCost <= spot.cost || spot.onDemandCost <= 0) return apart;
+  return `${formatShare(1 - spot.cost / spot.onDemandCost)} under its on-demand price of ${formatDollars(spot.onDemandCost)}. ${apart}`;
+}
+
+interface TilesProps {
+  readonly totals: CommitmentTotals;
+  readonly spot: SpotUsage;
+  readonly unusedCount: number;
+  readonly unusedCountCapped: boolean;
+  readonly endedUnused: CommitmentsResult['endedUnused'];
+  readonly hourly: boolean;
+}
+
+function Tiles({ totals, spot, unusedCount, unusedCountCapped, endedUnused, hourly }: Readonly<TilesProps>) {
   const m = commitmentMetrics(totals);
+  // The spot tile is there only for usage that has some: five tiles in a row
+  // without it, two rows of three with it.
+  const withSpot = hasSpot(spot);
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+    <div className={`grid grid-cols-2 gap-4 ${withSpot ? 'lg:grid-cols-3' : 'lg:grid-cols-5'}`}>
       <Tile
         label="Effective savings rate"
         value={rate(m.effectiveSavingsRate)}
@@ -146,6 +172,7 @@ function Tiles({ totals, unusedCount, unusedCountCapped, endedUnused, hourly }: 
         detail={unusedDetail(totals, unusedCount, unusedCountCapped, endedUnused, hourly)}
         tone={hasUnused(totals) ? 'negative' : undefined}
       />
+      {withSpot && <Tile label="Spot usage" value={formatDollars(spot.cost)} detail={spotDetail(spot)} />}
     </div>
   );
 }
@@ -191,8 +218,12 @@ function TypeTable({ types }: Readonly<{ types: readonly CommitmentTypeTotals[] 
 
 const ON_DEMAND_KEY = 'on-demand';
 const ON_DEMAND_COLOR = 'rgb(from var(--color-text-muted) r g b / 0.55)';
+// No commitment type can be named this: the key of the spot series.
+const SPOT_KEY = 'spot-usage';
+const SPOT_COLOR = 'var(--color-warning)';
 
 interface Charts {
+  readonly coverageTitle: string;
   readonly coverageSeries: readonly SegmentSeries[];
   readonly coverageBars: readonly SegmentBar[];
   readonly useBars: readonly SegmentBar[];
@@ -204,7 +235,7 @@ const USE_SERIES: readonly SegmentSeries[] = [
 ];
 
 function emptyPoint(date: string): CommitmentSeriesPoint {
-  return { date: asDateString(date), ...EMPTY_COMMITMENT_TOTALS, coveredByType: {} };
+  return { date: asDateString(date), ...EMPTY_COMMITMENT_TOTALS, spot: NO_SPOT_USAGE, coveredByType: {} };
 }
 
 function buildCharts(
@@ -219,6 +250,11 @@ function buildCharts(
     ...result.byType.map((t): SegmentSeries => ({ key: t.type, label: `Covered: ${t.type}`, color: typeColor(t.type) })),
     { key: ON_DEMAND_KEY, label: 'On demand', color: ON_DEMAND_COLOR },
   ];
+  // Spot usage is drawn at its on-demand list price, the scale of the bars
+  // beside it: at what it cost, the same hours would look like fewer. It is
+  // a series only where the range has some.
+  const withSpot = hasSpot(result.spot);
+  if (withSpot) coverageSeries.push({ key: SPOT_KEY, label: 'Spot, at list price', color: SPOT_COLOR });
   // The result has no point for a day, week or month with nothing in it. The
   // bars sit side by side under an axis labelled at its two ends only, so
   // each bucket of the range gets one, as on the dashboards' bar chart. Hours
@@ -227,7 +263,7 @@ function buildCharts(
   const points = fillRangeBuckets(result.series, range, granularity, emptyPoint);
   const coverageBars = points.map((p): SegmentBar => ({
     date: p.date,
-    values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost },
+    values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost, ...(withSpot ? { [SPOT_KEY]: p.spot.onDemandCost } : {}) },
     note: `Coverage ${rate(commitmentMetrics(p).coverage)}`,
   }));
   const useBars = points.map((p): SegmentBar => ({
@@ -235,7 +271,8 @@ function buildCharts(
     values: { used: p.usedCost, unused: p.unusedCost },
     note: `Utilization ${rate(commitmentMetrics(p).utilization)}`,
   }));
-  return { coverageSeries, coverageBars, useBars };
+  const coverageTitle = withSpot ? 'Eligible usage and spot, at on-demand cost' : 'Eligible usage, at on-demand cost';
+  return { coverageTitle, coverageSeries, coverageBars, useBars };
 }
 
 interface CoverageView {
@@ -245,6 +282,7 @@ interface CoverageView {
   readonly onDemand: number;
   readonly coverage: number | null;
   readonly savings: number;
+  readonly spot: number;
 }
 
 function toCoverageView(row: CommitmentCoverageRow): CoverageView {
@@ -256,6 +294,7 @@ function toCoverageView(row: CommitmentCoverageRow): CoverageView {
     onDemand: row.uncoveredOnDemandCost,
     coverage: commitmentMetrics({ ...row, unusedCost: EMPTY_COMMITMENT_TOTALS.unusedCost }).coverage,
     savings: row.coveredOnDemandCost - row.usedCost,
+    spot: row.spotCost,
   };
 }
 
@@ -268,8 +307,15 @@ function rateCell(v: unknown): string {
 }
 
 const ENTITY_COLUMN = 'entity';
+const SPOT_COLUMN = 'spot';
+const DEFAULT_COVERAGE_SORTING: SortingState = [{ id: 'eligible', desc: true }];
 
-function coverageColumns(dimensionLabel: string, dimensionId: DimensionId | null): readonly TableColumn<CoverageView>[] {
+function coverageColumns(dimensionLabel: string, dimensionId: DimensionId | null, withSpot: boolean): readonly TableColumn<CoverageView>[] {
+  // What the spot usage cost, beside the columns it is in none of. Shown
+  // only when a row has some.
+  const spot: readonly TableColumn<CoverageView>[] = withSpot
+    ? [{ id: SPOT_COLUMN, header: 'Spot cost', align: 'right', mono: true, accessorFn: r => r.spot, cell: dollarsCell }]
+    : [];
   return [
     // A name is a button that adds it to the usage filters, the group with no
     // value included where a filter on '' keeps that group. Accounts are
@@ -285,6 +331,7 @@ function coverageColumns(dimensionLabel: string, dimensionId: DimensionId | null
     // CSV export leaves its cell empty.
     { id: 'coverage', header: 'Coverage', align: 'right', mono: true, accessorFn: r => r.coverage ?? undefined, sortUndefined: -1, cell: rateCell },
     { id: 'savings', header: 'Savings', align: 'right', mono: true, accessorFn: r => r.savings, cell: dollarsCell },
+    ...spot,
   ];
 }
 
@@ -390,6 +437,13 @@ function hasActivity(totals: CommitmentTotals): boolean {
   return totals.usedCost !== 0 || totals.unusedCost !== 0 || totals.coveredOnDemandCost !== 0 || totals.uncoveredOnDemandCost !== 0;
 }
 
+/** Whether an answer has figures to show. Spot usage alone is some under a
+ *  filter (an account that runs on spot, of a workspace with commitments).
+ *  With no filter it is a period with no commitment, which the page says. */
+function hasFigures(data: CommitmentsResult, filtered: boolean): boolean {
+  return hasActivity(data.totals) || (filtered && hasSpot(data.spot));
+}
+
 /** What the page says in place of figures that are all zero. By the hour the
  *  figures are the hourly files', which hold fewer days and providers than
  *  the daily ones: nothing in them does not say the period has no commitment. */
@@ -399,7 +453,7 @@ function EmptyPeriod({ hourly, filtered }: Readonly<{ hourly: boolean; filtered:
       <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center">
         <p className="text-sm font-medium text-text-primary">No commitment usage matches these filters</p>
         <p className="mx-auto mt-1 max-w-xl text-xs text-text-secondary">
-          Nothing a commitment paid for, and no on-demand usage of a kind one covers, matches{hourly ? ' in the hourly files' : ''}. Change or clear a filter above.
+          Nothing a commitment paid for, no on-demand usage of a kind one covers and no spot usage matches{hourly ? ' in the hourly files' : ''}. Change or clear a filter above.
         </p>
       </div>
     );
@@ -594,7 +648,11 @@ function Methodology() {
         </div>
         <div>
           <dt className="font-medium text-text-primary">Eligible usage</dt>
-          <dd>Usage a commitment covered, plus on-demand usage of the same service, operation and pricing unit as usage one covered in the period. Spot usage is left out.</dd>
+          <dd>Usage a commitment covered, plus on-demand usage of the same service, operation and pricing unit as usage one covered in the period. Spot usage is no part of it.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Spot usage</dt>
+          <dd>Usage billed at the spot market&apos;s price. No commitment can cover it, so it is neither eligible usage nor a gap in coverage, and no rate or saving above counts it. The tile and the table give what it cost. The chart draws it at the public list price (ListCost), the nearest the bill has to its on-demand cost: your negotiated rates are not on a spot line, so against the other bars it reads a little high where you have a discount. It follows the filters like any usage.</dd>
         </div>
         <div>
           <dt className="font-medium text-text-primary">Filters</dt>
@@ -628,6 +686,8 @@ interface Answer {
   readonly view: string;
   /** `view` and the filters. */
   readonly request: string;
+  /** Whether it was read under filters. */
+  readonly filtered: boolean;
   readonly data: CommitmentsResult;
 }
 
@@ -644,7 +704,7 @@ function useShownAnswer(settled: Answer | null, failed: boolean, view: string, r
     if (settled !== null) setHeld(settled);
   }, [settled]);
   const fresh = settled !== null && settled.request === request ? settled : null;
-  const stale = fresh === null && held !== null && held.view === view && hasActivity(held.data.totals) ? held : null;
+  const stale = fresh === null && held !== null && held.view === view && hasFigures(held.data, held.filtered) ? held : null;
   const shown = failed ? null : fresh ?? stale;
   return { shown, refreshing: shown !== null && fresh === null, failed };
 }
@@ -749,7 +809,7 @@ export function Commitments() {
   // Ended commitments are left out of the list until asked for: nothing can
   // be done about them. Their cost stays in the period's figures.
   const [showEnded, setShowEnded] = useState(false);
-  const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
+  const [coverageSorting, setCoverageSorting] = useState<SortingState>(DEFAULT_COVERAGE_SORTING);
   const [commitmentSorting, setCommitmentSorting] = useState<SortingState>([{ id: 'unused', desc: true }]);
 
   const hourlyRetentionDays = useHourlyRetentionDays();
@@ -799,6 +859,7 @@ export function Commitments() {
     async (): Promise<Answer> => ({
       view,
       request,
+      filtered,
       data: await api.queryCommitments({
         dateRange: { start: dateRange.start, end: dateRange.end },
         granularity,
@@ -824,8 +885,10 @@ export function Commitments() {
   const overview = shown?.data ?? null;
 
   const getFilterValues = useCallback(
-    // A dimension's values are its entities with eligible usage, under the
-    // other filters: the coverage split by it, each with that usage.
+    // A dimension's values are its entities with eligible or spot usage, under
+    // the other filters: the coverage split by it. Each comes with the usage
+    // a filter on it keeps: its eligible usage and what its spot usage cost,
+    // so that an entity that runs on spot alone is not listed at nothing.
     async (dimensionId: DimensionId, current: FilterMap) => {
       const split = await api.queryCommitmentCoverage({
         dateRange: { start: dateRange.start, end: dateRange.end },
@@ -839,7 +902,7 @@ export function Commitments() {
         .map(row => ({
           value: row.entity,
           label: row.entity === '' ? EMPTY_VALUE_LABEL : row.entity,
-          count: row.coveredOnDemandCost + row.uncoveredOnDemandCost,
+          count: row.coveredOnDemandCost + row.uncoveredOnDemandCost + row.spotCost,
         }));
     },
     [api, dateRange.start, dateRange.end],
@@ -881,7 +944,15 @@ export function Commitments() {
   const unusedCountCapped = listCapped && lastListed !== undefined && hasUnused(lastListed);
 
   const groupLabel = dimensions.find(d => getDimensionId(d) === groupBy)?.label ?? 'Group';
-  const coverageCols = useMemo(() => coverageColumns(groupLabel, groupBy), [groupLabel, groupBy]);
+  const coverageHasSpot = coverageQuery.status === 'success' && coverageQuery.data !== null && coverageQuery.data.rows.some(row => row.spotCost !== 0);
+  const coverageCols = useMemo(() => coverageColumns(groupLabel, groupBy, coverageHasSpot), [groupLabel, groupBy, coverageHasSpot]);
+  // The spot column is left out while no row has spot usage: a sort by it
+  // then has no column to go by, and would leave the rows in no order any
+  // header shows. The table goes by its default until the column is back.
+  const shownCoverageSorting = useMemo(
+    () => (coverageHasSpot || coverageSorting.every(sort => sort.id !== SPOT_COLUMN) ? coverageSorting : DEFAULT_COVERAGE_SORTING),
+    [coverageSorting, coverageHasSpot],
+  );
   const addCoverageFilter = useCallback((_row: CoverageView, columnId: string, value: unknown) => {
     if (columnId !== ENTITY_COLUMN || groupBy === null || typeof value !== 'string') return;
     const picked = asTagValue(value);
@@ -899,7 +970,9 @@ export function Commitments() {
 
   const hasGcp = configQuery.status === 'success' && configQuery.data.providers.some(p => p.type === 'gcp');
   const rangeTag = `${dateRange.start}-${dateRange.end}`;
-  const active = overview !== null && hasActivity(overview.totals);
+  // By the filters the answer shown was read under, which are the old ones
+  // while new ones are read.
+  const active = shown !== null && hasFigures(shown.data, shown.filtered);
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -956,13 +1029,13 @@ export function Commitments() {
             </output>
           )}
           <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
-            <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} endedUnused={overview.endedUnused} hourly={granularity === 'hourly'} />
+            <Tiles totals={overview.totals} spot={overview.spot} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} endedUnused={overview.endedUnused} hourly={granularity === 'hourly'} />
             <TypeTable types={overview.byType} />
 
             {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
             <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
-              <SegmentBarChart title="Eligible usage, at on-demand cost" series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
-              <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
+              <SegmentBarChart title={charts.coverageTitle} series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} totalLabel="Total usage" />
+              <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} totalLabel="Total cost" />
             </div>
 
             <section aria-labelledby="commitments-coverage-heading" className="rounded-xl border border-border bg-bg-secondary/30">
@@ -971,6 +1044,7 @@ export function Commitments() {
                   <h2 id="commitments-coverage-heading" className="text-sm font-medium text-text-primary">Coverage by {groupLabel.toLowerCase()}</h2>
                   <p className="text-xs text-text-muted">
                     Where the eligible usage ran, and how much of it a commitment covered. A name filters the usage to it.
+                    {coverageHasSpot && ' Spot cost is what the spot usage there was billed, and is in no other column.'}
                     {coverageCount > coverageRows.length && ` The ${coverageRows.length.toLocaleString()} with the most eligible usage, of ${coverageCount.toLocaleString()}.`}
                   </p>
                 </div>
@@ -982,7 +1056,7 @@ export function Commitments() {
                 <DataTable<CoverageView>
                   data={coverageRows}
                   columns={coverageCols}
-                  sorting={coverageSorting}
+                  sorting={shownCoverageSorting}
                   onSortingChange={setCoverageSorting}
                   onCellClick={addCoverageFilter}
                   loading={coverageQuery.status === 'loading' || coverageQuery.status === 'idle'}
@@ -1029,7 +1103,7 @@ export function Commitments() {
                   // would open whichever commitment takes its place. Keyed on
                   // the answer shown, not on the usage filters picked: the rows
                   // read under the old ones stay until the new ones are in.
-                  key={`${unusedOnly ? 'unused' : 'all'}-${showEnded ? 'any' : 'running'}-${shown?.request ?? ''}`}
+                  key={`${unusedOnly ? 'unused' : 'all'}-${showEnded ? 'any' : 'running'}-${shown.request}`}
                   data={shownCommitments}
                   columns={COMMITMENT_COLUMNS}
                   sorting={commitmentSorting}

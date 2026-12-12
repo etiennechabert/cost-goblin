@@ -130,6 +130,6 @@ describe('MCP tools over a GCP workspace', () => {
     const pricing = parseJsonResult(resultText(await runSql(ctx, {
       sql: 'SELECT DISTINCT pricing_category FROM costs ORDER BY 1', dateRange: RANGE, format: 'json',
     })));
-    expect(table(pricing).map(r => r['pricing_category'])).toEqual(['', 'Committed', 'Standard']);
+    expect(table(pricing).map(r => r['pricing_category'])).toEqual(['', 'Committed', 'Dynamic', 'Standard']);
   });
 });

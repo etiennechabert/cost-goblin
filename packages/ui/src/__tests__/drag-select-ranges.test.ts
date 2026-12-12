@@ -53,6 +53,13 @@ describe('formatBucketKey', () => {
     expect(formatBucketKey('2026-10-19 21:00', 'hourly')).toBe('Oct 19 21:00');
   });
 
+  it('names the weekday of a day or an hour when asked, and of no week or month', () => {
+    expect(formatBucketKey('2026-12-05', 'daily', true)).toBe('Sat, Dec 5');
+    expect(formatBucketKey('2026-12-05 21:00', 'hourly', true)).toBe('Sat, Dec 5 21:00');
+    expect(formatBucketKey('2026-10-19', 'weekly', true)).toBe('W43 2026');
+    expect(formatBucketKey('2026-10-01', 'monthly', true)).toBe('Oct 2026');
+  });
+
   it.each(['abcd-05-01', '2026', '2026-05'])('returns %s unchanged when it is not a date', (key) => {
     expect(formatBucketKey(key)).toBe(key);
   });

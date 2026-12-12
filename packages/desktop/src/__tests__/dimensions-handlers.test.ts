@@ -292,7 +292,7 @@ describe('dimensions:estimate-rollup-grain', () => {
     const estimate = await h.ipc.invoke('dimensions:estimate-rollup-grain', await h.app.getDimensions());
     expect(at(estimate, 'probePeriod')).toBe('2026-02');
     expect(at(estimate, 'months')).toBe(2);
-    expect(num(at(estimate, 'lineItems'))).toBe(1403);
+    expect(num(at(estimate, 'lineItems'))).toBe(1431);
     expect(num(at(estimate, 'raw', 'bytes'))).toBeGreaterThan(0);
     expect(num(at(estimate, 'candidate', 'rows'))).toBeGreaterThan(0);
     expect(at(estimate, 'current')).toBeNull();

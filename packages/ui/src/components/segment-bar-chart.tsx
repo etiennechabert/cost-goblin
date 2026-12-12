@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import type { Granularity } from '@costgoblin/core/browser';
 import { formatBucketKey } from '../lib/drag-select.js';
-import { formatDollars } from './format.js';
+import { formatDollars, formatShare } from './format.js';
 
 /** One series of a SegmentBarChart: a fixed part of every bar, in a color the
  *  host picks for what the part means (stacked bottom-up in the order given).
@@ -29,6 +29,8 @@ interface SegmentBarChartProps {
   readonly bars: readonly SegmentBar[];
   readonly granularity?: Granularity | undefined;
   readonly height?: number | undefined;
+  /** What the tooltip calls the sum of a bar's parts. Default: Total. */
+  readonly totalLabel?: string | undefined;
 }
 
 const TICKS = [1, 0.75, 0.5, 0.25, 0] as const;
@@ -76,13 +78,24 @@ function Column({ bar, series, max, hovered, onHover }: ColumnProps) {
 
 const MemoColumn = memo(Column);
 
+/** A part's share of its bar as drawn (`barTotal`), for the tooltip: the
+ *  shares of a bar add up to 100%. None for a bar with nothing above zero, or
+ *  for a part a correction took below zero, which is no part of the bar. */
+function partShare(value: number, drawn: number): string {
+  return drawn > 0 && value >= 0 ? formatShare(value / drawn) : '';
+}
+
 /** Bars over time, each split into the same few parts. The legend names the
- *  parts; pointing at a bar lists its values. */
-export function SegmentBarChart({ title, series, bars, granularity, height = 220 }: Readonly<SegmentBarChartProps>) {
+ *  parts; pointing at a bar gives its total, then each part with its share of
+ *  that total. */
+export function SegmentBarChart({ title, series, bars, granularity, height = 220, totalLabel = 'Total' }: Readonly<SegmentBarChartProps>) {
   const [hovered, setHovered] = useState<string | null>(null);
   const max = bars.reduce((m, bar) => Math.max(m, barTotal(bar, series)), 0);
   const hoveredIdx = hovered === null ? -1 : bars.findIndex(b => b.date === hovered);
   const hoveredBar = hoveredIdx < 0 ? undefined : bars[hoveredIdx];
+  // The parts as they are, one below zero included: what the bar adds up to.
+  const hoveredTotal = hoveredBar === undefined ? 0 : series.reduce((sum, s) => sum + (hoveredBar.values[s.key] ?? 0), 0);
+  const hoveredDrawn = hoveredBar === undefined ? 0 : barTotal(hoveredBar, series);
   const first = bars[0];
   const last = bars.at(-1);
 
@@ -149,15 +162,27 @@ export function SegmentBarChart({ title, series, bars, granularity, height = 220
               className={`pointer-events-none absolute top-0 z-20 min-w-[220px] rounded-lg border border-border bg-bg-secondary/95 px-3 py-2 text-[11px] shadow-lg ${hoveredIdx < bars.length / 2 ? 'right-0' : 'left-12'}`}
             >
               <p className="mb-1.5 border-b border-border-subtle pb-1.5 text-xs font-semibold text-text-primary">
-                {formatBucketKey(hoveredBar.date, granularity)}
+                {/* With its weekday: usage that follows the week shows by the day's name. */}
+                {formatBucketKey(hoveredBar.date, granularity, true)}
               </p>
-              {series.map(s => (
-                <p key={s.key} className="flex items-center gap-2 py-0.5 text-text-secondary">
-                  <span aria-hidden="true" className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: s.color }} />
-                  <span className="flex-1">{s.label}</span>
-                  <span className="tabular-nums text-text-primary">{formatDollars(hoveredBar.values[s.key] ?? 0)}</span>
-                </p>
-              ))}
+              {/* The whole first, then how it splits. The share column keeps
+                  its width when empty, so the amounts stay in line. */}
+              <p className="flex items-center gap-2 py-0.5 font-medium text-text-primary">
+                <span className="flex-1">{totalLabel}</span>
+                <span className="tabular-nums">{formatDollars(hoveredTotal)}</span>
+                <span className="w-12 shrink-0" />
+              </p>
+              {series.map((s) => {
+                const value = hoveredBar.values[s.key] ?? 0;
+                return (
+                  <p key={s.key} className="flex items-center gap-2 py-0.5 text-text-secondary">
+                    <span aria-hidden="true" className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: s.color }} />
+                    <span className="flex-1">{s.label}</span>
+                    <span className="tabular-nums text-text-primary">{formatDollars(value)}</span>
+                    <span className="w-12 shrink-0 text-right tabular-nums text-text-muted">{partShare(value, hoveredDrawn)}</span>
+                  </p>
+                );
+              })}
               {hoveredBar.note !== undefined && (
                 <p className="mt-1.5 border-t border-border-subtle pt-1.5 font-medium text-text-primary">{hoveredBar.note}</p>
               )}

@@ -15,6 +15,8 @@
  *  smoke-test account lacks, so commitment/marketplace/discount handling
  *  stays covered by tests:
  *    - standard on-demand usage (bulk; all four cost columns close in value)
+ *    - spot usage                (PricingCategory='Dynamic', one row a day:
+ *      billed well under its ListCost, by no commitment)
  *    - commitment-covered usage  (PricingCategory='Committed', Status='Used',
  *      BilledCost=0 — the invoiced amount sits on Purchase rows)
  *    - unused commitment         (Status='Unused', EffectiveCost only,
@@ -235,6 +237,33 @@ function standardUsageRow(date: string, cfg: FocusFixtureConfig, rand: Rand): st
   });
 }
 
+/** A day's spot instance hours: the market's price, a third of the list
+ *  price, on the account after the payer. Fixed by its date and tagged in
+ *  full, so it draws nothing from `rand` and adds no untagged cost: the rows
+ *  around it are what they were before it was added. */
+function spotUsageRow(date: string, cfg: FocusFixtureConfig): string {
+  const service = cfg.services[0] ?? { code: 'AmazonEC2', costShare: 1 };
+  const account = cfg.accounts[1] ?? payerAccount(cfg);
+  const region = cfg.regions[0] ?? 'us-east-1';
+  const meta = SERVICE_META[service.code] ?? DEFAULT_META;
+  const effective = round2(2 + (Number(date.slice(8, 10)) % 5) * 0.5);
+  return renderRow({
+    chargePeriodStart: date, chargePeriodEnd: date, billingPeriodStart: monthStart(date),
+    billingAccountId: payerAccount(cfg).id, subAccountId: account.id, subAccountName: account.name,
+    regionId: region, regionName: region, serviceName: meta.serviceName, serviceCategory: meta.category,
+    chargeDescription: 'Spot instance usage',
+    chargeCategory: 'Usage', chargeClass: null, pricingCategory: 'Dynamic',
+    commitmentDiscountId: null, commitmentDiscountName: null, commitmentDiscountStatus: null, commitmentDiscountType: null,
+    consumedQuantity: 24, consumedUnit: 'Hrs',
+    resourceId: `arn:aws:ec2:${region}:${account.id}:instance/i-spot-fixture`,
+    resourceName: null, resourceType: 'instance',
+    billedCost: effective, effectiveCost: effective, listCost: round2(effective * 3), contractedCost: effective,
+    publisherName: INVOICE_ISSUER, skuMeter: `${region.toUpperCase().slice(0, 4)}-SpotUsage:m5.large`,
+    tags: { team: cfg.owners[0] ?? 'team', system: cfg.products[0] ?? 'system', environment: cfg.envs[0] ?? 'production' },
+    operation: 'RunInstances:SV001', serviceCode: service.code,
+  });
+}
+
 /** Commitment-covered usage: BilledCost=0 (the invoice charge sits on the
  *  Purchase row), EffectiveCost carries the amortized share. */
 function committedUsageRow(date: string, cfg: FocusFixtureConfig, rand: Rand, commitmentId: string): string {
@@ -380,7 +409,7 @@ export const DEFAULT_ROW_COUNTS: FocusRowCounts = {
 const COMMITMENT_ID = 'arn:aws:savingsplans::100000000000:savingsplan/sp-fixture-1';
 
 /** Render every VALUES tuple for the synthetic table: per-day usage rows
- *  (standard, committed, unused-commitment, marketplace) plus per-month
+ *  (standard, committed, unused-commitment, marketplace, spot) plus per-month
  *  billing events (purchase, tax, credit). Deterministic under a seeded
  *  `rand`. */
 export function generateFocusRows(
@@ -395,6 +424,7 @@ export function generateFocusRows(
     for (let i = 0; i < counts.committedPerDay; i++) rows.push(committedUsageRow(date, cfg, rand, COMMITMENT_ID));
     rows.push(unusedCommitmentRow(date, cfg, rand, COMMITMENT_ID));
     for (let i = 0; i < counts.marketplacePerDay; i++) rows.push(marketplaceRow(date, cfg, rand));
+    rows.push(spotUsageRow(date, cfg));
   }
   for (const month of new Set(dates.map(monthOf))) {
     rows.push(purchaseRow(month, cfg, COMMITMENT_ID, 120), taxRow(month, cfg, 250), creditRow(month, cfg, 75));

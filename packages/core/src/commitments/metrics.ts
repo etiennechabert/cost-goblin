@@ -1,4 +1,4 @@
-import type { CommitmentTotals } from '../types/commitments.js';
+import type { CommitmentTotals, SpotUsage } from '../types/commitments.js';
 import { asDollars } from '../types/branded.js';
 
 /** The figures the Commitments page shows, derived from a `CommitmentTotals`.
@@ -40,6 +40,9 @@ export function commitmentMetrics(totals: CommitmentTotals): CommitmentMetrics {
     effectiveSavingsRate: ratio(netSavings, eligibleOnDemandCost),
   };
 }
+
+/** No spot usage. */
+export const NO_SPOT_USAGE: SpotUsage = { cost: asDollars(0), onDemandCost: asDollars(0) };
 
 export const EMPTY_COMMITMENT_TOTALS: CommitmentTotals = {
   usedCost: asDollars(0),

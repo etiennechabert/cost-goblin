@@ -116,7 +116,7 @@ export {
 export { SAVINGS_PREFERENCES_DEFAULTS } from './savings/preferences.js';
 // The Commitments view derives its rates from the totals a query returns.
 // Leaf module (type-only imports beyond the brands).
-export { EMPTY_COMMITMENT_TOTALS, commitmentMetrics } from './commitments/metrics.js';
+export { EMPTY_COMMITMENT_TOTALS, NO_SPOT_USAGE, commitmentMetrics } from './commitments/metrics.js';
 export type { CommitmentMetrics } from './commitments/metrics.js';
 export { SAVINGS_PLAN_KINDS } from './commitments/plan-kinds.js';
 export { UNUSED_COST_FLOOR } from './types/commitments.js';

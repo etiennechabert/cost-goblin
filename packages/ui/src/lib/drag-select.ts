@@ -70,8 +70,9 @@ export function bucketKeyToDate(key: string): string {
  *  collapse to date-only ("May 1"); weekly and monthly keys, which are their
  *  period's first day, read as the period ("W43 2026", "Oct 2026"). Used for the live
  *  drag-zoom edge labels so the user can see the period before releasing the
- *  mouse. */
-export function formatBucketKey(key: string, granularity?: Granularity): string {
+ *  mouse. `weekday` also names the day of a daily or hourly bucket ("Sat, May
+ *  1", "Sat, May 1 21:00"): in a tooltip that is what shows a weekly pattern. */
+export function formatBucketKey(key: string, granularity?: Granularity, weekday = false): string {
   if (key.length === 0) return '';
   // A weekly/monthly bucket key is its period's first day.
   if (granularity !== undefined && isPeriodGranularity(granularity)) {
@@ -84,7 +85,7 @@ export function formatBucketKey(key: string, granularity?: Granularity): string 
   const day = Number(dayStr);
   if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return key;
   const d = new Date(year, month - 1, day);
-  const dateLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const dateLabel = d.toLocaleDateString('en-US', { ...(weekday ? { weekday: 'short' } : {}), month: 'short', day: 'numeric' });
   // "YYYY-MM-DD HH:MM" or "YYYY-MM-DD HH:MM:SS"
   if (key.length >= 16 && key[10] === ' ') {
     const hour = key.slice(11, 16);

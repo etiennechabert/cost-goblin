@@ -43,10 +43,22 @@ describe('commitment results', () => {
 
   it('ignores a kind it does not know and a cost that is no number', () => {
     const { totals: t } = buildCommitmentSeries([
-      { bucket: '2026-01-05', kind: 'spot', commitment_type: '', effective_cost: 4, contracted_cost: 6 },
+      { bucket: '2026-01-05', kind: 'credit', commitment_type: '', effective_cost: 4, contracted_cost: 6 },
       { bucket: '2026-01-05', kind: 'used', commitment_type: 'Reservation', effective_cost: null, contracted_cost: Number.NaN },
     ]);
     expect(t).toEqual(EMPTY_COMMITMENT_TOTALS);
+  });
+
+  // The query orders by spot cost what has no eligible usage, and cuts at its
+  // cap in that order: the rows keep it.
+  it('lists entities with spot usage alone by what it cost, ahead of one with no usage', () => {
+    const coverage = buildCommitmentCoverage([
+      { entity: 'compute', used_cost: 4, covered_cost: 8, uncovered_cost: 0, spot_cost: 0, entity_count: 4 },
+      { entity: 'zeta', used_cost: 0, covered_cost: 0, uncovered_cost: 0, spot_cost: 7, entity_count: 4 },
+      { entity: 'beta', used_cost: 0, covered_cost: 0, uncovered_cost: 0, spot_cost: 2, entity_count: 4 },
+      { entity: 'a plan', used_cost: 0, covered_cost: 0, uncovered_cost: 0, spot_cost: 0, entity_count: 4 },
+    ]);
+    expect(coverage.rows.map(r => [r.entity, r.spotCost])).toEqual([['compute', 0], ['zeta', 7], ['beta', 2], ['a plan', 0]]);
   });
 
   it('sums coverage rows that come out under one name, and counts the rows left', () => {
@@ -60,8 +72,8 @@ describe('commitment results', () => {
     );
     expect(coverage).toEqual({
       rows: [
-        { entity: 'Other', usedCost: 64, coveredOnDemandCost: 128, uncoveredOnDemandCost: 0 },
-        { entity: 'Shared', usedCost: 9, coveredOnDemandCost: 18, uncoveredOnDemandCost: 36 },
+        { entity: 'Other', usedCost: 64, coveredOnDemandCost: 128, uncoveredOnDemandCost: 0, spotCost: 0 },
+        { entity: 'Shared', usedCost: 9, coveredOnDemandCost: 18, uncoveredOnDemandCost: 36, spotCost: 0 },
       ],
       entityCount: 2,
     });
@@ -92,7 +104,7 @@ describe('commitment results', () => {
     expect(buildCommitmentList([], new Map())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } });
     const range = { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') };
     expect(emptyCommitmentsResult(range)).toEqual({
-      dateRange: range, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 },
+      dateRange: range, totals: EMPTY_COMMITMENT_TOTALS, spot: { cost: 0, onDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 },
     });
   });
 });

@@ -94,6 +94,30 @@ describe('query:commitments', () => {
     expect(list(at(hourly, 'commitments'))).toEqual(list(at(daily, 'commitments')));
   });
 
+  // The synthetic bill has a row of spot instance hours a day, at a third of
+  // its list price: 84 over February, 252 on demand.
+  it('gives the spot usage beside the figures, by the day, the hour and the entity', async () => {
+    const h = await queryApp();
+    const result = await h.ipc.invoke('query:commitments', { dateRange: FEBRUARY });
+    expect(num(at(result, 'spot', 'cost'))).toBeCloseTo(84, 6);
+    expect(num(at(result, 'spot', 'onDemandCost'))).toBeCloseTo(252, 6);
+    const series = list(at(result, 'series'));
+    expect(series.reduce<number>((sum, p) => sum + num(at(p, 'spot', 'cost')), 0)).toBeCloseTo(84, 6);
+    expect(series.every(p => num(at(p, 'spot', 'cost')) > 0)).toBe(true);
+
+    const week = { start: '2026-02-22', end: '2026-02-28' };
+    const daily = await h.ipc.invoke('query:commitments', { dateRange: week });
+    const hourly = await h.ipc.invoke('query:commitments', { dateRange: week, granularity: 'hourly' });
+    expect(num(at(daily, 'spot', 'cost'))).toBeGreaterThan(0);
+    expect(num(at(hourly, 'spot', 'cost'))).toBeCloseTo(num(at(daily, 'spot', 'cost')), 6);
+    expect(num(at(hourly, 'spot', 'onDemandCost'))).toBeCloseTo(num(at(daily, 'spot', 'onDemandCost')), 6);
+
+    const split = await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service' });
+    const rows = list(at(split, 'rows'));
+    expect(rows.filter(r => num(at(r, 'spotCost')) !== 0).map(r => at(r, 'entity'))).toEqual(['Amazon Elastic Compute Cloud']);
+    expect(rows.reduce<number>((sum, r) => sum + num(at(r, 'spotCost')), 0)).toBeCloseTo(84, 6);
+  });
+
   it('answers nothing for a series by the hour over days the hourly files do not hold', async () => {
     const h = await queryApp();
     const result = await h.ipc.invoke('query:commitments', { dateRange: { start: '2026-01-01', end: '2026-01-31' }, granularity: 'hourly' });
@@ -138,7 +162,7 @@ describe('query:commitments', () => {
     await setCostScopeLag(h.ws, 7);
     const before = queryStatements(h.db).length;
     const withinLag = { start: '2026-02-25', end: '2026-02-28' };
-    const empty = { totals: { usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } };
+    const empty = { totals: { usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, spot: { cost: 0, onDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } };
     expect(await h.ipc.invoke('query:commitments', { dateRange: withinLag })).toEqual({ dateRange: withinLag, ...empty });
     expect(await h.ipc.invoke('query:commitments', { dateRange: NO_DATA })).toEqual({ dateRange: NO_DATA, ...empty });
     expect(await h.ipc.invoke('query:commitment-coverage', { dateRange: withinLag, groupBy: 'service' })).toEqual({ dateRange: withinLag, rows: [], entityCount: 0 });

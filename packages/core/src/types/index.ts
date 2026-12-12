@@ -100,6 +100,7 @@ export type {
   CommitmentTypeTotals,
   CommitmentsParams,
   CommitmentsResult,
+  SpotUsage,
   SavingsPlanKind,
 } from './commitments.js';
 export { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT, UNUSED_COST_FLOOR } from './commitments.js';
