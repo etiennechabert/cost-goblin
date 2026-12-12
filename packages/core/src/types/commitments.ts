@@ -122,8 +122,11 @@ export interface CommitmentsResult {
    *  or before the range's last day, and how many of them have such a part
    *  (`UNUSED_COST_FLOOR` or more). Over every commitment, not only those
    *  listed, and by the share the filters keep, as `totals.unusedCost` is.
-   *  Read from the daily files: by the hour the totals can hold fewer days. */
-  readonly endedUnused: { readonly cost: Dollars; readonly count: number };
+   *  Read from the daily files, as the list is. By the hour the totals come
+   *  from the hourly files, which can hold fewer days: `ofCost` is the unused
+   *  cost of every commitment over the same daily files, for a reader to tell
+   *  whether `cost` is a part of the total it has. */
+  readonly endedUnused: { readonly cost: Dollars; readonly count: number; readonly ofCost: Dollars };
 }
 
 /** The least unused cost worth calling unused: half a cent, the least that

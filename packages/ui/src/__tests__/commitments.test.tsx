@@ -43,7 +43,7 @@ function withOverview(change: (base: CommitmentsResult) => CommitmentsResult): M
 
 afterEach(cleanup);
 
-const NO_ENDED_UNUSED = { cost: asDollars(0), count: 0 };
+const NO_ENDED_UNUSED = { cost: asDollars(0), count: 0, ofCost: asDollars(0) };
 
 describe('Commitments', () => {
   pinDate('2026-03-20T12:00:00Z');
@@ -227,7 +227,7 @@ describe('Commitments', () => {
       commitments: [MOCK_ENDED_RESERVATION, ...base.commitments],
       commitmentCount: 3,
       totals: { ...base.totals, unusedCost: asDollars(base.totals.unusedCost + 700) },
-      endedUnused: { cost: asDollars(700), count: 1 },
+      endedUnused: { cost: asDollars(700), count: 1, ofCost: asDollars(base.totals.unusedCost + 700) },
     }));
 
     it('leaves the ended commitments out of the list until asked, saying how much unused cost is on them', async () => {
@@ -261,6 +261,32 @@ describe('Commitments', () => {
       expect(within(section).getByText('3-year, no upfront, Convertible')).toBeDefined();
       expect(within(section).getByText('2026-03-02 08:30 UTC')).toBeDefined();
       expect(within(section).getByText('2026-03-10 12:16 UTC')).toBeDefined();
+    });
+
+    // By the hour the total is of the hourly files, which can hold fewer
+    // days than the daily ones the ended part is read from.
+    it('splits the unused cost by the hour only when the daily files give the same total', async () => {
+      const api = new HourlyApi();
+      const ended = { cost: asDollars(700), count: 1 };
+      const answer = vi.spyOn(api, 'queryCommitments');
+      answer.mockImplementation(params => Promise.resolve({
+        ...mockCommitmentsResult(params.dateRange, params.granularity),
+        // 1k unused in the hours read; the daily files hold 1.7k.
+        endedUnused: { ...ended, ofCost: asDollars(params.granularity === 'hourly' ? 1700 : 1000) },
+      }));
+      const { user } = renderCommitments(api);
+      await loaded();
+      expect(within(tile('Unused commitment')).getByText('$300.00 on commitments still running, $700.00 on 1 that ended')).toBeDefined();
+      await waitFor(() => { expect(screen.getByRole('button', { name: 'Hourly' })).toHaveProperty('disabled', false); });
+      await user.click(screen.getByRole('button', { name: 'Hourly' }));
+      await waitFor(() => { expect(within(tile('Unused commitment')).getByText('Across 1 commitment, 1 of them ended')).toBeDefined(); });
+      answer.mockImplementation(params => Promise.resolve({
+        ...mockCommitmentsResult(params.dateRange, params.granularity),
+        endedUnused: { ...ended, ofCost: asDollars(1000) },
+      }));
+      await user.click(screen.getByRole('button', { name: 'Daily' }));
+      await user.click(screen.getByRole('button', { name: 'Hourly' }));
+      await waitFor(() => { expect(within(tile('Unused commitment')).getByText('$300.00 on commitments still running, $700.00 on 1 that ended')).toBeDefined(); });
     });
 
     it('keeps the ended commitments out with the unused filter on, and shows them with it when asked', async () => {

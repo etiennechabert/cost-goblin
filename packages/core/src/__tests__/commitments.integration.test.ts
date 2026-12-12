@@ -475,7 +475,7 @@ describe('commitment queries (DuckDB execution)', () => {
   it('reads an export without the commitment columns as having no commitments', async () => {
     const bare = provider('bare', ['2026-01']);
     expect((await series(JAN, undefined, bare)).totals).toEqual({ usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 });
-    expect(buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(bare))), new Map())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0 } });
+    expect(buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(bare))), new Map())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } });
   });
 
   it('converts the commitment amounts of a provider the workspace converts', async () => {
@@ -620,10 +620,14 @@ describe('commitment queries (DuckDB execution)', () => {
         new Map(),
       ).endedUnused;
       // Its fee stops on the 10th: the day before, it is still running.
-      expect(await ended('2026-09-09')).toEqual({ cost: 0, count: 0 });
+      const before = await ended('2026-09-09');
+      expect([before.cost, before.count]).toEqual([0, 0]);
+      expect(before.ofCost).toBeGreaterThan(0);
       const later = await ended('2026-09-15');
       expect(later.count).toBe(1);
       expect(later.cost).toBeCloseTo(3, 10);
+      // It is the one commitment of the fixture with an unused part.
+      expect(later.ofCost).toBe(later.cost);
       expect(await ended('2026-09-30')).toEqual(later);
     });
 
@@ -909,10 +913,11 @@ describe('commitment queries (DuckDB execution)', () => {
       it('lists the commitments a filter keeps a share of, each with its whole figures', async () => {
         const whole = await listed({}, shared());
         expect(whole.commitments.map(c => [c.id, c.usedCost, c.unusedCost])).toEqual([[SP_TWO, 40, 8], [RI_IDLE, 0, 5]]);
-        expect(await listed({ service: [FUNCTIONS] }, shared())).toEqual({ commitments: whole.commitments.slice(0, 1), commitmentCount: 1, endedUnused: { cost: 0, count: 0 } });
-        expect(await listed({ service: [COMPUTE] }, shared())).toEqual(whole);
-        expect(await listed({ account: ['222'] }, shared())).toEqual({ commitments: whole.commitments.slice(1), commitmentCount: 1, endedUnused: { cost: 0, count: 0 } });
-        expect(await listed({ service: [RDS] }, shared())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0 } });
+        expect(await listed({ service: [FUNCTIONS] }, shared())).toEqual({ commitments: whole.commitments.slice(0, 1), commitmentCount: 1, endedUnused: { cost: 0, count: 0, ofCost: 2 } });
+        // Both commitments stay, the plan with the three quarters of its unused cost that follow its EC2 use.
+        expect(await listed({ service: [COMPUTE] }, shared())).toEqual({ ...whole, endedUnused: { cost: 0, count: 0, ofCost: 11 } });
+        expect(await listed({ account: ['222'] }, shared())).toEqual({ commitments: whole.commitments.slice(1), commitmentCount: 1, endedUnused: { cost: 0, count: 0, ofCost: 5 } });
+        expect(await listed({ service: [RDS] }, shared())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } });
       });
 
       // What says a commitment ended is the fee of another billed later: that
@@ -929,7 +934,7 @@ describe('commitment queries (DuckDB execution)', () => {
         // Its unused cost counts as ended under the filter that keeps it, and not under one that does not.
         expect(kept.endedUnused).toEqual(whole.endedUnused);
         expect(whole.endedUnused.count).toBe(1);
-        expect((await listed({ service: [FUNCTIONS] }, fees, september)).endedUnused).toEqual({ cost: 0, count: 0 });
+        expect((await listed({ service: [FUNCTIONS] }, fees, september)).endedUnused).toEqual({ cost: 0, count: 0, ofCost: 0 });
       });
     });
 

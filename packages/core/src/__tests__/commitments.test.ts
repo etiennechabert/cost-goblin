@@ -89,10 +89,10 @@ describe('commitment results', () => {
   });
 
   it('answers an empty list and result for no rows', () => {
-    expect(buildCommitmentList([], new Map())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0 } });
+    expect(buildCommitmentList([], new Map())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } });
     const range = { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') };
     expect(emptyCommitmentsResult(range)).toEqual({
-      dateRange: range, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0 },
+      dateRange: range, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 },
     });
   });
 });

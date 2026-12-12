@@ -138,7 +138,7 @@ describe('query:commitments', () => {
     await setCostScopeLag(h.ws, 7);
     const before = queryStatements(h.db).length;
     const withinLag = { start: '2026-02-25', end: '2026-02-28' };
-    const empty = { totals: { usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0 } };
+    const empty = { totals: { usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } };
     expect(await h.ipc.invoke('query:commitments', { dateRange: withinLag })).toEqual({ dateRange: withinLag, ...empty });
     expect(await h.ipc.invoke('query:commitments', { dateRange: NO_DATA })).toEqual({ dateRange: NO_DATA, ...empty });
     expect(await h.ipc.invoke('query:commitment-coverage', { dateRange: withinLag, groupBy: 'service' })).toEqual({ dateRange: withinLag, rows: [], entityCount: 0 });

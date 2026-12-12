@@ -623,6 +623,7 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
     SELECT
       l.*,
       CAST(COUNT(*) OVER () AS INTEGER) AS commitment_count,
+      CAST(COALESCE(SUM(${scopedUnused}) OVER (), 0) AS DOUBLE) AS scoped_unused_cost,
       CAST(COALESCE(SUM(${scopedUnused}) FILTER (WHERE ${ended}) OVER (), 0) AS DOUBLE) AS ended_unused_cost,
       CAST(COUNT(*) FILTER (WHERE ${ended} AND ${scopedUnused} >= ${String(UNUSED_COST_FLOOR)}) OVER () AS INTEGER) AS ended_unused_count
     FROM listed l

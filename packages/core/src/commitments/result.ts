@@ -121,6 +121,8 @@ export function buildCommitmentSeries(rows: readonly QueryRow[]): Pick<Commitmen
 /** The commitments of `buildCommitmentListQuery`'s rows and their uncapped
  *  count. `accountNames` maps an account id to the name the app shows for it;
  *  an id it lacks keeps the name the export gave. */
+const NO_ENDED_UNUSED: CommitmentsResult['endedUnused'] = { cost: asDollars(0), count: 0, ofCost: asDollars(0) };
+
 export function buildCommitmentList(
   rows: readonly QueryRow[],
   accountNames: ReadonlyMap<string, string>,
@@ -148,11 +150,15 @@ export function buildCommitmentList(
   });
   // The counts are of every commitment, written on each row listed.
   const first = rows[0];
-  if (first === undefined) return { commitments, commitmentCount: 0, endedUnused: { cost: asDollars(0), count: 0 } };
+  if (first === undefined) return { commitments, commitmentCount: 0, endedUnused: NO_ENDED_UNUSED };
   return {
     commitments,
     commitmentCount: num(first['commitment_count']),
-    endedUnused: { cost: asDollars(num(first['ended_unused_cost'])), count: num(first['ended_unused_count']) },
+    endedUnused: {
+      cost: asDollars(num(first['ended_unused_cost'])),
+      count: num(first['ended_unused_count']),
+      ofCost: asDollars(num(first['scoped_unused_cost'])),
+    },
   };
 }
 
@@ -189,5 +195,5 @@ export function buildCommitmentCoverage(
 
 /** What a commitments query answers when there is nothing to read. */
 export function emptyCommitmentsResult(dateRange: DateRange): CommitmentsResult {
-  return { dateRange, totals: toTotals(emptyTotals()), byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: asDollars(0), count: 0 } };
+  return { dateRange, totals: toTotals(emptyTotals()), byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED };
 }
