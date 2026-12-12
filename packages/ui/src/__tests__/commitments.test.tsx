@@ -226,10 +226,15 @@ describe('Commitments', () => {
       commitmentCount: 3,
     }));
 
-    it('shows the day a commitment ended, and how much of the unused cost listed is on ended ones', async () => {
-      renderCommitments(withEnded());
+    it('leaves the ended commitments out of the list until asked, saying how much unused cost is on them', async () => {
+      const { user } = renderCommitments(withEnded());
       await loaded();
       const section = screen.getByRole('region', { name: '3 commitments' });
+      expect(within(section).queryByRole('row', { name: /ri-old-1/ })).toBeNull();
+      expect(within(section).getByText(/1 that ended in the period is hidden, with \$700\.00 of the \$1\.7k unused cost listed\./)).toBeDefined();
+      // Its cost is still in the period's figures, and the tile says so.
+      expect(within(tile('Unused commitment')).getByText('Across 2 commitments, 1 of them ended')).toBeDefined();
+      await user.click(within(section).getByRole('checkbox', { name: 'Show ended' }));
       expect(within(within(section).getByRole('row', { name: /ri-old-1/ })).getByText('Mar 10, 2026')).toBeDefined();
       expect(within(section).getByText(/1 of them ended in the period, with \$700\.00 of the \$1\.7k unused cost listed\./)).toBeDefined();
       // A commitment still billed has no end to show.
@@ -246,22 +251,31 @@ describe('Commitments', () => {
       const { user } = renderCommitments(withEnded());
       await loaded();
       const section = screen.getByRole('region', { name: '3 commitments' });
+      await user.click(within(section).getByRole('checkbox', { name: 'Show ended' }));
       await user.click(within(within(section).getByRole('row', { name: /ri-old-1/ })).getByRole('button', { name: 'Row details' }));
       expect(within(section).getByText('3-year, no upfront, Convertible')).toBeDefined();
       expect(within(section).getByText('2026-03-02 08:30 UTC')).toBeDefined();
       expect(within(section).getByText('2026-03-10 12:16 UTC')).toBeDefined();
     });
 
-    it('hides the ended commitments when asked, with or without the unused filter', async () => {
+    it('keeps the ended commitments out with the unused filter on, and shows them with it when asked', async () => {
       const { user } = renderCommitments(withEnded());
       await loaded();
       const section = screen.getByRole('region', { name: '3 commitments' });
-      await user.click(within(section).getByRole('checkbox', { name: 'Hide ended' }));
-      expect(within(section).queryByRole('row', { name: /ri-old-1/ })).toBeNull();
       expect(within(section).getByRole('row', { name: /ri-mysql-1/ })).toBeDefined();
       await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
       expect(within(section).queryByRole('row', { name: /ri-mysql-1/ })).toBeNull();
+      expect(within(section).queryByRole('row', { name: /ri-old-1/ })).toBeNull();
       expect(within(section).getByRole('row', { name: /sp-compute-1/ })).toBeDefined();
+      await user.click(within(section).getByRole('checkbox', { name: 'Show ended' }));
+      expect(within(section).getByRole('row', { name: /ri-old-1/ })).toBeDefined();
+    });
+
+    it('says every commitment listed has ended, and how to see them', async () => {
+      renderCommitments(withOverview(base => ({ ...base, commitments: [MOCK_ENDED_RESERVATION], commitmentCount: 1 })));
+      await loaded();
+      const section = screen.getByRole('region', { name: '1 commitment' });
+      expect(within(section).getByText('Every commitment listed has ended. Tick "Show ended" to see them.')).toBeDefined();
     });
 
     it('keeps a commitment whose fee stops after the period shown', async () => {
@@ -273,11 +287,11 @@ describe('Commitments', () => {
         const base = mockCommitmentsResult(params.dateRange);
         return Promise.resolve({ ...base, commitments: [{ ...MOCK_ENDED_RESERVATION, endsAt: `${next.toISOString().slice(0, 10)} 09:00` }, ...base.commitments], commitmentCount: 3 });
       });
-      const { user } = renderCommitments(api);
+      renderCommitments(api);
       await loaded();
       const section = screen.getByRole('region', { name: '3 commitments' });
       expect(within(section).queryByText(/ended in the period/)).toBeNull();
-      await user.click(within(section).getByRole('checkbox', { name: 'Hide ended' }));
+      // Listed without "Show ended": it has not ended in the period shown.
       expect(within(section).getByRole('row', { name: /ri-old-1/ })).toBeDefined();
     });
   });
@@ -365,9 +379,9 @@ describe('Commitments', () => {
     expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
     expect(within(section).queryByText('No commitment was left unused.')).toBeNull();
     // A filter has nothing to leave out: it is not why the list is empty.
-    await user.click(within(section).getByRole('checkbox', { name: 'Hide ended' }));
+    expect(within(section).queryByText(/Every commitment listed has ended\./)).toBeNull();
+    await user.click(within(section).getByRole('checkbox', { name: 'Show ended' }));
     expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
-    expect(within(section).queryByText('Every commitment listed has ended.')).toBeNull();
     await user.click(within(section).getByRole('checkbox', { name: 'Only those with unused cost' }));
     expect(within(section).getByText('No line in this period names its commitment.')).toBeDefined();
   });

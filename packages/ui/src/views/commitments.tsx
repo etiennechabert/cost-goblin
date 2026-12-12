@@ -87,12 +87,16 @@ function hasUnused(row: { readonly unusedCost: number }): boolean {
 
 /** Where the unused cost sits. An export that writes CommitmentDiscountStatus
  *  without CommitmentDiscountId has unused cost and no commitment to list. */
-function unusedDetail(totals: CommitmentTotals, unusedCount: number, capped: boolean): string {
-  if (unusedCount > 0) return `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
+function unusedDetail(totals: CommitmentTotals, unusedCount: number, capped: boolean, endedCount: number): string {
+  if (unusedCount > 0) {
+    const across = `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
+    // An ended commitment's unused cost is of the period, and nothing to act on now.
+    return endedCount > 0 ? `${across}, ${endedCount.toLocaleString()} of them ended` : across;
+  }
   return hasUnused(totals) ? 'On lines that name no commitment' : 'Every commitment was used in full';
 }
 
-function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean }>) {
+function Tiles({ totals, unusedCount, unusedCountCapped, unusedEndedCount }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean; unusedEndedCount: number }>) {
   const m = commitmentMetrics(totals);
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
@@ -121,7 +125,7 @@ function Tiles({ totals, unusedCount, unusedCountCapped }: Readonly<{ totals: Co
       <Tile
         label="Unused commitment"
         value={formatDollars(totals.unusedCost)}
-        detail={unusedDetail(totals, unusedCount, unusedCountCapped)}
+        detail={unusedDetail(totals, unusedCount, unusedCountCapped, unusedEndedCount)}
         tone={hasUnused(totals) ? 'negative' : undefined}
       />
     </div>
@@ -338,10 +342,17 @@ function CommitmentDetails({ row }: Readonly<{ row: CommitmentView }>) {
 /** Why the list shows no row. With no commitment to filter (`listed` is 0),
  *  no filter is the reason: the used and unused lines carry no
  *  CommitmentDiscountId to list them under. */
-function listEmptyMessage(listed: number, unusedOnly: boolean, hideEnded: boolean): string {
-  if (listed === 0 || (!unusedOnly && !hideEnded)) return 'No line in this period names its commitment.';
-  if (unusedOnly) return hideEnded ? 'No commitment still running was left unused.' : 'No commitment was left unused.';
-  return 'Every commitment listed has ended.';
+/** How many of the commitments listed ended in the period, and whether the list shows them. */
+function endedSummary(count: number, shown: boolean): string {
+  const n = count.toLocaleString();
+  if (shown) return `${n} of them ended in the period`;
+  return count === 1 ? '1 that ended in the period is hidden' : `${n} that ended in the period are hidden`;
+}
+
+function listEmptyMessage(listed: number, unusedOnly: boolean, showEnded: boolean): string {
+  if (listed === 0 || (!unusedOnly && showEnded)) return 'No line in this period names its commitment.';
+  if (unusedOnly) return showEnded ? 'No commitment was left unused.' : 'No commitment still running was left unused.';
+  return 'Every commitment listed has ended. Tick "Show ended" to see them.';
 }
 
 function ErrorBox({ message }: Readonly<{ message: string }>) {
@@ -711,7 +722,9 @@ export function Commitments() {
   // Filters on the usage, which every figure of the page is then read under.
   const [filters, setFilters] = useState<FilterMap>({});
   const [unusedOnly, setUnusedOnly] = useState(false);
-  const [hideEnded, setHideEnded] = useState(false);
+  // Ended commitments are left out of the list until asked for: nothing can
+  // be done about them. Their cost stays in the period's figures.
+  const [showEnded, setShowEnded] = useState(false);
   const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
   const [commitmentSorting, setCommitmentSorting] = useState<SortingState>([{ id: 'unused', desc: true }]);
 
@@ -824,15 +837,20 @@ export function Commitments() {
     [overview],
   );
   const shownCommitments = useMemo(
-    () => commitments.filter(c => (!unusedOnly || hasUnused(c)) && (!hideEnded || !c.ended)),
-    [commitments, unusedOnly, hideEnded],
+    () => commitments.filter(c => (!unusedOnly || hasUnused(c)) && (showEnded || !c.ended)),
+    [commitments, unusedOnly, showEnded],
   );
   const unusedCount = useMemo(() => commitments.filter(hasUnused).length, [commitments]);
   const ended = useMemo(() => {
     const rows = commitments.filter(c => c.ended);
-    return { count: rows.length, unused: rows.reduce((sum, c) => sum + c.unusedCost, 0), listedUnused: commitments.reduce((sum, c) => sum + c.unusedCost, 0) };
+    return {
+      count: rows.length,
+      unusedCount: rows.filter(hasUnused).length,
+      unused: rows.reduce((sum, c) => sum + c.unusedCost, 0),
+      listedUnused: commitments.reduce((sum, c) => sum + c.unusedCost, 0),
+    };
   }, [commitments]);
-  const listFiltered = unusedOnly || hideEnded;
+  const listFiltered = unusedOnly || (!showEnded && ended.count > 0);
   // The list is capped with the most unused first: when even its last row has
   // an unused part, the commitments past the cap may have one too.
   const listCapped = overview !== null && overview.commitmentCount > overview.commitments.length;
@@ -915,7 +933,7 @@ export function Commitments() {
             </output>
           )}
           <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
-            <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
+            <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} unusedEndedCount={ended.unusedCount} />
             <TypeTable types={overview.byType} />
 
             {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
@@ -966,13 +984,13 @@ export function Commitments() {
                     {listCapped
                       ? `The ${overview.commitments.length.toLocaleString()} with the most unused cost. Cost is amortized over the period.`
                       : 'Cost is amortized over the period.'}
-                    {ended.count > 0 && ` ${ended.count.toLocaleString()} of them ended in the period, with ${formatDollars(ended.unused)} of the ${formatDollars(ended.listedUnused)} unused cost listed.`}
+                    {ended.count > 0 && ` ${endedSummary(ended.count, showEnded)}, with ${formatDollars(ended.unused)} of the ${formatDollars(ended.listedUnused)} unused cost listed.`}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
                   <label className="flex items-center gap-2 text-xs text-text-secondary">
-                    <input type="checkbox" checked={hideEnded} onChange={(e) => { setHideEnded(e.target.checked); }} className="accent-accent" />
-                    <span>Hide ended</span>
+                    <input type="checkbox" checked={showEnded} onChange={(e) => { setShowEnded(e.target.checked); }} className="accent-accent" />
+                    <span>Show ended</span>
                   </label>
                   <label className="flex items-center gap-2 text-xs text-text-secondary">
                     <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); }} className="accent-accent" />
@@ -986,13 +1004,13 @@ export function Commitments() {
                   // would open whichever commitment takes its place. Keyed on
                   // the answer shown, not on the usage filters picked: the rows
                   // read under the old ones stay until the new ones are in.
-                  key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}-${shown?.request ?? ''}`}
+                  key={`${unusedOnly ? 'unused' : 'all'}-${showEnded ? 'any' : 'running'}-${shown?.request ?? ''}`}
                   data={shownCommitments}
                   columns={COMMITMENT_COLUMNS}
                   sorting={commitmentSorting}
                   onSortingChange={setCommitmentSorting}
                   renderExpandedRow={renderCommitment}
-                  emptyMessage={listEmptyMessage(commitments.length, unusedOnly, hideEnded)}
+                  emptyMessage={listEmptyMessage(commitments.length, unusedOnly, showEnded)}
                   totalRows={listFiltered ? undefined : overview.commitmentCount}
                   height={420}
                   fitRows
