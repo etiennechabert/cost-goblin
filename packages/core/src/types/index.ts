@@ -100,8 +100,9 @@ export type {
   CommitmentTypeTotals,
   CommitmentsParams,
   CommitmentsResult,
+  SavingsPlanKind,
 } from './commitments.js';
-export { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT } from './commitments.js';
+export { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT, UNUSED_COST_FLOOR } from './commitments.js';
 
 export type {
   GcpAccountLookup,

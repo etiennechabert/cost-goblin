@@ -138,7 +138,7 @@ describe('query:commitments', () => {
     await setCostScopeLag(h.ws, 7);
     const before = queryStatements(h.db).length;
     const withinLag = { start: '2026-02-25', end: '2026-02-28' };
-    const empty = { totals: { usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0 };
+    const empty = { totals: { usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0, ofCost: 0 } };
     expect(await h.ipc.invoke('query:commitments', { dateRange: withinLag })).toEqual({ dateRange: withinLag, ...empty });
     expect(await h.ipc.invoke('query:commitments', { dateRange: NO_DATA })).toEqual({ dateRange: NO_DATA, ...empty });
     expect(await h.ipc.invoke('query:commitment-coverage', { dateRange: withinLag, groupBy: 'service' })).toEqual({ dateRange: withinLag, rows: [], entityCount: 0 });
@@ -185,5 +185,85 @@ describe('query:commitment-coverage', () => {
   it('refuses a group-by that is no configured dimension', async () => {
     const h = await queryApp();
     await expect(h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'nope' })).rejects.toThrow(/Unknown dimension/);
+  });
+});
+
+describe('usage filters', () => {
+  const SUMS = ['usedCost', 'unusedCost', 'coveredOnDemandCost', 'uncoveredOnDemandCost'] as const;
+
+  it('narrows the figures to each entity of the coverage split, the unused cost adding up to the whole', async () => {
+    const h = await queryApp();
+    const whole = await h.ipc.invoke('query:commitments', { dateRange: FEBRUARY });
+    for (const dimension of ['service', 'tag_team']) {
+      const rows = list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: dimension }), 'rows'));
+      expect(rows.length).toBeGreaterThan(0);
+      let unused = 0;
+      for (const row of rows) {
+        const part = await h.ipc.invoke('query:commitments', { dateRange: FEBRUARY, filters: { [dimension]: [str(at(row, 'entity'))] } });
+        for (const sum of ['usedCost', 'coveredOnDemandCost', 'uncoveredOnDemandCost']) expect(num(at(part, 'totals', sum))).toBeCloseTo(num(at(row, sum)), 6);
+        const series = list(at(part, 'series'));
+        expect(series.reduce<number>((total, p) => total + num(at(p, 'unusedCost')), 0)).toBeCloseTo(num(at(part, 'totals', 'unusedCost')), 6);
+        unused += num(at(part, 'totals', 'unusedCost'));
+      }
+      // The plan's unused cost goes to what it paid for, by its share of that.
+      expect(unused).toBeCloseTo(num(at(whole, 'totals', 'unusedCost')), 6);
+    }
+  });
+
+  it('filters a series by the hour as it filters one by the day, and lists the plan for the usage it paid for', async () => {
+    const h = await queryApp();
+    const week = { start: '2026-02-22', end: '2026-02-28' };
+    const filters = { service: ['Amazon Elastic Compute Cloud'] };
+    const daily = await h.ipc.invoke('query:commitments', { dateRange: week, filters });
+    const before = queryStatements(h.db).length;
+    const hourly = await h.ipc.invoke('query:commitments', { dateRange: week, granularity: 'hourly', filters });
+    for (const sum of SUMS) expect(num(at(hourly, 'totals', sum))).toBeCloseTo(num(at(daily, 'totals', sum)), 6);
+    expect(num(at(daily, 'totals', 'unusedCost'))).toBeGreaterThan(0);
+    const [seriesSql] = queryStatements(h.db).slice(before);
+    expect(seriesSql).toContain('/raw/hourly-2026-02/');
+    expect(list(at(daily, 'commitments')).map(c => at(c, 'id'))).toEqual([PLAN]);
+    // A service the plan paid nothing for has none of it.
+    const other = await h.ipc.invoke('query:commitments', { dateRange: week, filters: { service: ['Amazon Simple Storage Service'] } });
+    expect(at(other, 'commitments')).toEqual([]);
+    expect(at(other, 'commitmentCount')).toBe(0);
+    for (const sum of SUMS) expect(num(at(other, 'totals', sum))).toBe(0);
+  });
+
+  it('filters the coverage split by another dimension, and takes an account by its name', async () => {
+    const h = await queryApp();
+    const byAccount = list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'account' }), 'rows'));
+    const first = byAccount[0];
+    if (first === undefined) throw new Error('expected an account with eligible usage');
+    const id = str(at(first, 'entity'));
+    await writeFile(join(h.ws.stateDir, 'org-accounts.json'), JSON.stringify({
+      orgId: 'o-1',
+      syncedAt: '2026-02-20T00:00:00Z',
+      accounts: [{ id, name: 'Named Account', ouPath: '/Root', tags: {} }],
+    }));
+    h.app.state.accountMap = null;
+    h.app.state.accountReverseMap = null;
+    const filters = { account: ['Named Account'] };
+    const byService = list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', filters }), 'rows'));
+    const part = await h.ipc.invoke('query:commitments', { dateRange: FEBRUARY, filters });
+    for (const sum of ['usedCost', 'coveredOnDemandCost', 'uncoveredOnDemandCost']) {
+      expect(num(at(part, 'totals', sum))).toBeCloseTo(num(at(first, sum)), 6);
+      expect(byService.reduce<number>((total, r) => total + num(at(r, sum)), 0)).toBeCloseTo(num(at(first, sum)), 6);
+    }
+    expect(num(at(first, 'coveredOnDemandCost')) + num(at(first, 'uncoveredOnDemandCost'))).toBeGreaterThan(0);
+  });
+
+  it('gives the services a kind of savings plan covers', async () => {
+    const h = await queryApp();
+    const services = async (plan: string): Promise<string[]> => list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', plan }), 'rows')).map(r => str(at(r, 'entity')));
+    // The plan's own service comes last, for a plan that paid for nothing to stay under the filter.
+    expect(await services('compute')).toEqual(['Amazon Elastic Compute Cloud', 'Savings Plans for AWS Compute usage']);
+    expect(await services('database')).toEqual([]);
+    await expect(h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', plan: 'nope' })).rejects.toThrow(/Unknown savings plan kind/);
+  });
+
+  it('refuses a filter on a dimension that is not configured', async () => {
+    const h = await queryApp();
+    await expect(h.ipc.invoke('query:commitments', { dateRange: FEBRUARY, filters: { nope: ['a'] } })).rejects.toThrow(/Unknown dimension/);
+    await expect(h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', filters: { nope: ['a'] } })).rejects.toThrow(/Unknown dimension/);
   });
 });

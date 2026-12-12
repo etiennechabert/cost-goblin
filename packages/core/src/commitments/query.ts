@@ -1,17 +1,20 @@
 import type { DimensionsConfig, TagDimension } from '../types/config.js';
-import type { CommitmentCoverageParams, CommitmentsParams } from '../types/commitments.js';
-import { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT } from '../types/commitments.js';
-import type { DateRange, Granularity } from '../types/query.js';
+import type { CommitmentCoverageParams, CommitmentsParams, SavingsPlanKind } from '../types/commitments.js';
+import { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT, UNUSED_COST_FLOOR } from '../types/commitments.js';
+import type { DateRange, FilterMap, Granularity } from '../types/query.js';
+import { asDimensionId } from '../types/branded.js';
 import {
+  buildFilterClauses,
   buildSource,
   groupValueSql,
   providerBranchesForRange,
   resolveField,
   usageDateBucketExpr,
 } from '../query/builder.js';
-import type { ProviderSourceSpec } from '../query/builder.js';
+import type { ProviderSourceSpec, ResolvedDimension } from '../query/builder.js';
 import { QueryBuilder, type ParameterizedQuery } from '../query/parameterized.js';
 import { namesShortDescription } from '../query/short-description.js';
+import { savingsPlanKindSpec } from './plan-kinds.js';
 
 /** What a commitment query reads from: the raw files, the daily ones unless a
  *  series is asked for by the hour. The rollup holds neither the contracted
@@ -22,6 +25,9 @@ export interface CommitmentQueryOptions {
   readonly dimensions: DimensionsConfig;
   readonly orgAccountsPath?: string | undefined;
   readonly providers: readonly ProviderSourceSpec[];
+  /** Account display names to the ids they stand for: a filter on the
+   *  account dimension carries the names the coverage split shows. */
+  readonly accountReverseMap?: ReadonlyMap<string, readonly string[]> | undefined;
 }
 
 /** The commitment source for the range, null when no provider has a billing
@@ -84,12 +90,81 @@ const COMMITMENT_USAGE_SQL = `charge_category = 'Usage' AND (commitment_status I
  *  and transfer the same service bills, which no commitment applies to. */
 const COVERED_KIND_COLUMNS = 'provider, service_code, operation, pricing_unit';
 
+/** The tag a resolved dimension reads, none for a built-in (which has a
+ *  `field`): the source only carries the tags it is asked for. */
+function tagOf(resolved: ResolvedDimension): readonly TagDimension[] {
+  return resolved.dim !== null && !('field' in resolved.dim) ? [resolved.dim] : [];
+}
+
+/** Usage filters, as SQL over the commitment source. */
+interface UsageScope {
+  /** The tags the filters read, for the source to carry. */
+  readonly tags: readonly TagDimension[];
+  /** True on the rows every filter keeps; null when there is no filter. */
+  readonly condition: string | null;
+}
+
+/** The scope `filters` cut the usage to. The condition is a column of the
+ *  rows and not a WHERE on the source. The kinds of usage a commitment covers
+ *  are read from all of them (`eligibleUsageCtes`), so on-demand usage of a
+ *  kind covered only outside the filter stays eligible, as it is in the
+ *  unfiltered figures. And a commitment's unused cost is worked out from
+ *  every row it paid for (`ledgerCtes`), whatever the filter keeps of them.
+ *  Ids resolve through `resolveField` and values are bound, as on the cost
+ *  pages (`buildFilterClauses`). */
+function usageScope(filters: FilterMap | undefined, opts: CommitmentQueryOptions, qb: QueryBuilder): UsageScope {
+  if (filters === undefined) return { tags: [], condition: null };
+  const clauses = buildFilterClauses(filters, opts.dimensions, opts.accountReverseMap, qb);
+  if (clauses.length === 0) return { tags: [], condition: null };
+  const tags = new Set<TagDimension>();
+  for (const [id, values] of Object.entries(filters)) {
+    if (values === undefined || values.length === 0) continue;
+    for (const tag of tagOf(resolveField(asDimensionId(id), opts.dimensions))) tags.add(tag);
+  }
+  const every = clauses.map(c => `(${c})`).join(' AND ');
+  // A tag the resource lacks is NULL, and so is a comparison with it.
+  return { tags: [...tags], condition: `COALESCE(${every}, FALSE)` };
+}
+
+/** The scope as a column for a ledger's `lines` to carry, '' with no filter. */
+function scopeColumnSql(scope: UsageScope): string {
+  return scope.condition === null ? '' : `, ${scope.condition} AS in_scope`;
+}
+
+/** The `scope` CTE, over a ledger's `lines` that carry `in_scope`: per
+ *  commitment, the share of its unused cost the filters keep. Unused
+ *  commitment is no row of usage, so no filter on usage matches it. It
+ *  follows what the commitment paid for: the share of its used cost in the
+ *  range that is in scope. Shares of filters that split the usage add up to
+ *  1, so the unused cost they keep adds up to the whole, and a commitment's
+ *  utilization is the same under each. A commitment that paid for nothing in
+ *  the range has no use to follow: its own unused line stands for it, in
+ *  scope (a reservation's names its service, region and holder) or not. */
+function scopeCte(start: string, end: string): string {
+  const used = `kind = 'used' AND usage_date BETWEEN ${start} AND ${end}`;
+  return `
+    scope AS (
+      SELECT
+        provider,
+        commitment_id,
+        CASE
+          WHEN COALESCE(SUM(effective_cost) FILTER (${used}), 0) > 0
+            THEN LEAST(GREATEST(COALESCE(SUM(effective_cost) FILTER (${used} AND in_scope), 0) / SUM(effective_cost) FILTER (${used}), 0), 1)
+          WHEN COALESCE(bool_or(in_scope) FILTER (kind = 'unused'), FALSE) THEN 1
+          ELSE 0
+        END AS share
+      FROM lines
+      GROUP BY provider, commitment_id
+    )`;
+}
+
 /** The CTEs the coverage split is cut from: `usage` (the commitment usage rows
  *  of the range, summed per `lead` and covered kind) and `eligible` (the same
- *  without the on-demand usage of a kind no commitment covered in the range). */
-function eligibleUsageCtes(source: string, where: string, lead: string): string {
+ *  without the on-demand usage of a kind no commitment covered in the range).
+ *  `first` are CTEs `lead` reads, each ending in a comma. */
+function eligibleUsageCtes(source: string, where: string, lead: string, first?: string): string {
   return `
-    WITH usage AS MATERIALIZED (
+    WITH ${first ?? ''}usage AS MATERIALIZED (
       SELECT
         ${lead},
         ${COVERED_KIND_COLUMNS},
@@ -301,8 +376,9 @@ function ledgerCtes(source: string, opts: LedgerOptions): string {
  *  covered row for the idle days alone, and of the on-demand usage only the
  *  kinds a commitment covered in the range (`covered_kinds`, from the
  *  ledger's `lines`, which must keep them apart): an hour then has a handful
- *  of rows, where every kind of usage the account runs would make hundreds. */
-function hourCtes(source: string, start: string, end: string): string {
+ *  of rows, where every kind of usage the account runs would make hundreds.
+ *  `scopeColumn` is the filters' `, <condition> AS in_scope`, '' with none. */
+function hourCtes(source: string, start: string, end: string, scopeColumn: string): string {
   const day = 'provider, commitment_id, commitment_type, line_start, line_end, day';
   // The seconds of an hour that fall in its line's charge period.
   const hourSeconds = '(epoch(LEAST(h.line_end, h.slot + INTERVAL 1 HOUR)) - epoch(GREATEST(h.line_start, h.slot)))';
@@ -322,7 +398,7 @@ function hourCtes(source: string, start: string, end: string): string {
           WHEN (provider, commitment_id, usage_date) IN (SELECT provider, commitment_id, day FROM idle_days) THEN commitment_id
           ELSE ''
         END AS commitment_id,
-        commitment_type,
+        commitment_type${scopeColumn},
         SUM(effective_cost) AS effective_cost,
         SUM(contracted_cost) AS contracted_cost
       FROM ${source}
@@ -374,23 +450,35 @@ function hourCtes(source: string, start: string, end: string): string {
  *  `(bucket, kind, commitment_type, effective_cost, contracted_cost)`, `kind`
  *  one of `used`, `unused`, `ondemand` (whose type is ''). A series by the
  *  hour reads the hourly files (`opts.providers` are then that tier's); its
- *  buckets read `YYYY-MM-DD HH:00`, as the cost pages' hourly ones do. */
+ *  buckets read `YYYY-MM-DD HH:00`, as the cost pages' hourly ones do.
+ *  `params.filters` keep the usage rows they match, and of each commitment's
+ *  unused cost the share `scopeCte` gives it. */
 export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
   const hourly = commitmentTier(params.granularity) === 'hourly';
-  const source = commitmentSource(params.dateRange, opts, [], false, hourly ? 'hourly' : 'daily');
-  if (source === null) return null;
   const qb = new QueryBuilder();
   const start = qb.addParam(params.dateRange.start);
   const end = qb.addParam(params.dateRange.end);
-  const ledger = ledgerCtes(source, { start, end, usageColumns: ', service_code, operation, pricing_unit', describe: false });
+  const scope = usageScope(params.filters, opts, qb);
+  const filtered = scope.condition !== null;
+  const scopeColumn = scopeColumnSql(scope);
+  const source = commitmentSource(params.dateRange, opts, scope.tags, namesShortDescription([scopeColumn]), hourly ? 'hourly' : 'daily');
+  if (source === null) return null;
+  const ledger = ledgerCtes(source, { start, end, usageColumns: `, service_code, operation, pricing_unit${scopeColumn}`, describe: false });
+  const inScope = filtered ? ' AND in_scope' : '';
+  const hoursInScope = filtered ? ' WHERE in_scope' : '';
+  const scopeCtes = filtered ? `${scopeCte(start, end)},` : '';
+  // The unused cost per bucket, each commitment's cut to the share in scope.
+  const unusedFrom = (table: string): string => (filtered
+    ? `u.unused_cost * s.share AS effective_cost, 0 AS contracted_cost FROM ${table} u JOIN scope s ON s.provider = u.provider AND s.commitment_id = u.commitment_id WHERE s.share > 0`
+    : `u.unused_cost AS effective_cost, 0 AS contracted_cost FROM ${table} u`);
   // By the hour the ledger gives the unused cost per day and the kinds of
   // usage the commitments covered, and the usage is read again by the hour.
   const figures = hourly
-    ? `${hourCtes(source, start, end)},
+    ? `${hourCtes(source, start, end, scopeColumn)},
     figures AS (
-      SELECT usage_slot, kind, commitment_type, effective_cost, contracted_cost FROM hour_lines
+      SELECT usage_slot, kind, commitment_type, effective_cost, contracted_cost FROM hour_lines${hoursInScope}
       UNION ALL
-      SELECT usage_slot, 'unused' AS kind, commitment_type, unused_cost AS effective_cost, 0 AS contracted_cost FROM hour_unused
+      SELECT u.usage_slot, 'unused' AS kind, u.commitment_type, ${unusedFrom('hour_unused')}
     )`
     : `
     usage AS (
@@ -401,16 +489,16 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
     ),
     figures AS (
       SELECT usage_date, kind, commitment_type, effective_cost, contracted_cost FROM usage
-      WHERE kind = 'used'
-         OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds)
+      WHERE (kind = 'used'
+         OR (${COVERED_KIND_COLUMNS}) IN (SELECT ${COVERED_KIND_COLUMNS} FROM covered_kinds))${inScope}
       UNION ALL
-      SELECT usage_date, 'unused' AS kind, commitment_type, unused_cost AS effective_cost, 0 AS contracted_cost FROM unused
+      SELECT u.usage_date, 'unused' AS kind, u.commitment_type, ${unusedFrom('unused')}
     )`;
   // Grouped as a DATE (an hour: as a TIMESTAMP) and written as text once per
   // result row: the text of a date is costlier to make and to hash.
   const bucket = hourly ? 'usage_slot' : usageDateBucketExpr(params.granularity);
   const bucketText = hourly ? "strftime(bucket, '%Y-%m-%d %H:00')" : 'bucket::VARCHAR';
-  const sql = `${ledger},${figures},
+  const sql = `${ledger},${scopeCtes}${figures},
     bucketed AS (
       SELECT ${bucket} AS bucket, kind, commitment_type, effective_cost, contracted_cost FROM figures
     )
@@ -429,7 +517,10 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
 
 /** One row per commitment with usage or unused cost in the range, the most
  *  unused first, capped at COMMITMENT_ROW_LIMIT; every row carries the
- *  uncapped count as `commitment_count`.
+ *  uncapped count as `commitment_count`. Under `params.filters` the
+ *  commitments are those the filters keep a share of (`scopeCte`), each with
+ *  its whole figures: a commitment's utilization is of all it paid for. When
+ *  a fee ended is still told from every commitment of the provider.
  *
  *  What a commitment is (its description, meter, service, region, holder)
  *  comes from its purchase lines, read over the whole of the billing periods
@@ -453,14 +544,24 @@ export function buildCommitmentSeriesQuery(params: CommitmentsParams, opts: Comm
  *  periods read hold it: a fee that starts with a month was already running.
  *  Both come out as `YYYY-MM-DD HH:MM`, in UTC. */
 export function buildCommitmentListQuery(params: CommitmentsParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
-  const source = commitmentSource(params.dateRange, opts);
-  if (source === null) return null;
   const qb = new QueryBuilder();
   const start = qb.addParam(params.dateRange.start);
   const end = qb.addParam(params.dateRange.end);
   const limit = qb.addParam(COMMITMENT_ROW_LIMIT);
+  const scope = usageScope(params.filters, opts, qb);
+  const filtered = scope.condition !== null;
+  const scopeColumn = scopeColumnSql(scope);
+  const source = commitmentSource(params.dateRange, opts, scope.tags, namesShortDescription([scopeColumn]));
+  if (source === null) return null;
   const usedInRange = `kind = 'used' AND usage_date BETWEEN ${start} AND ${end}`;
-  const sql = `${ledgerCtes(source, { start, end, usageColumns: '', describe: true })},
+  const scopeCtes = filtered ? `${scopeCte(start, end)},` : '';
+  // The list under a filter: the commitments with a share of their use in
+  // scope. `share` also weighs the unused cost summed below, as in the series.
+  const scoped = filtered ? 'JOIN scope s ON s.provider = l.provider AND s.commitment_id = l.commitment_id WHERE s.share > 0' : '';
+  const scopedUnused = filtered ? 'l.unused_cost * s.share' : 'l.unused_cost';
+  // Ended on or before the last day read, as the page's "Show ended" has it.
+  const ended = `l.ends_at IS NOT NULL AND substr(l.ends_at, 1, 10) <= CAST(${end} AS VARCHAR)`;
+  const sql = `${ledgerCtes(source, { start, end, usageColumns: scopeColumn, describe: true })},${scopeCtes}
     applied AS (
       SELECT
         provider,
@@ -493,7 +594,8 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
     ),
     unused_by AS (
       SELECT provider, commitment_id, SUM(unused_cost) AS unused_cost FROM unused GROUP BY provider, commitment_id
-    )
+    ),
+    listed AS (
     SELECT
       a.provider,
       a.commitment_id,
@@ -513,32 +615,102 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
         WHEN a.fee_end < MAX(a.fee_end) OVER (PARTITION BY a.provider)
          AND (a.last_used_day IS NULL OR a.last_used_day <= CAST(a.fee_end - INTERVAL 1 MINUTE AS DATE))
         THEN strftime(a.fee_end - INTERVAL 1 MINUTE, '%Y-%m-%d %H:%M')
-      END AS ends_at,
-      CAST(COUNT(*) OVER () AS INTEGER) AS commitment_count
+      END AS ends_at
     FROM applied a
     LEFT JOIN unused_by u ON u.provider = a.provider AND u.commitment_id = a.commitment_id
     WHERE a.used_lines > 0 OR u.commitment_id IS NOT NULL
-    ORDER BY COALESCE(u.unused_cost, 0) DESC, a.used_cost DESC, a.commitment_id
+    )
+    SELECT
+      l.*,
+      CAST(COUNT(*) OVER () AS INTEGER) AS commitment_count,
+      CAST(COALESCE(SUM(${scopedUnused}) OVER (), 0) AS DOUBLE) AS scoped_unused_cost,
+      CAST(COALESCE(SUM(${scopedUnused}) FILTER (WHERE ${ended}) OVER (), 0) AS DOUBLE) AS ended_unused_cost,
+      CAST(COUNT(*) FILTER (WHERE ${ended} AND ${scopedUnused} >= ${String(UNUSED_COST_FLOOR)}) OVER () AS INTEGER) AS ended_unused_count
+    FROM listed l
+    ${scoped}
+    ORDER BY l.unused_cost DESC, l.used_cost DESC, l.commitment_id
     LIMIT ${limit}
   `.trim();
   return { sql, params: qb.build().params };
+}
+
+/** The usage a savings plan of `kind` covers: that of the services AWS lists
+ *  for the kind, and whatever a plan of the kind paid for in the billing
+ *  periods read. `cte` names the commitments that are such plans, from their
+ *  own lines (the fee, the unused part), which carry the plan's service code:
+ *  a covered usage row only has the plan's id. */
+function planUsage(kind: SavingsPlanKind, source: string, qb: QueryBuilder): { readonly cte: string; readonly condition: string } {
+  const spec = savingsPlanKindSpec(kind);
+  const planCode = qb.addParam(spec.planServiceCode);
+  const codes = spec.serviceCodes.map(code => qb.addParam(code)).join(', ');
+  return {
+    cte: `plans AS MATERIALIZED (
+      SELECT DISTINCT provider, commitment_id FROM ${source}
+      WHERE commitment_id <> '' AND service_code = ${planCode} AND (charge_category = 'Purchase' OR commitment_status = 'Unused')
+    ),
+    `,
+    condition: `(service_code IN (${codes}) OR (commitment_status = 'Used' AND (provider, commitment_id) IN (SELECT provider, commitment_id FROM plans)))`,
+  };
 }
 
 /** Commitment coverage of the usage, split by a dimension: rows of
  *  `(entity, used_cost, covered_cost, uncovered_cost)`, the most eligible
  *  usage first, capped at COMMITMENT_COVERAGE_ROW_LIMIT; every row carries
  *  the uncapped count as `entity_count`. Unused commitment is no entity's
- *  usage and is left out. */
+ *  usage and is left out, but for the entity of a plan's own unused line when
+ *  `params.plan` asks for a kind of plan: it comes last, with no usage. `params.filters` and `params.plan` keep the usage
+ *  they match, after the eligible kinds are read from all of it. */
 export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
   const group = resolveField(params.groupBy, opts.dimensions);
-  // A built-in has a `field`; anything else resolveField returns is a tag.
-  const groupTag = group.dim !== null && !('field' in group.dim) ? [group.dim] : [];
-  const lead = `${groupValueSql(group)} AS entity`;
-  const source = commitmentSource(params.dateRange, opts, groupTag, namesShortDescription([lead]));
-  if (source === null) return null;
   const qb = new QueryBuilder();
+  const scope = usageScope(params.filters, opts, qb);
+  const conditions = scope.condition === null ? [] : [scope.condition];
+  const tags = [...new Set([...tagOf(group), ...scope.tags])];
+  // What tells the query's shape before its source is built: the short
+  // description is read for a split or a filter by it alone.
+  const entity = `${groupValueSql(group)} AS entity`;
+  const source = commitmentSource(params.dateRange, opts, tags, namesShortDescription([entity, ...conditions]));
+  if (source === null) return null;
+  const plan = params.plan === undefined ? null : planUsage(params.plan, source, qb);
+  if (plan !== null) conditions.push(plan.condition);
+  const lead = conditions.length === 0 ? entity : `${entity}, ${conditions.join(' AND ')} AS in_scope`;
   const where = `${dateRangeWhere(qb, params.dateRange)} AND commitment_status <> 'Unused'`;
   const limit = qb.addParam(COMMITMENT_COVERAGE_ROW_LIMIT);
+  if (plan !== null) {
+    // A plan's own unused line is no usage, but it is what places a plan that
+    // paid for nothing: its entity is listed too, with no usage, so that a
+    // filter set from this split keeps such a plan's unused cost (scopeCte).
+    // Read over the billing periods, not the range: AWS dates the line of a
+    // period's unbilled days on the period's first.
+    const ownScope = scope.condition === null ? '' : ` AND ${scope.condition}`;
+    const sql = `${eligibleUsageCtes(source, where, lead, plan.cte)},
+    split AS (
+      SELECT
+        entity,
+        CAST(COALESCE(SUM(effective_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS used_cost,
+        CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS covered_cost,
+        CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost
+      FROM eligible
+      WHERE in_scope
+      GROUP BY entity
+    ),
+    own AS (
+      SELECT DISTINCT ${entity}
+      FROM ${source}
+      WHERE commitment_status = 'Unused' AND (provider, commitment_id) IN (SELECT provider, commitment_id FROM plans)${ownScope}
+    ),
+    listed AS (
+      SELECT * FROM split
+      UNION ALL
+      SELECT entity, 0, 0, 0 FROM own WHERE entity NOT IN (SELECT entity FROM split)
+    )
+    SELECT *, CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
+    FROM listed
+    ORDER BY covered_cost + uncovered_cost DESC, entity
+    LIMIT ${limit}
+  `.trim();
+    return { sql, params: qb.build().params };
+  }
   const sql = `${eligibleUsageCtes(source, where, lead)}
     SELECT
       entity,
@@ -547,6 +719,7 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost,
       CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
     FROM eligible
+    ${conditions.length === 0 ? '' : 'WHERE in_scope'}
     GROUP BY entity
     ORDER BY SUM(contracted_cost) DESC, entity
     LIMIT ${limit}

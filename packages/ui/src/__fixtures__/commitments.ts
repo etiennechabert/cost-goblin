@@ -1,5 +1,5 @@
 import { asDateString, asDollars, asEntityRef } from '@costgoblin/core/browser';
-import type { CommitmentCoverageResult, CommitmentRow, CommitmentsResult, DateRange, Granularity } from '@costgoblin/core/browser';
+import type { CommitmentCoverageResult, CommitmentRow, CommitmentsResult, DateRange, FilterMap, Granularity, SavingsPlanKind } from '@costgoblin/core/browser';
 
 /** A savings plan with an unused part and a fully used reservation, over two
  *  days. The totals are round on purpose: 74.0% coverage, 90.0% utilization. */
@@ -55,10 +55,32 @@ export const MOCK_ENDED_RESERVATION: CommitmentRow = {
   endsAt: '2026-03-10 12:16',
 };
 
+function hasValues(filters: FilterMap | undefined): boolean {
+  return Object.values(filters ?? {}).some(values => values !== undefined && values.length > 0);
+}
+
+/** What any filter keeps of `mockCommitmentsResult`: the reservation, its
+ *  usage and a tenth of the unused cost. 74.4% coverage, 95.2% utilization. */
+function mockFilteredCommitmentsResult(dateRange: DateRange, dates: readonly [string, string]): CommitmentsResult {
+  const point = { usedCost: asDollars(2000), unusedCost: asDollars(100), coveredOnDemandCost: asDollars(2900), uncoveredOnDemandCost: asDollars(1000) };
+  return {
+    dateRange,
+    totals: { usedCost: asDollars(4000), unusedCost: asDollars(200), coveredOnDemandCost: asDollars(5800), uncoveredOnDemandCost: asDollars(2000) },
+    byType: [{ type: 'Reservation', usedCost: asDollars(4000), unusedCost: asDollars(200), coveredOnDemandCost: asDollars(5800), uncoveredOnDemandCost: asDollars(0) }],
+    series: dates.map(date => ({ date: asDateString(date), ...point, coveredByType: { Reservation: asDollars(2900) } })),
+    commitments: [MOCK_RESERVATION],
+    commitmentCount: 1,
+    endedUnused: { cost: asDollars(0), count: 0, ofCost: asDollars(0) },
+  };
+}
+
 /** `granularity` only changes how the two series points are keyed: by the
- *  hour (`YYYY-MM-DD HH:00`) for an hourly series, by the day for any other. */
-export function mockCommitmentsResult(dateRange: DateRange, granularity?: Granularity): CommitmentsResult {
-  const [first, second] = granularity === 'hourly' ? ['2026-03-01 00:00', '2026-03-01 01:00'] : ['2026-03-01', '2026-03-02'];
+ *  hour (`YYYY-MM-DD HH:00`) for an hourly series, by the day for any other.
+ *  Any filter with a value answers the same narrower figures. */
+export function mockCommitmentsResult(dateRange: DateRange, granularity?: Granularity, filters?: FilterMap): CommitmentsResult {
+  const dates: readonly [string, string] = granularity === 'hourly' ? ['2026-03-01 00:00', '2026-03-01 01:00'] : ['2026-03-01', '2026-03-02'];
+  if (hasValues(filters)) return mockFilteredCommitmentsResult(dateRange, dates);
+  const [first, second] = dates;
   return {
     dateRange,
     totals: { usedCost: asDollars(9000), unusedCost: asDollars(1000), coveredOnDemandCost: asDollars(14800), uncoveredOnDemandCost: asDollars(5200) },
@@ -80,21 +102,32 @@ export function mockCommitmentsResult(dateRange: DateRange, granularity?: Granul
     ],
     commitments: [MOCK_SAVINGS_PLAN, MOCK_RESERVATION],
     commitmentCount: 2,
+    endedUnused: { cost: asDollars(0), count: 0, ofCost: asDollars(0) },
   };
 }
 
-export function mockCommitmentCoverageResult(dateRange: DateRange, groupBy: string): CommitmentCoverageResult {
+const MOCK_PLAN_SERVICES: Readonly<Record<SavingsPlanKind, readonly string[]>> = {
+  compute: ['Amazon Elastic Compute Cloud'],
+  database: ['Amazon Relational Database Service'],
+  sagemaker: [],
+};
+
+/** A filter on the dimension the split is by keeps the entities it lists;
+ *  one on another dimension keeps them all. A plan keeps the services it
+ *  covers: one each for Compute and Database, none for SageMaker. */
+export function mockCommitmentCoverageResult(dateRange: DateRange, groupBy: string, filters: FilterMap = {}, plan?: SavingsPlanKind): CommitmentCoverageResult {
   // One set of numbers under entity names that say which split was asked for.
   const names = groupBy === 'service'
     ? ['Amazon Elastic Compute Cloud', 'Amazon Relational Database Service', '']
     : [`${groupBy}-a`, `${groupBy}-b`, ''];
   const sums: readonly (readonly [used: number, covered: number, uncovered: number])[] = [[5000, 9000, 3000], [4000, 5800, 2000], [0, 0, 200]];
-  return {
-    dateRange,
-    entityCount: names.length,
-    rows: names.map((name, i) => {
+  const kept = Object.entries(filters).find(([id, values]) => id === groupBy && values !== undefined && values.length > 0)?.[1];
+  const rows = names
+    .map((name, i) => {
       const [used, covered, uncovered] = sums[i] ?? [0, 0, 0];
       return { entity: asEntityRef(name), usedCost: asDollars(used), coveredOnDemandCost: asDollars(covered), uncoveredOnDemandCost: asDollars(uncovered) };
-    }),
-  };
+    })
+    .filter(row => kept === undefined || kept.some(value => String(value) === String(row.entity)))
+    .filter(row => plan === undefined || MOCK_PLAN_SERVICES[plan].includes(row.entity));
+  return { dateRange, entityCount: rows.length, rows };
 }
