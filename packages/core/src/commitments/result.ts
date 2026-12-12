@@ -5,8 +5,6 @@ import type {
   CommitmentSeriesPoint,
   CommitmentTotals,
   CommitmentTypeTotals,
-  CommitmentUsageResult,
-  CommitmentUsageTotals,
   CommitmentsResult,
 } from '../types/commitments.js';
 import type { DateRange } from '../types/query.js';
@@ -180,24 +178,6 @@ export function buildCommitmentCoverage(
   // group, the count is of the rows shown, which a shared name has merged.
   const grouped = rows[0] === undefined ? 0 : num(rows[0]['entity_count']);
   return { rows: coverage, entityCount: grouped > rows.length ? grouped : coverage.length };
-}
-
-function usageTotals(t: CommitmentTotals): CommitmentUsageTotals {
-  return { usedCost: t.usedCost, coveredOnDemandCost: t.coveredOnDemandCost, uncoveredOnDemandCost: t.uncoveredOnDemandCost };
-}
-
-/** The series and totals of `buildCommitmentUsageQuery`'s rows. */
-export function buildCommitmentUsage(rows: readonly QueryRow[]): Pick<CommitmentUsageResult, 'totals' | 'series'> {
-  const { totals, series } = buildCommitmentSeries(rows);
-  return {
-    totals: usageTotals(totals),
-    series: series.map(p => ({ date: p.date, ...usageTotals(p), coveredByType: p.coveredByType })),
-  };
-}
-
-/** What a commitment usage query answers when there is nothing to read. */
-export function emptyCommitmentUsageResult(dateRange: DateRange): CommitmentUsageResult {
-  return { dateRange, totals: usageTotals(toTotals(emptyTotals())), series: [] };
 }
 
 /** What a commitments query answers when there is nothing to read. */

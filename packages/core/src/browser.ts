@@ -118,6 +118,8 @@ export { SAVINGS_PREFERENCES_DEFAULTS } from './savings/preferences.js';
 // Leaf module (type-only imports beyond the brands).
 export { EMPTY_COMMITMENT_TOTALS, commitmentMetrics } from './commitments/metrics.js';
 export type { CommitmentMetrics } from './commitments/metrics.js';
+export { SAVINGS_PLAN_KINDS } from './commitments/plan-kinds.js';
+export type { SavingsPlanKindSpec } from './commitments/plan-kinds.js';
 // Weekly and Monthly modes: pure UTC whole-period math (ISO weeks, calendar
 // months). Leaf module with no imports beyond types.
 export {

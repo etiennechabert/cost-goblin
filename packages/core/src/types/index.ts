@@ -98,12 +98,9 @@ export type {
   CommitmentSeriesPoint,
   CommitmentTotals,
   CommitmentTypeTotals,
-  CommitmentUsageParams,
-  CommitmentUsagePoint,
-  CommitmentUsageResult,
-  CommitmentUsageTotals,
   CommitmentsParams,
   CommitmentsResult,
+  SavingsPlanKind,
 } from './commitments.js';
 export { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT } from './commitments.js';
 

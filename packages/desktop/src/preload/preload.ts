@@ -33,8 +33,6 @@ import type {
   SavingsResult,
   CommitmentCoverageParams,
   CommitmentCoverageResult,
-  CommitmentUsageParams,
-  CommitmentUsageResult,
   CommitmentsParams,
   CommitmentsResult,
   DataInventoryResult,
@@ -185,9 +183,6 @@ const api: CostApi = {
   },
   queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult> {
     return invoke<CommitmentCoverageResult>('query:commitment-coverage', params);
-  },
-  queryCommitmentUsage(params: CommitmentUsageParams): Promise<CommitmentUsageResult> {
-    return invoke<CommitmentUsageResult>('query:commitment-usage', params);
   },
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult> {
     return invoke<EntityDetailResult>('query:entity-detail', params);

@@ -5,16 +5,22 @@ import type {
   CommitmentSeriesPoint,
   CommitmentTotals,
   CommitmentTypeTotals,
-  CommitmentUsagePoint,
-  CommitmentUsageResult,
-  CommitmentUsageTotals,
   CommitmentsResult,
   Dimension,
   DimensionId,
   FilterMap,
-  QueryState,
+  SavingsPlanKind,
 } from '@costgoblin/core/browser';
-import { EMPTY_COMMITMENT_TOTALS, asDateString, asDimensionId, asTagValue, commitmentMetrics, commitmentOptionLabel } from '@costgoblin/core/browser';
+import {
+  EMPTY_COMMITMENT_TOTALS,
+  SAVINGS_PLAN_KINDS,
+  asDateString,
+  asDimensionId,
+  asTagValue,
+  commitmentMetrics,
+  commitmentOptionLabel,
+  isQueryCancelled,
+} from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useSeriesColors } from '../hooks/use-palette.js';
@@ -171,42 +177,18 @@ const USE_SERIES: readonly SegmentSeries[] = [
   { key: 'unused', label: 'Unused', color: 'var(--color-negative)' },
 ];
 
-const COVERAGE_CHART_TITLE = 'Eligible usage, at on-demand cost';
-
 function emptyPoint(date: string): CommitmentSeriesPoint {
   return { date: asDateString(date), ...EMPTY_COMMITMENT_TOTALS, coveredByType: {} };
 }
 
-/** The covered share of some eligible usage, as `commitmentMetrics` works it
- *  out for the whole page: null with none to cover. Usage holds no unused
- *  commitment. */
-function usageCoverage(usage: CommitmentUsageTotals): number | null {
-  return commitmentMetrics({ ...usage, unusedCost: EMPTY_COMMITMENT_TOTALS.unusedCost }).coverage;
-}
-
-function coverageBar(date: string, p: CommitmentUsagePoint | undefined): SegmentBar {
-  if (p === undefined) return { date, values: { [ON_DEMAND_KEY]: 0 }, note: `Coverage ${NO_RATE}` };
-  return {
-    date,
-    values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost },
-    note: `Coverage ${rate(usageCoverage(p))}`,
-  };
-}
-
-/** The charts of `result`. `usage` is the eligible usage a filter keeps, null
- *  for all of it: the coverage bars are then its buckets, on the axis of the
- *  whole result's so the two charts stay bar for bar. */
 function buildCharts(
   result: CommitmentsResult,
-  usage: CommitmentUsageResult | null,
   typeColor: SeriesColors,
   range: { readonly start: string; readonly end: string },
   granularity: Granularity,
 ): Charts {
   // The types are series like any dashboard's, colored by name; the on-demand
   // part and the used/unused split are roles, with a color for what they mean.
-  // Under a filter the legend keeps every type of the period, in its color:
-  // a type the filter leaves nothing of reads as an empty part, not a recolor.
   const coverageSeries: SegmentSeries[] = [
     ...result.byType.map((t): SegmentSeries => ({ key: t.type, label: `Covered: ${t.type}`, color: typeColor(t.type) })),
     { key: ON_DEMAND_KEY, label: 'On demand', color: ON_DEMAND_COLOR },
@@ -217,8 +199,11 @@ function buildCharts(
   // are left as read, as on the cost pages: the hourly files have usage in
   // every hour they hold.
   const points = fillRangeBuckets(result.series, range, granularity, emptyPoint);
-  const filtered = usage === null ? null : new Map(usage.series.map(p => [p.date, p]));
-  const coverageBars = points.map(p => coverageBar(p.date, filtered === null ? p : filtered.get(p.date)));
+  const coverageBars = points.map((p): SegmentBar => ({
+    date: p.date,
+    values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost },
+    note: `Coverage ${rate(commitmentMetrics(p).coverage)}`,
+  }));
   const useBars = points.map((p): SegmentBar => ({
     date: p.date,
     values: { used: p.usedCost, unused: p.unusedCost },
@@ -243,7 +228,7 @@ function toCoverageView(row: CommitmentCoverageRow): CoverageView {
     eligible,
     covered: row.coveredOnDemandCost,
     onDemand: row.uncoveredOnDemandCost,
-    coverage: usageCoverage(row),
+    coverage: commitmentMetrics({ ...row, unusedCost: EMPTY_COMMITMENT_TOTALS.unusedCost }).coverage,
     savings: row.coveredOnDemandCost - row.usedCost,
   };
 }
@@ -363,14 +348,27 @@ function ErrorBox({ message }: Readonly<{ message: string }>) {
   );
 }
 
+/** Whether the totals hold anything to show. Under a filter that can be
+ *  on-demand usage alone: an account whose instance hours no commitment paid
+ *  for, of a kind one covers elsewhere. */
 function hasActivity(totals: CommitmentTotals): boolean {
-  return totals.usedCost !== 0 || totals.unusedCost !== 0;
+  return totals.usedCost !== 0 || totals.unusedCost !== 0 || totals.coveredOnDemandCost !== 0 || totals.uncoveredOnDemandCost !== 0;
 }
 
 /** What the page says in place of figures that are all zero. By the hour the
  *  figures are the hourly files', which hold fewer days and providers than
  *  the daily ones: nothing in them does not say the period has no commitment. */
-function EmptyPeriod({ hourly }: Readonly<{ hourly: boolean }>) {
+function EmptyPeriod({ hourly, filtered }: Readonly<{ hourly: boolean; filtered: boolean }>) {
+  if (filtered) {
+    return (
+      <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center">
+        <p className="text-sm font-medium text-text-primary">No commitment usage matches these filters</p>
+        <p className="mx-auto mt-1 max-w-xl text-xs text-text-secondary">
+          Nothing a commitment paid for, and no on-demand usage of a kind one covers, matches{hourly ? ' in the hourly files' : ''}. Change or clear a filter above.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center">
       <p className="text-sm font-medium text-text-primary">
@@ -408,28 +406,154 @@ function filterKeyOf(filters: FilterMap): string {
   return JSON.stringify(active);
 }
 
-/** What the filters keep, for the line under them: the eligible usage and
- *  its covered share once the filtered series is in. */
-function filteredUsageSummary(usage: CommitmentUsageResult | null): string {
-  if (usage === null) return '';
-  const eligible = usage.totals.coveredOnDemandCost + usage.totals.uncoveredOnDemandCost;
-  return ` ${formatDollars(eligible)} of eligible usage matches, ${rate(usageCoverage(usage.totals))} of it covered.`;
+/** The dimension that filters by service name, which the savings plan filters
+ *  set: the built-in reading the `service` column. */
+function serviceDimensionId(dimensions: readonly Dimension[]): DimensionId | null {
+  const service = dimensions.find(d => 'field' in d && d.field === 'service');
+  return service === undefined ? null : getDimensionId(service);
 }
 
-/** The usage chart's card while its filtered series is not in: loading, or
- *  failed with `error`. */
-function UsageChartPending({ error }: Readonly<{ error: string | null }>) {
+/** A savings plan filter being worked out, or why it set nothing. */
+type PlanFilterState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'loading'; readonly kind: SavingsPlanKind }
+  | { readonly status: 'empty'; readonly kind: SavingsPlanKind }
+  | { readonly status: 'error'; readonly kind: SavingsPlanKind; readonly message: string };
+
+function planLabel(kind: SavingsPlanKind): string {
+  return SAVINGS_PLAN_KINDS.find(k => k.kind === kind)?.label ?? kind;
+}
+
+function planFilterMessage(state: PlanFilterState): string | null {
+  if (state.status === 'empty') return `No eligible usage of a service a ${planLabel(state.kind)} savings plan covers in this period.`;
+  if (state.status === 'error') return `The ${planLabel(state.kind)} filter could not be worked out: ${state.message}`;
+  return null;
+}
+
+interface UsageFiltersProps {
+  readonly dimensions: Dimension[];
+  readonly filters: FilterMap;
+  readonly onFilterChange: (filters: FilterMap) => void;
+  readonly getFilterValues: (dimensionId: DimensionId, current: FilterMap) => Promise<{ value: string; label: string; count: number }[]>;
+  /** Null where no dimension filters by service: the plan filters set it. */
+  readonly onPlan: ((kind: SavingsPlanKind) => void) | null;
+  readonly plan: PlanFilterState;
+  /** The plan whose services the service filter holds as it set them. */
+  readonly activePlan: SavingsPlanKind | null;
+}
+
+function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, onPlan, plan, activePlan }: Readonly<UsageFiltersProps>) {
+  const message = planFilterMessage(plan);
   return (
-    <section aria-label={COVERAGE_CHART_TITLE} aria-busy={error === null} className="flex flex-col rounded-xl border border-border bg-bg-secondary/50 px-5 py-4">
-      <h3 className="mb-3 text-sm font-medium text-text-secondary">{COVERAGE_CHART_TITLE}</h3>
-      {error === null ? <CoinRainLoader height={220} count={6} /> : <ErrorBox message={error} />}
-    </section>
+    <fieldset className="flex min-w-0 flex-col gap-2">
+      <legend className="mb-2 text-xs font-medium text-text-secondary">Filter usage</legend>
+      {onPlan !== null && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+          <span id="commitments-plan-filters">Covered by a savings plan:</span>
+          <div role="toolbar" aria-labelledby="commitments-plan-filters" className="flex items-center gap-1 rounded-lg border border-border p-0.5">
+            {SAVINGS_PLAN_KINDS.map(({ kind, label }) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={activePlan === kind}
+                disabled={plan.status === 'loading'}
+                onClick={() => { onPlan(kind); }}
+                className={`rounded-md px-3 py-1 font-medium transition-colors ${activePlan === kind ? 'bg-accent text-bg-primary' : 'text-text-secondary hover:text-text-primary'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {message !== null && <span role="status" className="text-text-muted">{message}</span>}
+        </div>
+      )}
+      <FilterBar dimensions={dimensions} filters={filters} onFilterChange={onFilterChange} getFilterValues={getFilterValues} />
+      {hasFilter(filters) && (
+        <p className="text-xs text-text-muted">
+          Every figure below is of the usage these filters keep. A commitment&apos;s unused cost counts by the share of its use that matches, and the commitments listed are those with such a share, each with its whole figures.
+        </p>
+      )}
+    </fieldset>
   );
 }
 
-/** The filtered usage a settled query holds, null while it has none. */
-function settledUsage(query: QueryState<CommitmentUsageResult | null>): CommitmentUsageResult | null {
-  return query.status === 'success' ? query.data : null;
+/** Where to go from reading commitments to buying them. */
+function AutopilotPointer() {
+  const link = 'text-accent underline underline-offset-2';
+  return (
+    <aside aria-label="SP Autopilot" className="rounded-xl border border-border bg-bg-secondary/30 px-5 py-3 text-xs text-text-secondary">
+      <p className="text-sm font-medium text-text-primary">Buying savings plans without the upkeep</p>
+      <p className="mt-1">
+        SP Autopilot is an open-source Terraform module by CostGoblin&apos;s author. It buys Compute, Database and SageMaker savings plans in small steps toward the coverage you set, with a review window before each purchase.
+        {' '}<a href="https://github.com/etiennechabert/terraform-aws-sp-autopilot" target="_blank" rel="noopener noreferrer" className={link}>SP Autopilot on GitHub</a>
+        {' · '}<a href="https://etiennechabert.github.io/terraform-aws-sp-autopilot/" target="_blank" rel="noopener noreferrer" className={link}>Try its simulator</a>
+      </p>
+    </aside>
+  );
+}
+
+function Methodology() {
+  return (
+    <details className="rounded-xl border border-border bg-bg-secondary/30 px-5 py-3 text-xs text-text-secondary">
+      <summary className="cursor-pointer text-sm font-medium text-text-primary">How these figures are worked out</summary>
+      <dl className="mt-3 grid grid-cols-1 gap-x-8 gap-y-2 lg:grid-cols-2">
+        <div>
+          <dt className="font-medium text-text-primary">Cost, used and unused</dt>
+          <dd>The amortized cost (EffectiveCost) of each commitment: upfront and recurring fees spread over its term, split into the part that paid for usage and the part nothing used.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Unused, by day</dt>
+          <dd>A reservation&apos;s unused cost is billed once a month, and until the month closes that line also holds the days still to come. Each day here gets its share of the fee less what the commitment paid for usage that day, up to the last full day usage is in for.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">By the hour</dt>
+          <dd>Hourly reads the charts, and the figures above them, from the hourly files: the days of the period those files hold, for the providers that sync them. An hour&apos;s unused cost is its day&apos;s, put on the hours the commitment sat idle: the fee of the hour less what it paid for usage in it. The list and the coverage split stay by the day, on the daily files.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Ended, and the term</dt>
+          <dd>A billing export has no end date for a commitment still running. It shows one that has ended: its recurring fee stops, to the minute, while other commitments are billed on. That is an expiry, an exchange or a sale. The term and payment option are read from the price of the fee, and &quot;Billed from&quot; is the fee&apos;s first minute when the months read hold it.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">On-demand cost</dt>
+          <dd>What the same usage costs without a commitment, at your negotiated rates (ContractedCost), not at public list prices.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Eligible usage</dt>
+          <dd>Usage a commitment covered, plus on-demand usage of the same service, operation and pricing unit as usage one covered in the period. Spot usage is left out.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Filters</dt>
+          <dd>A filter keeps the usage it matches: its covered and on-demand cost, and the commitment cost that paid for it. Unused commitment is no one&apos;s usage, so each commitment&apos;s unused cost counts by the share of its use that matches, and its utilization is the same under any filter. One that paid for nothing counts whole where its own line matches. Which usage is eligible is still decided over every commitment of the period.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Savings plan filters</dt>
+          <dd>Compute, Database and SageMaker set the service filter to the services such a plan covers: those AWS lists for it, and any a plan of that kind paid for in the period. Reservations on those services stay in the figures.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Coverage and utilization</dt>
+          <dd>Coverage is the covered share of eligible usage. Utilization is the used share of commitment cost.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Net savings</dt>
+          <dd>The on-demand cost of the covered usage, less the whole commitment cost, unused part included.</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-text-primary">Effective savings rate</dt>
+          <dd>Net savings over the on-demand cost of all eligible usage: how far below on-demand rates you bought it, the part left on demand counted.</dd>
+        </div>
+      </dl>
+    </details>
+  );
+}
+
+/** An overview with the request it answers: the page keeps the last one on
+ *  screen while new filters over the same days are read. */
+interface Answer {
+  /** The days and bucket asked for. */
+  readonly view: string;
+  /** `view` and the filters. */
+  readonly request: string;
+  readonly data: CommitmentsResult;
 }
 
 export function Commitments() {
@@ -437,8 +561,11 @@ export function Commitments() {
   const { lagDays, dateRange, setDateRange } = useViewDateRange();
   const [granularity, setGranularity] = useState<Granularity>('daily');
   const [pickedGroupBy, setPickedGroupBy] = useState<DimensionId | null>(null);
-  // Filters on the usage: the eligible usage chart and the coverage split.
+  // Filters on the usage, which every figure of the page is then read under.
   const [filters, setFilters] = useState<FilterMap>({});
+  const [plan, setPlan] = useState<PlanFilterState>({ status: 'idle' });
+  // The plan filter last applied, with the service filter's key as it left it.
+  const [appliedPlan, setAppliedPlan] = useState<{ readonly kind: SavingsPlanKind; readonly services: string } | null>(null);
   const [unusedOnly, setUnusedOnly] = useState(false);
   const [hideEnded, setHideEnded] = useState(false);
   const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
@@ -455,20 +582,21 @@ export function Commitments() {
   const groupBy = pickedGroupBy !== null && dimensions.some(d => getDimensionId(d) === pickedGroupBy)
     ? pickedGroupBy
     : defaultGroupBy(dimensions);
+  const serviceDimension = useMemo(() => serviceDimensionId(dimensions), [dimensions]);
 
   // The filters by value: the object is new on every change, also one that
   // leaves the same filters.
   const filterKey = filterKeyOf(filters);
   const filtered = filterKey !== '';
+  const view = `${dateRange.start}|${dateRange.end}|${granularity}`;
+  const request = `${view}|${filterKey}`;
 
-  // A new range makes the queries of the old one useless: stop them. Keyed on
-  // the range's days, as the queries are: a cancel they don't refetch after
-  // (the same preset picked again, a new bucket over the same days, which the
-  // coverage and the list don't read) would only spend useQuery's two retries,
-  // and a third leaves "Query cancelled" on the page. New filters do the same
-  // to the coverage split and the filtered series of the old ones, raw scans
-  // both. The overview, which no filter refetches, is never out then: the
-  // filters are only on the page once it is in.
+  // A new range or new filters make the queries of the old ones useless: stop
+  // them. Keyed on the range's days and the filters, as the queries are: a
+  // cancel they don't refetch after (the same preset picked again, a new
+  // bucket over the same days, which the coverage and the list don't read)
+  // would only spend useQuery's two retries, and a third leaves "Query
+  // cancelled" on the page.
   const firstRangeRef = useRef(true);
   useEffect(() => {
     if (firstRangeRef.current) {
@@ -479,8 +607,17 @@ export function Commitments() {
   }, [dateRange.start, dateRange.end, filterKey, api]);
 
   const overviewQuery = useQuery(
-    () => api.queryCommitments({ dateRange: { start: dateRange.start, end: dateRange.end }, granularity, origin: 'commitments:overview' }),
-    [dateRange.start, dateRange.end, granularity, api],
+    async (): Promise<Answer> => ({
+      view,
+      request,
+      data: await api.queryCommitments({
+        dateRange: { start: dateRange.start, end: dateRange.end },
+        granularity,
+        filters: filtered ? filters : undefined,
+        origin: 'commitments:overview',
+      }),
+    }),
+    [request, api],
   );
   const coverageQuery = useQuery(
     () => (groupBy === null
@@ -493,15 +630,20 @@ export function Commitments() {
       })),
     [dateRange.start, dateRange.end, groupBy, filterKey, api],
   );
-  // With no filter the usage chart is drawn from the overview, which reads
-  // the same usage in its one pass.
-  const usageQuery = useQuery(
-    () => (filtered
-      ? api.queryCommitmentUsage({ dateRange: { start: dateRange.start, end: dateRange.end }, granularity, filters, origin: 'commitments:usage' })
-      : Promise.resolve(null)),
-    [dateRange.start, dateRange.end, granularity, filterKey, api],
-  );
-  const usage = filtered ? settledUsage(usageQuery) : null;
+
+  // New filters over the same days and bucket: the figures read under the old
+  // ones stay on screen, dimmed, until the new ones are in. A new range or
+  // bucket clears the page instead: its bars would not be the old ones'.
+  const settled = overviewQuery.status === 'success' ? overviewQuery.data : null;
+  const [held, setHeld] = useState<Answer | null>(null);
+  useEffect(() => {
+    if (settled !== null) setHeld(settled);
+  }, [settled]);
+  const fresh = settled !== null && settled.request === request ? settled : null;
+  const stale = fresh === null && held !== null && held.view === view ? held : null;
+  const failed = overviewQuery.status === 'error';
+  const overview = failed ? null : (fresh ?? stale)?.data ?? null;
+  const refreshing = !failed && fresh === null && stale !== null;
 
   const getFilterValues = useCallback(
     // A dimension's values are its entities with eligible usage, under the
@@ -525,15 +667,56 @@ export function Commitments() {
     [api, dateRange.start, dateRange.end],
   );
 
-  const overview = overviewQuery.status === 'success' ? overviewQuery.data : null;
+  // A savings plan filter sets the service filter to the services such a plan
+  // covers in the period, which the main process works out from the export.
+  const planRequestRef = useRef(0);
+  const applyPlan = useCallback((kind: SavingsPlanKind) => {
+    if (serviceDimension === null) return;
+    const id = ++planRequestRef.current;
+    setPlan({ status: 'loading', kind });
+    api.queryCommitmentCoverage({
+      dateRange: { start: dateRange.start, end: dateRange.end },
+      groupBy: serviceDimension,
+      plan: kind,
+      origin: `commitments:plan:${kind}`,
+    }).then(
+      (split) => {
+        if (id !== planRequestRef.current) return;
+        const services = split.rows.map(row => asTagValue(row.entity)).filter(name => name !== '');
+        if (services.length === 0) {
+          setPlan({ status: 'empty', kind });
+          return;
+        }
+        setPlan({ status: 'idle' });
+        setAppliedPlan({ kind, services: filterKeyOf({ [serviceDimension]: services }) });
+        setFilters(prev => ({ ...prev, [serviceDimension]: services }));
+      },
+      (err: unknown) => {
+        if (id !== planRequestRef.current) return;
+        // Cancelled by a new range or filter: the click it answered is moot.
+        setPlan(isQueryCancelled(err) ? { status: 'idle' } : { status: 'error', kind, message: err instanceof Error ? err.message : String(err) });
+      },
+    );
+  }, [api, dateRange.start, dateRange.end, serviceDimension]);
+  // A new range has other services: what a plan filter said of the old one is moot.
+  useEffect(() => {
+    planRequestRef.current += 1;
+    setPlan({ status: 'idle' });
+  }, [dateRange.start, dateRange.end]);
+  const serviceFilter = serviceDimension === null ? undefined : filters[serviceDimension];
+  const activePlan = appliedPlan !== null && serviceDimension !== null && serviceFilter !== undefined
+    && filterKeyOf({ [serviceDimension]: serviceFilter }) === appliedPlan.services
+    ? appliedPlan.kind
+    : null;
+
   const typeSeries = useMemo(
     () => (overview === null ? [] : overview.byType.map(t => ({ name: t.type, cost: t.usedCost + t.unusedCost }))),
     [overview],
   );
   const typeColor = useSeriesColors(typeSeries);
   const charts = useMemo(
-    () => (overview === null ? null : buildCharts(overview, usage, typeColor, { start: dateRange.start, end: dateRange.end }, granularity)),
-    [overview, usage, typeColor, dateRange.start, dateRange.end, granularity],
+    () => (overview === null ? null : buildCharts(overview, typeColor, { start: dateRange.start, end: dateRange.end }, granularity)),
+    [overview, typeColor, dateRange.start, dateRange.end, granularity],
   );
   const commitments = useMemo(
     () => (overview === null ? [] : overview.commitments.map(row => toCommitmentView(row, overview.dateRange.end))),
@@ -574,6 +757,7 @@ export function Commitments() {
 
   const hasGcp = configQuery.status === 'success' && configQuery.data.providers.some(p => p.type === 'gcp');
   const rangeTag = `${dateRange.start}-${dateRange.end}`;
+  const active = overview !== null && hasActivity(overview.totals);
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -596,34 +780,33 @@ export function Commitments() {
         </p>
       )}
 
-      {overviewQuery.status === 'loading' && <CoinRainLoader height={420} count={10} />}
+      {/* With no commitment in the period there is nothing to filter; with a
+          filter on, the way out of an empty answer is to change it. */}
+      {(active || filtered) && (
+        <UsageFilters
+          dimensions={dimensions}
+          filters={filters}
+          onFilterChange={setFilters}
+          getFilterValues={getFilterValues}
+          onPlan={serviceDimension === null ? null : applyPlan}
+          plan={plan}
+          activePlan={activePlan}
+        />
+      )}
+
+      {overview === null && !failed && <CoinRainLoader height={420} count={10} />}
       {overviewQuery.status === 'error' && <ErrorBox message={overviewQuery.error.message} />}
 
-      {overview !== null && !hasActivity(overview.totals) && <EmptyPeriod hourly={granularity === 'hourly'} />}
+      {overview !== null && !active && <EmptyPeriod hourly={granularity === 'hourly'} filtered={filtered} />}
 
-      {overview !== null && charts !== null && hasActivity(overview.totals) && (
-        <>
+      {overview !== null && charts !== null && active && (
+        <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity ${refreshing ? 'opacity-50' : ''}`}>
           <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
           <TypeTable types={overview.byType} />
 
-          <div className="flex flex-col gap-1.5">
-            <fieldset className="min-w-0">
-              <legend className="mb-2 text-xs font-medium text-text-secondary">Filter usage</legend>
-              <FilterBar dimensions={dimensions} filters={filters} onFilterChange={setFilters} getFilterValues={getFilterValues} />
-            </fieldset>
-            {filtered && (
-              <p className="text-xs text-text-muted">
-                The eligible usage chart and the coverage table show the usage these filters keep.{filteredUsageSummary(usage)}
-                {' '}Commitment cost, the figures above and the list of commitments stay whole: unused commitment is not usage, so no filter can place it.
-              </p>
-            )}
-          </div>
-
           {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
           <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
-            {filtered && usage === null
-              ? <UsageChartPending error={usageQuery.status === 'error' ? usageQuery.error.message : null} />
-              : <SegmentBarChart title={COVERAGE_CHART_TITLE} series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />}
+            <SegmentBarChart title="Eligible usage, at on-demand cost" series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
             <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
           </div>
 
@@ -665,6 +848,7 @@ export function Commitments() {
                   {overview.commitmentCount.toLocaleString()} commitment{overview.commitmentCount === 1 ? '' : 's'}
                 </h2>
                 <p className="text-xs text-text-muted">
+                  {filtered && 'Those that paid for the usage the filters keep, with their whole figures. '}
                   {listCapped
                     ? `The ${overview.commitments.length.toLocaleString()} with the most unused cost. Cost is amortized over the period.`
                     : 'Cost is amortized over the period.'}
@@ -686,7 +870,7 @@ export function Commitments() {
               <DataTable<CommitmentView>
                 // A filter swaps the rows under the table: a row left open
                 // would open whichever commitment takes its place.
-                key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}`}
+                key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}-${filterKey}`}
                 data={shownCommitments}
                 columns={COMMITMENT_COLUMNS}
                 sorting={commitmentSorting}
@@ -700,52 +884,13 @@ export function Commitments() {
               />
             </div>
           </section>
+        </div>
+      )}
 
-          <details className="rounded-xl border border-border bg-bg-secondary/30 px-5 py-3 text-xs text-text-secondary">
-            <summary className="cursor-pointer text-sm font-medium text-text-primary">How these figures are worked out</summary>
-            <dl className="mt-3 grid grid-cols-1 gap-x-8 gap-y-2 lg:grid-cols-2">
-              <div>
-                <dt className="font-medium text-text-primary">Cost, used and unused</dt>
-                <dd>The amortized cost (EffectiveCost) of each commitment: upfront and recurring fees spread over its term, split into the part that paid for usage and the part nothing used.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">Unused, by day</dt>
-                <dd>A reservation&apos;s unused cost is billed once a month, and until the month closes that line also holds the days still to come. Each day here gets its share of the fee less what the commitment paid for usage that day, up to the last full day usage is in for.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">By the hour</dt>
-                <dd>Hourly reads the charts, and the figures above them, from the hourly files: the days of the period those files hold, for the providers that sync them. An hour&apos;s unused cost is its day&apos;s, put on the hours the commitment sat idle: the fee of the hour less what it paid for usage in it. The list and the coverage split stay by the day, on the daily files.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">Ended, and the term</dt>
-                <dd>A billing export has no end date for a commitment still running. It shows one that has ended: its recurring fee stops, to the minute, while other commitments are billed on. That is an expiry, an exchange or a sale. The term and payment option are read from the price of the fee, and &quot;Billed from&quot; is the fee&apos;s first minute when the months read hold it.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">On-demand cost</dt>
-                <dd>What the same usage costs without a commitment, at your negotiated rates (ContractedCost), not at public list prices.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">Eligible usage</dt>
-                <dd>Usage a commitment covered, plus on-demand usage of the same service, operation and pricing unit as usage one covered in the period. Spot usage is left out.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">Filters</dt>
-                <dd>A filter keeps the usage it matches, covered and on demand, in the eligible usage chart and the coverage table. Which usage is eligible is still decided over every commitment of the period, so a filter changes no coverage. Commitment cost and unused cost are never filtered: an unused commitment is not usage.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">Coverage and utilization</dt>
-                <dd>Coverage is the covered share of eligible usage. Utilization is the used share of commitment cost.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">Net savings</dt>
-                <dd>The on-demand cost of the covered usage, less the whole commitment cost, unused part included.</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text-primary">Effective savings rate</dt>
-                <dd>Net savings over the on-demand cost of all eligible usage: how far below on-demand rates you bought it, the part left on demand counted.</dd>
-              </div>
-            </dl>
-          </details>
+      {overview !== null && (
+        <>
+          <AutopilotPointer />
+          {active && <Methodology />}
         </>
       )}
     </div>

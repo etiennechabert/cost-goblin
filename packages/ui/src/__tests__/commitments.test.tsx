@@ -6,7 +6,7 @@ import type { CommitmentsResult } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
-import { MOCK_ENDED_RESERVATION, MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentUsageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
+import { MOCK_ENDED_RESERVATION, MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
 import { Commitments } from '../views/commitments.js';
 import { HourlyApi } from './helpers/hourly-api.js';
 import { pinDate } from './helpers/pin-date.js';
@@ -436,11 +436,9 @@ describe('Commitments', () => {
 
   describe('usage filters', () => {
     const RDS = 'Amazon Relational Database Service';
+    const EC2 = 'Amazon Elastic Compute Cloud';
     const dateRange = { start: '2026-02-16', end: '2026-03-18' };
-
-    function usageChart(): HTMLElement {
-      return screen.getByRole('region', { name: 'Eligible usage, at on-demand cost' });
-    }
+    const overviewOf = (filters?: Record<string, string[]>, granularity = 'daily') => ({ dateRange, granularity, filters, origin: 'commitments:overview' });
 
     function filterRow(): HTMLElement {
       return screen.getByRole('group', { name: 'Filter usage' });
@@ -450,25 +448,28 @@ describe('Commitments', () => {
     async function coverageSection(): Promise<HTMLElement> {
       // Found, not read: a new granularity puts the page back to loading first.
       const section = await screen.findByRole('region', { name: 'Coverage by service' });
-      await waitFor(() => { expect(within(section).getByText('Amazon Elastic Compute Cloud')).toBeDefined(); });
+      await waitFor(() => { expect(within(section).getByText(EC2)).toBeDefined(); });
       return section;
     }
 
-    it('reads no filtered series while nothing is filtered', async () => {
+    /** The page once the filtered figures are in: the reservation's alone. */
+    async function narrowed(): Promise<void> {
+      await waitFor(() => { expect(within(tile('Coverage')).getByText('74.4%')).toBeDefined(); });
+    }
+
+    it('reads every figure whole while nothing is filtered', async () => {
       const api = new MockCostApi();
-      const usage = vi.spyOn(api, 'queryCommitmentUsage');
+      const overview = vi.spyOn(api, 'queryCommitments');
       renderCommitments(api);
       await loaded();
       await coverageSection();
-      expect(usage).not.toHaveBeenCalled();
-      // The tallest bar: 7.4k covered and 2.6k on demand.
-      expect(within(usageChart()).getByText('$10.0k')).toBeDefined();
-      expect(screen.queryByText(/show the usage these filters keep/)).toBeNull();
+      expect(overview).toHaveBeenCalledExactlyOnceWith(overviewOf());
+      expect(screen.queryByText(/Every figure below is of the usage these filters keep/)).toBeNull();
     });
 
-    it('filters the usage chart and the coverage split to a name clicked in the split', async () => {
+    it('narrows every figure to a name clicked in the split', async () => {
       const api = new MockCostApi();
-      const usage = vi.spyOn(api, 'queryCommitmentUsage');
+      const overview = vi.spyOn(api, 'queryCommitments');
       const coverage = vi.spyOn(api, 'queryCommitmentCoverage');
       const cancel = vi.spyOn(api, 'cancelPendingQueries');
       const { user } = renderCommitments(api);
@@ -478,77 +479,94 @@ describe('Commitments', () => {
 
       const filters = { service: [RDS] };
       await waitFor(() => {
-        expect(usage).toHaveBeenCalledWith({ dateRange, granularity: 'daily', filters, origin: 'commitments:usage' });
+        expect(overview).toHaveBeenLastCalledWith(overviewOf(filters));
         expect(coverage).toHaveBeenLastCalledWith({ dateRange, groupBy: 'service', filters, origin: 'commitments:coverage:service' });
       });
-      // The filtered series: 2.9k covered and 1k on demand a day, on the same days.
-      await waitFor(() => { expect(within(usageChart()).getByText('$3.9k')).toBeDefined(); });
-      expect(within(usageChart()).getByText('Feb 16')).toBeDefined();
-      expect(within(usageChart()).getByText('Mar 18')).toBeDefined();
-      // Every type of the period keeps its place in the legend.
-      expect(within(usageChart()).getByText('Covered: Savings Plan')).toBeDefined();
+      await narrowed();
+      // The filtered figures: 4k used and 200 unused, 5.8k covered of 7.8k.
+      expect(within(tile('Utilization')).getByText('95.2%')).toBeDefined();
+      expect(within(tile('Unused commitment')).getByText('$200.00')).toBeDefined();
+      expect(within(screen.getByRole('table', { name: 'Commitments by type' })).queryByRole('row', { name: /^Savings Plan/ })).toBeNull();
+      // Both charts: 2.9k covered and 1k on demand a day, 2k used and 100 unused.
+      expect(within(screen.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).getByText('$3.9k')).toBeDefined();
+      expect(within(screen.getByRole('region', { name: 'Commitment cost' })).getByText('$2.1k')).toBeDefined();
+      expect(screen.getByRole('region', { name: '1 commitment' })).toBeDefined();
+      expect(screen.getByText(/Those that paid for the usage the filters keep, with their whole figures\./)).toBeDefined();
       expect(within(filterRow()).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined();
-      expect(screen.getByText(/\$7\.8k of eligible usage matches, 74\.4% of it covered\./)).toBeDefined();
-      await waitFor(() => { expect(within(section).queryByText('Amazon Elastic Compute Cloud')).toBeNull(); });
-      expect(within(section).getByRole('row', { name: new RegExp(RDS) })).toBeDefined();
-
-      // Unused commitment is no usage: the figures of whole commitments stay.
-      expect(within(tile('Coverage')).getByText('74.0%')).toBeDefined();
-      expect(within(tile('Unused commitment')).getByText('$1.0k')).toBeDefined();
-      expect(within(screen.getByRole('region', { name: 'Commitment cost' })).getByText('$5.2k')).toBeDefined();
-      expect(screen.getByRole('region', { name: '2 commitments' })).toBeDefined();
+      expect(within(filterRow()).getByText(/Every figure below is of the usage these filters keep/)).toBeDefined();
+      await waitFor(() => { expect(within(section).queryByText(EC2)).toBeNull(); });
       // The queries of the filters before are stopped: once, for the one change.
       expect(cancel).toHaveBeenCalledOnce();
 
       await user.click(within(filterRow()).getByRole('button', { name: 'Clear Service filter' }));
-      await waitFor(() => { expect(within(usageChart()).getByText('$10.0k')).toBeDefined(); });
-      expect(usage).toHaveBeenCalledOnce();
+      await waitFor(() => { expect(within(tile('Coverage')).getByText('74.0%')).toBeDefined(); });
+      expect(overview).toHaveBeenLastCalledWith(overviewOf());
       expect(coverage).toHaveBeenLastCalledWith({ dateRange, groupBy: 'service', origin: 'commitments:coverage:service' });
-      expect(screen.queryByText(/show the usage these filters keep/)).toBeNull();
+      expect(screen.getByRole('region', { name: '2 commitments' })).toBeDefined();
       expect(cancel).toHaveBeenCalledTimes(2);
+    });
+
+    // The figures read under the old filters stay, marked busy, while the new
+    // ones are read: the page does not blank on every filter.
+    it('keeps the figures on screen while new filters are read, then swaps them', async () => {
+      const api = new MockCostApi();
+      let answer: () => void = () => undefined;
+      const whole = api.queryCommitments.bind(api);
+      vi.spyOn(api, 'queryCommitments').mockImplementation(params => (params.filters === undefined
+        ? whole(params)
+        : new Promise((resolve) => { answer = () => { resolve(mockCommitmentsResult(params.dateRange, params.granularity, params.filters)); }; })));
+      const { user } = renderCommitments(api);
+      await loaded();
+      const section = await coverageSection();
+      await user.click(within(section).getByRole('button', { name: RDS }));
+      await waitFor(() => { expect(tile('Coverage').parentElement?.parentElement?.getAttribute('aria-busy')).toBe('true'); });
+      expect(within(tile('Coverage')).getByText('74.0%')).toBeDefined();
+      expect(within(filterRow()).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined();
+      answer();
+      await narrowed();
+      expect(tile('Coverage').parentElement?.parentElement?.getAttribute('aria-busy')).toBe('false');
     });
 
     it('adds each name clicked, the group with no value included, and none twice', async () => {
       const api = new MockCostApi();
       // A split that stays whole under a filter, to click a second name in.
       vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => Promise.resolve(mockCommitmentCoverageResult(params.dateRange, params.groupBy)));
-      const usage = vi.spyOn(api, 'queryCommitmentUsage');
+      const overview = vi.spyOn(api, 'queryCommitments');
       const { user } = renderCommitments(api);
       await loaded();
       const section = await coverageSection();
       await user.click(within(section).getByRole('button', { name: RDS }));
       await user.click(await within(section).findByRole('button', { name: '(none)' }));
-      await waitFor(() => {
-        expect(usage).toHaveBeenLastCalledWith({ dateRange, granularity: 'daily', filters: { service: [RDS, ''] }, origin: 'commitments:usage' });
-      });
+      await waitFor(() => { expect(overview).toHaveBeenLastCalledWith(overviewOf({ service: [RDS, ''] })); });
       expect(within(filterRow()).getByRole('button', { name: 'Service · 2' })).toBeDefined();
+      await narrowed();
       await user.click(await within(section).findByRole('button', { name: RDS }));
-      await waitFor(() => { expect(within(usageChart()).getByText('$3.9k')).toBeDefined(); });
-      expect(usage).toHaveBeenCalledTimes(2);
+      await narrowed();
+      expect(overview).toHaveBeenCalledTimes(3);
     });
 
     // The picker lists a re-ticked value last: the same values in another
     // order are the same filter, and nothing is read for it.
     it('reads nothing again when the same values are applied in another order', async () => {
       const api = new MockCostApi();
-      const usage = vi.spyOn(api, 'queryCommitmentUsage');
+      const overview = vi.spyOn(api, 'queryCommitments');
       const { user } = renderCommitments(api);
       await loaded();
       await coverageSection();
       await user.click(within(filterRow()).getByRole('button', { name: 'Service' }));
       await within(filterRow()).findByRole('checkbox', { name: RDS });
       await user.click(within(filterRow()).getByRole('button', { name: 'Apply' }));
-      await waitFor(() => { expect(within(usageChart()).getByText('$3.9k')).toBeDefined(); });
-      expect(usage).toHaveBeenCalledOnce();
+      await narrowed();
+      expect(overview).toHaveBeenCalledTimes(2);
 
       await user.click(within(filterRow()).getByRole('button', { name: 'Service · 3' }));
-      const first = await within(filterRow()).findByRole('checkbox', { name: 'Amazon Elastic Compute Cloud' });
+      const first = await within(filterRow()).findByRole('checkbox', { name: EC2 });
       await user.click(first);
       await user.click(first);
       await user.click(within(filterRow()).getByRole('button', { name: 'Apply' }));
       await waitFor(() => { expect(within(filterRow()).queryByRole('button', { name: 'Apply' })).toBeNull(); });
       expect(within(filterRow()).getByRole('button', { name: 'Service · 3' })).toBeDefined();
-      expect(usage).toHaveBeenCalledOnce();
+      expect(overview).toHaveBeenCalledTimes(2);
     });
 
     // Accounts are shown by name and filtered by id: a blank name is an
@@ -570,7 +588,7 @@ describe('Commitments', () => {
     it('offers a dimension\'s values with their eligible usage, read under the other filters', async () => {
       const api = new MockCostApi();
       const coverage = vi.spyOn(api, 'queryCommitmentCoverage');
-      const usage = vi.spyOn(api, 'queryCommitmentUsage');
+      const overview = vi.spyOn(api, 'queryCommitments');
       const { user } = renderCommitments(api);
       await loaded();
       await coverageSection();
@@ -587,7 +605,7 @@ describe('Commitments', () => {
       await user.click(within(filterRow()).getByRole('button', { name: 'Apply' }));
       const filters = { tag_team: ['tag_team-a'] };
       await waitFor(() => {
-        expect(usage).toHaveBeenLastCalledWith({ dateRange, granularity: 'daily', filters, origin: 'commitments:usage' });
+        expect(overview).toHaveBeenLastCalledWith(overviewOf(filters));
         expect(coverage).toHaveBeenLastCalledWith({ dateRange, groupBy: 'service', filters, origin: 'commitments:coverage:service' });
       });
       // The next dimension's values are read under the filter just set.
@@ -600,56 +618,166 @@ describe('Commitments', () => {
       expect(within(filterRow()).queryByRole('button', { name: 'Provider' })).toBeNull();
     });
 
-    it('reads the filtered series by the hour in Hourly, on the hours the charts share', async () => {
+    it('reads the filtered figures by the hour in Hourly', async () => {
       const api = new HourlyApi();
-      const usage = vi.spyOn(api, 'queryCommitmentUsage').mockImplementation(params => {
-        // The first of the two hours alone has usage the filter keeps.
-        const whole = mockCommitmentUsageResult(params.dateRange, params.granularity, params.filters);
-        return Promise.resolve({ ...whole, series: whole.series.slice(0, 1) });
-      });
+      const overview = vi.spyOn(api, 'queryCommitments');
       const { user } = renderCommitments(api);
       await loaded();
+      const section = await coverageSection();
+      await user.click(within(section).getByRole('button', { name: RDS }));
+      await narrowed();
       await waitFor(() => { expect(screen.getByRole('button', { name: 'Hourly' })).toHaveProperty('disabled', false); });
       await user.click(screen.getByRole('button', { name: 'Hourly' }));
-      const section = await coverageSection();
-      await user.click(within(section).getByRole('button', { name: RDS }));
+      await waitFor(() => { expect(overview).toHaveBeenLastCalledWith(overviewOf({ service: [RDS] }, 'hourly')); });
       await waitFor(() => {
-        expect(usage).toHaveBeenLastCalledWith({ dateRange, granularity: 'hourly', filters: { service: [RDS] }, origin: 'commitments:usage' });
+        const chart = screen.getByRole('region', { name: 'Commitment cost' });
+        expect(within(chart).getByText('Mar 1 00:00')).toBeDefined();
+        expect(within(chart).getByText('$2.1k')).toBeDefined();
       });
-      await waitFor(() => { expect(within(usageChart()).getByText('$3.9k')).toBeDefined(); });
-      // The hour with nothing left keeps its bar, so both charts stay hour for hour.
-      expect(within(usageChart()).getByText('Mar 1 00:00')).toBeDefined();
-      expect(within(usageChart()).getByText('Mar 1 01:00')).toBeDefined();
+      // The filter is still there, over the new bucket.
+      expect(within(filterRow()).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined();
     });
 
-    it('shows the chart loading, then why the filtered series could not be read', async () => {
+    it('shows why the filtered figures could not be read, and leaves the filter to clear', async () => {
       const api = new MockCostApi();
-      let fail: (reason: Error) => void = () => undefined;
-      vi.spyOn(api, 'queryCommitmentUsage').mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
+      const whole = api.queryCommitments.bind(api);
+      vi.spyOn(api, 'queryCommitments').mockImplementation(params => (params.filters === undefined
+        ? whole(params)
+        : Promise.reject(new Error("Error invoking remote method 'query:commitments': Error: Unknown dimension \"service\""))));
       const { user } = renderCommitments(api);
       await loaded();
       const section = await coverageSection();
       await user.click(within(section).getByRole('button', { name: RDS }));
-      await waitFor(() => { expect(usageChart().getAttribute('aria-busy')).toBe('true'); });
-      // The unfiltered bars are not left standing in for the filtered ones.
-      expect(within(usageChart()).queryByText('$10.0k')).toBeNull();
-      fail(new Error("Error invoking remote method 'query:commitment-usage': Error: Unknown dimension \"service\""));
-      const alert = await within(usageChart()).findByRole('alert');
+      const alert = await screen.findByRole('alert');
       expect(alert.textContent).toContain('Unknown dimension');
-      expect(screen.getByRole('region', { name: 'Commitment cost' })).toBeDefined();
+      // The figures of the filters before are not left standing for these.
+      expect(screen.queryByRole('group', { name: 'Coverage' })).toBeNull();
+      await user.click(within(filterRow()).getByRole('button', { name: 'Clear Service filter' }));
+      await loaded();
+      expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it('says no eligible usage matches when the filters leave the split empty', async () => {
+    it('says nothing matches when the filters leave no figure, and keeps them to change', async () => {
       const api = new MockCostApi();
-      vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => Promise.resolve(params.filters === undefined
-        ? mockCommitmentCoverageResult(params.dateRange, params.groupBy)
-        : { dateRange: params.dateRange, rows: [], entityCount: 0 }));
+      const whole = api.queryCommitments.bind(api);
+      vi.spyOn(api, 'queryCommitments').mockImplementation(params => (params.filters === undefined
+        ? whole(params)
+        : Promise.resolve({ dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 })));
       const { user } = renderCommitments(api);
       await loaded();
       const section = await coverageSection();
       await user.click(within(section).getByRole('button', { name: RDS }));
-      expect(await within(section).findByText('No eligible usage matches these filters.')).toBeDefined();
+      expect(await screen.findByText('No commitment usage matches these filters')).toBeDefined();
+      expect(screen.queryByText('No commitments in this period')).toBeNull();
+      await user.click(within(filterRow()).getByRole('button', { name: 'Clear all' }));
+      await loaded();
     });
+
+    // On-demand usage of a kind a commitment covers elsewhere is a figure to
+    // show: an account can have that and nothing a commitment paid for.
+    it('shows on-demand usage alone under a filter no commitment paid for', async () => {
+      const api = new MockCostApi();
+      const whole = api.queryCommitments.bind(api);
+      vi.spyOn(api, 'queryCommitments').mockImplementation(params => (params.filters === undefined
+        ? whole(params)
+        : Promise.resolve({
+          dateRange: params.dateRange,
+          totals: { ...EMPTY_COMMITMENT_TOTALS, uncoveredOnDemandCost: asDollars(500) },
+          byType: [],
+          series: [{ date: asDateString('2026-03-01'), ...EMPTY_COMMITMENT_TOTALS, uncoveredOnDemandCost: asDollars(500), coveredByType: {} }],
+          commitments: [],
+          commitmentCount: 0,
+        })));
+      const { user } = renderCommitments(api);
+      await loaded();
+      const section = await coverageSection();
+      await user.click(within(section).getByRole('button', { name: RDS }));
+      await waitFor(() => { expect(within(tile('Coverage')).getByText('0.0%')).toBeDefined(); });
+      expect(within(tile('Coverage')).getByText('$500.00 of eligible usage ran on demand')).toBeDefined();
+    });
+  });
+
+  describe('savings plan filters', () => {
+    const EC2 = 'Amazon Elastic Compute Cloud';
+    const dateRange = { start: '2026-02-16', end: '2026-03-18' };
+
+    function plans(): HTMLElement {
+      return screen.getByRole('toolbar', { name: 'Covered by a savings plan:' });
+    }
+
+    it('sets the service filter to the services a kind of plan covers', async () => {
+      const api = new MockCostApi();
+      const overview = vi.spyOn(api, 'queryCommitments');
+      const coverage = vi.spyOn(api, 'queryCommitmentCoverage');
+      const { user } = renderCommitments(api);
+      await loaded();
+      expect(within(plans()).getAllByRole('button').map(b => b.textContent)).toEqual(['Compute', 'Database', 'SageMaker']);
+      await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
+      await waitFor(() => {
+        expect(coverage).toHaveBeenCalledWith({ dateRange, groupBy: 'service', plan: 'compute', origin: 'commitments:plan:compute' });
+        expect(overview).toHaveBeenLastCalledWith({ dateRange, granularity: 'daily', filters: { service: [EC2] }, origin: 'commitments:overview' });
+      });
+      const row = screen.getByRole('group', { name: 'Filter usage' });
+      expect(within(row).getByRole('button', { name: `Service: ${EC2}` })).toBeDefined();
+      expect(within(plans()).getByRole('button', { name: 'Compute' }).getAttribute('aria-pressed')).toBe('true');
+      expect(within(plans()).getByRole('button', { name: 'Database' }).getAttribute('aria-pressed')).toBe('false');
+
+      // Another plan replaces the services; a filter on another dimension would stay.
+      await user.click(within(plans()).getByRole('button', { name: 'Database' }));
+      await waitFor(() => {
+        expect(overview).toHaveBeenLastCalledWith({ dateRange, granularity: 'daily', filters: { service: ['Amazon Relational Database Service'] }, origin: 'commitments:overview' });
+      });
+      expect(within(plans()).getByRole('button', { name: 'Database' }).getAttribute('aria-pressed')).toBe('true');
+      // Once the service filter is no longer what the plan set, no plan is on.
+      await user.click(within(row).getByRole('button', { name: 'Clear Service filter' }));
+      await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Database' }).getAttribute('aria-pressed')).toBe('false'); });
+    });
+
+    it('says so when no service a plan covers has eligible usage, and sets no filter', async () => {
+      const api = new MockCostApi();
+      const overview = vi.spyOn(api, 'queryCommitments');
+      const { user } = renderCommitments(api);
+      await loaded();
+      await user.click(within(plans()).getByRole('button', { name: 'SageMaker' }));
+      expect(await screen.findByText('No eligible usage of a service a SageMaker savings plan covers in this period.')).toBeDefined();
+      expect(overview).toHaveBeenCalledOnce();
+      expect(within(plans()).getByRole('button', { name: 'SageMaker' }).getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('says why a plan filter could not be worked out', async () => {
+      const api = new MockCostApi();
+      const split = api.queryCommitmentCoverage.bind(api);
+      vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => (params.plan === undefined
+        ? split(params)
+        : Promise.reject(new Error("Error invoking remote method 'query:commitment-coverage': Error: The query engine stopped unexpectedly"))));
+      const { user } = renderCommitments(api);
+      await loaded();
+      await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
+      expect(await screen.findByText(/The Compute filter could not be worked out: .*The query engine stopped unexpectedly/)).toBeDefined();
+    });
+
+    it('offers no plan filter where no dimension filters by service', async () => {
+      const api = new MockCostApi();
+      const dimensions = await api.getDimensions();
+      vi.spyOn(api, 'getDimensions').mockResolvedValue(dimensions.filter(d => !('field' in d) || d.field !== 'service'));
+      renderCommitments(api);
+      await loaded();
+      expect(screen.getByRole('group', { name: 'Filter usage' })).toBeDefined();
+      expect(screen.queryByRole('toolbar', { name: 'Covered by a savings plan:' })).toBeNull();
+    });
+  });
+
+  it('points to SP Autopilot for buying savings plans, also where the period has none', async () => {
+    renderCommitments();
+    await loaded();
+    const pointer = screen.getByRole('complementary', { name: 'SP Autopilot' });
+    expect(within(pointer).getByRole('link', { name: 'SP Autopilot on GitHub' }).getAttribute('href')).toBe('https://github.com/etiennechabert/terraform-aws-sp-autopilot');
+    expect(within(pointer).getByRole('link', { name: 'Try its simulator' }).getAttribute('href')).toBe('https://etiennechabert.github.io/terraform-aws-sp-autopilot/');
+    cleanup();
+    renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 })));
+    await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
+    expect(screen.getByRole('complementary', { name: 'SP Autopilot' })).toBeDefined();
+    expect(screen.queryByRole('group', { name: 'Filter usage' })).toBeNull();
   });
 
   it('says Google Cloud commitments are not counted when the workspace has a GCP provider', async () => {

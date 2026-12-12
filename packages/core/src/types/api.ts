@@ -57,8 +57,6 @@ import type {
 import type {
   CommitmentCoverageParams,
   CommitmentCoverageResult,
-  CommitmentUsageParams,
-  CommitmentUsageResult,
   CommitmentsParams,
   CommitmentsResult,
 } from './commitments.js';
@@ -347,9 +345,6 @@ export interface CostApi {
   queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult>;
   /** Commitment coverage of the usage, split by a dimension. */
   queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult>;
-  /** The eligible usage a set of dimension filters keeps, per series bucket:
-   *  the Commitments page's usage chart under a filter. */
-  queryCommitmentUsage(params: CommitmentUsageParams): Promise<CommitmentUsageResult>;
   queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult>;
   /** `syncId` addresses one (provider, tier) sync: `'{providerName}:{tier}'`.
    *  The legacy tier-only ids ('default'|'hourly'|'cost-optimization') are

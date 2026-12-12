@@ -646,23 +646,45 @@ test.describe('Commitments', () => {
     await screenshot(page, 'commitments');
   });
 
-  // A name in the split is a filter on the usage: the chart and the split are
-  // read again through the real query, and the commitments' own figures stay.
-  test('filters the usage to a service clicked in the coverage split', async () => {
+  // A name in the split is a filter on the usage, and every figure is read
+  // again under it through the real queries. The plan paid for instance hours
+  // alone, so all of its unused cost follows them.
+  test('narrows the page to a service clicked in the coverage split', async () => {
     const byService = page.getByRole('region', { name: 'Coverage by service' });
     const unused = await page.getByRole('group', { name: 'Unused commitment' }).textContent() ?? '';
     await byService.getByRole('button', { name: 'Amazon Elastic Compute Cloud', exact: true }).click();
     const filters = page.getByRole('group', { name: 'Filter usage' });
     await expect(filters.getByRole('button', { name: 'Service: Amazon Elastic Compute Cloud' })).toBeVisible();
-    await expect(page.getByText(/of eligible usage matches, \d+\.\d% of it covered\./)).toBeVisible();
+    await expect(filters.getByText(/Every figure below is of the usage these filters keep/)).toBeVisible();
     await expect(page.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).toContainText('Covered: SavingsPlan');
     await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Unused commitment' })).toHaveText(unused);
+    await expect(page.getByRole('region', { name: '1 commitment', exact: true })).toContainText('Those that paid for the usage the filters keep');
     await filters.scrollIntoViewIfNeeded();
     await screenshot(page, 'commitments-filtered');
     await filters.getByRole('button', { name: 'Clear Service filter' }).click();
-    await expect(page.getByText(/of eligible usage matches/)).toHaveCount(0);
+    await expect(filters.getByText(/Every figure below/)).toHaveCount(0);
     await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
+  });
+
+  // The fixture's plan is a Compute one and its bill has no database
+  // commitment: Compute finds the instance hours, Database nothing.
+  test('filters to the services a kind of savings plan covers', async () => {
+    const plans = page.getByRole('toolbar', { name: 'Covered by a savings plan:' });
+    const filters = page.getByRole('group', { name: 'Filter usage' });
+    await plans.getByRole('button', { name: 'Compute', exact: true }).click();
+    await expect(filters.getByRole('button', { name: 'Service: Amazon Elastic Compute Cloud' })).toBeVisible();
+    await expect(plans.getByRole('button', { name: 'Compute', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('group', { name: 'Utilization' })).toContainText(/\d+\.\d%/);
+    await plans.getByRole('button', { name: 'Database', exact: true }).click();
+    await expect(filters.getByText('No eligible usage of a service a Database savings plan covers in this period.')).toBeVisible();
+    await filters.getByRole('button', { name: 'Clear all' }).click();
+    await expect(plans.getByRole('button', { name: 'Compute', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('points to SP Autopilot for buying savings plans', async () => {
+    const pointer = page.getByRole('complementary', { name: 'SP Autopilot' });
+    await expect(pointer.getByRole('link', { name: 'SP Autopilot on GitHub' })).toHaveAttribute('href', 'https://github.com/etiennechabert/terraform-aws-sp-autopilot');
   });
 
   test('splits coverage by the dimension picked', async () => {

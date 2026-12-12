@@ -90,6 +90,17 @@ export interface CommitmentsParams {
   /** The series' bucket: daily (default), weekly, monthly or hourly. An
    *  hourly series is read from the hourly files, over the same whole days. */
   readonly granularity?: Granularity | undefined;
+  /** Narrows every figure to the usage these filters match: a row counts when
+   *  it matches every dimension listed. Used cost, covered usage and on-demand
+   *  usage are kept by the row. A commitment's unused cost is no row of usage,
+   *  so it counts by the share of the commitment's use in the range that the
+   *  filters keep (one that paid for nothing: all of it when its own unused
+   *  line matches, none otherwise): the shares of filters that split the
+   *  usage add up to the whole, and a commitment keeps its utilization under
+   *  any of them. `commitments` lists those with such a share, each with its
+   *  whole figures. Which kinds of on-demand usage are eligible is still read
+   *  from every commitment of the range. None is no filter. */
+  readonly filters?: FilterMap | undefined;
   /** Debug-only: tags the query in the query log. */
   readonly origin?: string | undefined;
 }
@@ -118,8 +129,12 @@ export interface CommitmentCoverageParams {
   readonly dateRange: DateRange;
   /** The dimension the usage is split by: any enabled built-in or tag. */
   readonly groupBy: DimensionId;
-  /** Keeps the usage these filters match (`CommitmentUsageParams.filters`). */
+  /** Keeps the usage these filters match (`CommitmentsParams.filters`). */
   readonly filters?: FilterMap | undefined;
+  /** Keeps the usage a savings plan of this kind covers
+   *  (`SAVINGS_PLAN_KINDS`): split by the service, the rows are the services
+   *  to filter the page to. */
+  readonly plan?: SavingsPlanKind | undefined;
   readonly origin?: string | undefined;
 }
 
@@ -143,37 +158,5 @@ export interface CommitmentCoverageResult {
 
 export const COMMITMENT_COVERAGE_ROW_LIMIT = 500;
 
-/** The sums of `CommitmentTotals` that are of usage. Unused commitment is no
- *  usage: it has no service, account or tag but its commitment's own. */
-export type CommitmentUsageTotals = Omit<CommitmentTotals, 'unusedCost'>;
-
-/** One bucket of the eligible usage series: `CommitmentSeriesPoint` without
- *  the unused commitment. */
-export interface CommitmentUsagePoint extends CommitmentUsageTotals {
-  /** As `CommitmentSeriesPoint.date`. */
-  readonly date: DateString;
-  /** `coveredOnDemandCost` split by commitment type. */
-  readonly coveredByType: Readonly<Record<string, Dollars>>;
-}
-
-export interface CommitmentUsageParams {
-  readonly dateRange: DateRange;
-  /** The series' bucket, as `CommitmentsParams.granularity`. */
-  readonly granularity?: Granularity | undefined;
-  /** Keeps the usage these filters match: a row counts when it matches every
-   *  dimension listed. Which kinds of on-demand usage are eligible is still
-   *  read from every commitment of the range, filtered out or not, so a
-   *  filter never changes what an entity's coverage is. None is no filter. */
-  readonly filters: FilterMap;
-  readonly origin?: string | undefined;
-}
-
-/** The eligible usage of the range, covered and on demand, that the filters
- *  keep. With no filter its figures are those of `CommitmentsResult`. */
-export interface CommitmentUsageResult {
-  /** The range actually read: the requested one capped at the freshness lag. */
-  readonly dateRange: DateRange;
-  readonly totals: CommitmentUsageTotals;
-  /** Oldest bucket first; a bucket with no eligible usage is absent. */
-  readonly series: readonly CommitmentUsagePoint[];
-}
+/** The kinds of AWS savings plan the page has a quick filter for. */
+export type SavingsPlanKind = 'compute' | 'database' | 'sagemaker';
