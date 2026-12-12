@@ -657,12 +657,21 @@ describe('Commitments', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
+    // An answer with no figure is not kept on screen while the next one is
+    // read: its "nothing here" would be said of filters not read yet.
     it('says nothing matches when the filters leave no figure, and keeps them to change', async () => {
       const api = new MockCostApi();
       const whole = api.queryCommitments.bind(api);
-      vi.spyOn(api, 'queryCommitments').mockImplementation(params => (params.filters === undefined
-        ? whole(params)
-        : Promise.resolve({ dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 })));
+      let unfiltered = 0;
+      let answer: () => void = () => undefined;
+      vi.spyOn(api, 'queryCommitments').mockImplementation((params) => {
+        if (params.filters !== undefined) {
+          return Promise.resolve({ dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 });
+        }
+        unfiltered += 1;
+        // The read after the filter is cleared is held back.
+        return unfiltered === 1 ? whole(params) : new Promise((resolve) => { answer = () => { resolve(mockCommitmentsResult(params.dateRange, params.granularity)); }; });
+      });
       const { user } = renderCommitments(api);
       await loaded();
       const section = await coverageSection();
@@ -670,6 +679,10 @@ describe('Commitments', () => {
       expect(await screen.findByText('No commitment usage matches these filters')).toBeDefined();
       expect(screen.queryByText('No commitments in this period')).toBeNull();
       await user.click(within(filterRow()).getByRole('button', { name: 'Clear all' }));
+      await waitFor(() => { expect(unfiltered).toBe(2); });
+      expect(screen.queryByText('No commitment usage matches these filters')).toBeNull();
+      expect(screen.queryByText('No commitments in this period')).toBeNull();
+      answer();
       await loaded();
     });
 
@@ -733,6 +746,19 @@ describe('Commitments', () => {
       await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Database' }).getAttribute('aria-pressed')).toBe('false'); });
     });
 
+    it('takes back the services a plan set when its pressed button is pressed again', async () => {
+      const api = new MockCostApi();
+      const overview = vi.spyOn(api, 'queryCommitments');
+      const { user } = renderCommitments(api);
+      await loaded();
+      await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
+      await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Compute' }).getAttribute('aria-pressed')).toBe('true'); });
+      await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
+      await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Compute' }).getAttribute('aria-pressed')).toBe('false'); });
+      expect(screen.queryByRole('button', { name: `Service: ${EC2}` })).toBeNull();
+      expect(overview).toHaveBeenLastCalledWith({ dateRange, granularity: 'daily', filters: undefined, origin: 'commitments:overview' });
+    });
+
     it('says so when no service a plan covers has eligible usage, and sets no filter', async () => {
       const api = new MockCostApi();
       const overview = vi.spyOn(api, 'queryCommitments');
@@ -754,6 +780,42 @@ describe('Commitments', () => {
       await loaded();
       await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
       expect(await screen.findByText(/The Compute filter could not be worked out: .*The query engine stopped unexpectedly/)).toBeDefined();
+    });
+
+    // The services are those of the period: over other days the plan would set
+    // others, so what it left is a plain service filter there.
+    it('marks no plan on once the range changes, the service filter staying', async () => {
+      const { user } = renderCommitments();
+      await loaded();
+      await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
+      await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Compute' }).getAttribute('aria-pressed')).toBe('true'); });
+      await user.click(screen.getByRole('button', { name: 'Last 30 days' }));
+      await user.click(screen.getByRole('button', { name: 'Last 90 days' }));
+      await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Compute' }).getAttribute('aria-pressed')).toBe('false'); });
+      expect(within(screen.getByRole('group', { name: 'Filter usage' })).getByRole('button', { name: `Service: ${EC2}` })).toBeDefined();
+    });
+
+    // The cancel a new filter sends cannot stop an answer already on its way
+    // back: the click it answers is moot all the same.
+    it('drops a plan\'s answer that arrives after the filters changed', async () => {
+      const RDS = 'Amazon Relational Database Service';
+      const api = new MockCostApi();
+      const split = api.queryCommitmentCoverage.bind(api);
+      let answer: () => void = () => undefined;
+      vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => (params.plan === undefined
+        ? split(params)
+        : new Promise((resolve) => { answer = () => { resolve(mockCommitmentCoverageResult(params.dateRange, params.groupBy, params.filters, params.plan)); }; })));
+      const { user } = renderCommitments(api);
+      await loaded();
+      const section = await screen.findByRole('region', { name: 'Coverage by service' });
+      await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
+      await user.click(await within(section).findByRole('button', { name: RDS }));
+      const row = screen.getByRole('group', { name: 'Filter usage' });
+      await waitFor(() => { expect(within(row).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined(); });
+      answer();
+      await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Database' })).toHaveProperty('disabled', false); });
+      expect(within(row).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined();
+      expect(within(plans()).getByRole('button', { name: 'Compute' }).getAttribute('aria-pressed')).toBe('false');
     });
 
     it('offers no plan filter where no dimension filters by service', async () => {

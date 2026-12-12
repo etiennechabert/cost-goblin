@@ -633,17 +633,22 @@ export function Commitments() {
 
   // New filters over the same days and bucket: the figures read under the old
   // ones stay on screen, dimmed, until the new ones are in. A new range or
-  // bucket clears the page instead: its bars would not be the old ones'.
+  // bucket clears the page instead: its bars would not be the old ones'. So
+  // does an answer with no figure: there is nothing to keep, and its "nothing
+  // here" would be said, undimmed, of the filters still being read.
   const settled = overviewQuery.status === 'success' ? overviewQuery.data : null;
   const [held, setHeld] = useState<Answer | null>(null);
   useEffect(() => {
     if (settled !== null) setHeld(settled);
   }, [settled]);
   const fresh = settled !== null && settled.request === request ? settled : null;
-  const stale = fresh === null && held !== null && held.view === view ? held : null;
+  const stale = fresh === null && held !== null && held.view === view && hasActivity(held.data.totals) ? held : null;
   const failed = overviewQuery.status === 'error';
-  const overview = failed ? null : (fresh ?? stale)?.data ?? null;
-  const refreshing = !failed && fresh === null && stale !== null;
+  // The answer on screen, whose request also keys the list: its rows change
+  // when this does, not when the filters are picked.
+  const shown = failed ? null : fresh ?? stale;
+  const overview = shown?.data ?? null;
+  const refreshing = shown !== null && fresh === null;
 
   const getFilterValues = useCallback(
     // A dimension's values are its entities with eligible usage, under the
@@ -670,9 +675,15 @@ export function Commitments() {
   // A savings plan filter sets the service filter to the services such a plan
   // covers in the period, which the main process works out from the export.
   const planRequestRef = useRef(0);
+  // The filters as of the last render, for a plan's answer to be checked
+  // against: the cancel a new filter sends cannot stop an answer already on
+  // its way back.
+  const filterKeyRef = useRef(filterKey);
+  useEffect(() => { filterKeyRef.current = filterKey; }, [filterKey]);
   const applyPlan = useCallback((kind: SavingsPlanKind) => {
     if (serviceDimension === null) return;
     const id = ++planRequestRef.current;
+    const asked = filterKeyRef.current;
     setPlan({ status: 'loading', kind });
     api.queryCommitmentCoverage({
       dateRange: { start: dateRange.start, end: dateRange.end },
@@ -682,6 +693,12 @@ export function Commitments() {
     }).then(
       (split) => {
         if (id !== planRequestRef.current) return;
+        // The filters changed since the click: it is moot, as when the new
+        // filter's cancel stops the query, and must not undo that change.
+        if (filterKeyRef.current !== asked) {
+          setPlan({ status: 'idle' });
+          return;
+        }
         const services = split.rows.map(row => asTagValue(row.entity)).filter(name => name !== '');
         if (services.length === 0) {
           setPlan({ status: 'empty', kind });
@@ -698,16 +715,28 @@ export function Commitments() {
       },
     );
   }, [api, dateRange.start, dateRange.end, serviceDimension]);
-  // A new range has other services: what a plan filter said of the old one is moot.
+  // A new range has other services: what a plan filter said of the old one is
+  // moot, and the services it set are no longer those it would set. They stay
+  // as a service filter, with no plan marked on.
   useEffect(() => {
     planRequestRef.current += 1;
     setPlan({ status: 'idle' });
+    setAppliedPlan(null);
   }, [dateRange.start, dateRange.end]);
   const serviceFilter = serviceDimension === null ? undefined : filters[serviceDimension];
   const activePlan = appliedPlan !== null && serviceDimension !== null && serviceFilter !== undefined
     && filterKeyOf({ [serviceDimension]: serviceFilter }) === appliedPlan.services
     ? appliedPlan.kind
     : null;
+  // The pressed plan is a toggle: pressed again, it takes back the services it set.
+  const togglePlan = (kind: SavingsPlanKind): void => {
+    if (serviceDimension === null || activePlan !== kind) {
+      applyPlan(kind);
+      return;
+    }
+    setAppliedPlan(null);
+    setFilters(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== serviceDimension)));
+  };
 
   const typeSeries = useMemo(
     () => (overview === null ? [] : overview.byType.map(t => ({ name: t.type, cost: t.usedCost + t.unusedCost }))),
@@ -788,7 +817,7 @@ export function Commitments() {
           filters={filters}
           onFilterChange={setFilters}
           getFilterValues={getFilterValues}
-          onPlan={serviceDimension === null ? null : applyPlan}
+          onPlan={serviceDimension === null ? null : togglePlan}
           plan={plan}
           activePlan={activePlan}
         />
@@ -800,7 +829,7 @@ export function Commitments() {
       {overview !== null && !active && <EmptyPeriod hourly={granularity === 'hourly'} filtered={filtered} />}
 
       {overview !== null && charts !== null && active && (
-        <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity ${refreshing ? 'opacity-50' : ''}`}>
+        <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
           <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
           <TypeTable types={overview.byType} />
 
@@ -869,8 +898,10 @@ export function Commitments() {
             <div className="border-t border-border px-4 py-3">
               <DataTable<CommitmentView>
                 // A filter swaps the rows under the table: a row left open
-                // would open whichever commitment takes its place.
-                key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}-${filterKey}`}
+                // would open whichever commitment takes its place. Keyed on
+                // the answer shown, not on the usage filters picked: the rows
+                // read under the old ones stay until the new ones are in.
+                key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}-${shown?.request ?? ''}`}
                 data={shownCommitments}
                 columns={COMMITMENT_COLUMNS}
                 sorting={commitmentSorting}

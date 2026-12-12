@@ -656,6 +656,9 @@ test.describe('Commitments', () => {
     const filters = page.getByRole('group', { name: 'Filter usage' });
     await expect(filters.getByRole('button', { name: 'Service: Amazon Elastic Compute Cloud' })).toBeVisible();
     await expect(filters.getByText(/Every figure below is of the usage these filters keep/)).toBeVisible();
+    // The figures read under no filter stay on screen, marked busy, until the
+    // filtered ones are in: what follows is of those.
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).toContainText('Covered: SavingsPlan');
     await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Unused commitment' })).toHaveText(unused);
