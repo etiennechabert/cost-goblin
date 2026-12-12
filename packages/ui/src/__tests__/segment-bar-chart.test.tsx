@@ -34,14 +34,15 @@ describe('SegmentBarChart', () => {
 
     fireEvent.mouseEnter(first);
     let tooltip = screen.getByRole('status');
-    expect(tooltip.textContent).toContain('Mar 1');
+    // The day's name is in the tooltip alone: the axis keeps 'Mar 1'.
+    expect(tooltip.textContent).toContain('Sun, Mar 1');
     expect(tooltip.textContent).toContain('Used$900.00');
     expect(tooltip.textContent).toContain('Unused$100.00');
     expect(tooltip.textContent).toContain('Utilization 90.0%');
 
     fireEvent.mouseEnter(second);
     tooltip = screen.getByRole('status');
-    expect(tooltip.textContent).toContain('Mar 2');
+    expect(tooltip.textContent).toContain('Mon, Mar 2');
     expect(tooltip.textContent).toContain('Unused$0.00');
     expect(tooltip.textContent).not.toContain('Utilization');
 

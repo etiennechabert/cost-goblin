@@ -149,7 +149,8 @@ export function SegmentBarChart({ title, series, bars, granularity, height = 220
               className={`pointer-events-none absolute top-0 z-20 min-w-[220px] rounded-lg border border-border bg-bg-secondary/95 px-3 py-2 text-[11px] shadow-lg ${hoveredIdx < bars.length / 2 ? 'right-0' : 'left-12'}`}
             >
               <p className="mb-1.5 border-b border-border-subtle pb-1.5 text-xs font-semibold text-text-primary">
-                {formatBucketKey(hoveredBar.date, granularity)}
+                {/* With its weekday: usage that follows the week shows by the day's name. */}
+                {formatBucketKey(hoveredBar.date, granularity, true)}
               </p>
               {series.map(s => (
                 <p key={s.key} className="flex items-center gap-2 py-0.5 text-text-secondary">
