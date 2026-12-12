@@ -7,6 +7,7 @@ import type {
   CommitmentTypeTotals,
   CommitmentUsagePoint,
   CommitmentUsageResult,
+  CommitmentUsageTotals,
   CommitmentsResult,
   Dimension,
   DimensionId,
@@ -176,10 +177,11 @@ function emptyPoint(date: string): CommitmentSeriesPoint {
   return { date: asDateString(date), ...EMPTY_COMMITMENT_TOTALS, coveredByType: {} };
 }
 
-/** The covered share of a bucket's eligible usage; null with none to cover. */
-function usageCoverage(p: Pick<CommitmentUsagePoint, 'coveredOnDemandCost' | 'uncoveredOnDemandCost'>): number | null {
-  const eligible = p.coveredOnDemandCost + p.uncoveredOnDemandCost;
-  return eligible > 0 ? p.coveredOnDemandCost / eligible : null;
+/** The covered share of some eligible usage, as `commitmentMetrics` works it
+ *  out for the whole page: null with none to cover. Usage holds no unused
+ *  commitment. */
+function usageCoverage(usage: CommitmentUsageTotals): number | null {
+  return commitmentMetrics({ ...usage, unusedCost: EMPTY_COMMITMENT_TOTALS.unusedCost }).coverage;
 }
 
 function coverageBar(date: string, p: CommitmentUsagePoint | undefined): SegmentBar {
@@ -241,7 +243,7 @@ function toCoverageView(row: CommitmentCoverageRow): CoverageView {
     eligible,
     covered: row.coveredOnDemandCost,
     onDemand: row.uncoveredOnDemandCost,
-    coverage: eligible > 0 ? row.coveredOnDemandCost / eligible : null,
+    coverage: usageCoverage(row),
     savings: row.coveredOnDemandCost - row.usedCost,
   };
 }
@@ -394,6 +396,18 @@ function hasFilter(filters: FilterMap): boolean {
   return Object.values(filters).some(values => values !== undefined && values.length > 0);
 }
 
+/** The filters by value, '' for none: the same dimensions and values give the
+ *  same key, in whatever order they were picked or ticked. */
+function filterKeyOf(filters: FilterMap): string {
+  const active: [id: string, values: string[]][] = [];
+  for (const [id, values] of Object.entries(filters)) {
+    if (values !== undefined && values.length > 0) active.push([id, [...values].sort((a, b) => a.localeCompare(b))]);
+  }
+  if (active.length === 0) return '';
+  active.sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(active);
+}
+
 /** What the filters keep, for the line under them: the eligible usage and
  *  its covered share once the filtered series is in. */
 function filteredUsageSummary(usage: CommitmentUsageResult | null): string {
@@ -442,11 +456,19 @@ export function Commitments() {
     ? pickedGroupBy
     : defaultGroupBy(dimensions);
 
+  // The filters by value: the object is new on every change, also one that
+  // leaves the same filters.
+  const filterKey = filterKeyOf(filters);
+  const filtered = filterKey !== '';
+
   // A new range makes the queries of the old one useless: stop them. Keyed on
   // the range's days, as the queries are: a cancel they don't refetch after
   // (the same preset picked again, a new bucket over the same days, which the
   // coverage and the list don't read) would only spend useQuery's two retries,
-  // and a third leaves "Query cancelled" on the page.
+  // and a third leaves "Query cancelled" on the page. New filters do the same
+  // to the coverage split and the filtered series of the old ones, raw scans
+  // both. The overview, which no filter refetches, is never out then: the
+  // filters are only on the page once it is in.
   const firstRangeRef = useRef(true);
   useEffect(() => {
     if (firstRangeRef.current) {
@@ -454,16 +476,12 @@ export function Commitments() {
       return;
     }
     api.cancelPendingQueries().catch(() => undefined);
-  }, [dateRange.start, dateRange.end, api]);
+  }, [dateRange.start, dateRange.end, filterKey, api]);
 
   const overviewQuery = useQuery(
     () => api.queryCommitments({ dateRange: { start: dateRange.start, end: dateRange.end }, granularity, origin: 'commitments:overview' }),
     [dateRange.start, dateRange.end, granularity, api],
   );
-  const filtered = hasFilter(filters);
-  // The filters by value: the object is new on every change, also one that
-  // leaves the same filters.
-  const filterKey = filtered ? JSON.stringify(Object.entries(filters).sort(([a], [b]) => a.localeCompare(b))) : '';
   const coverageQuery = useQuery(
     () => (groupBy === null
       ? Promise.resolve(null)

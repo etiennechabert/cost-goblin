@@ -497,14 +497,15 @@ describe('Commitments', () => {
       expect(within(tile('Unused commitment')).getByText('$1.0k')).toBeDefined();
       expect(within(screen.getByRole('region', { name: 'Commitment cost' })).getByText('$5.2k')).toBeDefined();
       expect(screen.getByRole('region', { name: '2 commitments' })).toBeDefined();
-      // The overview is not read again, so nothing of it may be cancelled.
-      expect(cancel).not.toHaveBeenCalled();
+      // The queries of the filters before are stopped: once, for the one change.
+      expect(cancel).toHaveBeenCalledOnce();
 
       await user.click(within(filterRow()).getByRole('button', { name: 'Clear Service filter' }));
       await waitFor(() => { expect(within(usageChart()).getByText('$10.0k')).toBeDefined(); });
       expect(usage).toHaveBeenCalledOnce();
       expect(coverage).toHaveBeenLastCalledWith({ dateRange, groupBy: 'service', origin: 'commitments:coverage:service' });
       expect(screen.queryByText(/show the usage these filters keep/)).toBeNull();
+      expect(cancel).toHaveBeenCalledTimes(2);
     });
 
     it('adds each name clicked, the group with no value included, and none twice', async () => {
@@ -524,6 +525,30 @@ describe('Commitments', () => {
       await user.click(await within(section).findByRole('button', { name: RDS }));
       await waitFor(() => { expect(within(usageChart()).getByText('$3.9k')).toBeDefined(); });
       expect(usage).toHaveBeenCalledTimes(2);
+    });
+
+    // The picker lists a re-ticked value last: the same values in another
+    // order are the same filter, and nothing is read for it.
+    it('reads nothing again when the same values are applied in another order', async () => {
+      const api = new MockCostApi();
+      const usage = vi.spyOn(api, 'queryCommitmentUsage');
+      const { user } = renderCommitments(api);
+      await loaded();
+      await coverageSection();
+      await user.click(within(filterRow()).getByRole('button', { name: 'Service' }));
+      await within(filterRow()).findByRole('checkbox', { name: RDS });
+      await user.click(within(filterRow()).getByRole('button', { name: 'Apply' }));
+      await waitFor(() => { expect(within(usageChart()).getByText('$3.9k')).toBeDefined(); });
+      expect(usage).toHaveBeenCalledOnce();
+
+      await user.click(within(filterRow()).getByRole('button', { name: 'Service · 3' }));
+      const first = await within(filterRow()).findByRole('checkbox', { name: 'Amazon Elastic Compute Cloud' });
+      await user.click(first);
+      await user.click(first);
+      await user.click(within(filterRow()).getByRole('button', { name: 'Apply' }));
+      await waitFor(() => { expect(within(filterRow()).queryByRole('button', { name: 'Apply' })).toBeNull(); });
+      expect(within(filterRow()).getByRole('button', { name: 'Service · 3' })).toBeDefined();
+      expect(usage).toHaveBeenCalledOnce();
     });
 
     // Accounts are shown by name and filtered by id: a blank name is an
