@@ -1,0 +1,96 @@
+# TEMPORARY: what does a retry find after an upload that broke midway? Removed
+# before this branch is merged.
+name: tmp retry proof
+
+on:
+  push:
+    branches:
+      - claude/project-thread-h7pjo1
+
+permissions: {}
+
+jobs:
+  # The first upload is cut by the step's own timeout while the file is going up.
+  cut-by-timeout:
+    runs-on: ubuntu-latest
+    steps:
+      - run: mkdir dist && truncate -s 8G dist/big.dmg && echo yml > dist/latest-mac.yml
+      - name: Upload dist artifact
+        id: upload
+        continue-on-error: true
+        timeout-minutes: 0.15
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-timeout
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          path: dist/*
+      - run: echo "first attempt => ${{ steps.upload.outcome }}"
+      - name: Shrink the file and wait
+        if: steps.upload.outcome == 'failure'
+        run: truncate -s 1M dist/big.dmg && sleep 30
+      - name: Upload dist artifact (second attempt)
+        id: upload-retry
+        if: steps.upload.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-timeout
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          path: dist/*
+      - run: echo "second attempt => ${{ steps.upload-retry.outcome }}"
+
+  # The first upload loses the network while the file is going up: every
+  # connection to port 443 is reset for 100 s.
+  cut-by-network:
+    runs-on: ubuntu-latest
+    steps:
+      - run: mkdir dist && truncate -s 12G dist/big.dmg && echo yml > dist/latest-mac.yml
+      - name: Arm the network cut
+        run: |
+          nohup bash -c 'sleep 7; sudo iptables -I OUTPUT -p tcp --dport 443 -j REJECT --reject-with tcp-reset; sleep 100; sudo iptables -D OUTPUT -p tcp --dport 443 -j REJECT --reject-with tcp-reset' >/dev/null 2>&1 &
+          disown
+      - name: Upload dist artifact
+        id: upload
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-network
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          path: dist/*
+      - run: echo "first attempt => ${{ steps.upload.outcome }}"
+      - name: Shrink the file and wait for the network
+        if: always()
+        run: |
+          truncate -s 1M dist/big.dmg
+          until ! sudo iptables -C OUTPUT -p tcp --dport 443 -j REJECT --reject-with tcp-reset 2>/dev/null; do sleep 5; done
+          sleep 15
+      - name: Upload dist artifact (second attempt)
+        id: upload-retry
+        if: steps.upload.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-network
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          path: dist/*
+      - run: echo "second attempt => ${{ steps.upload-retry.outcome }}"
+
+  publish:
+    needs: [cut-by-timeout, cut-by-network]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+      - run: find artifacts -type f -exec ls -la {} +
