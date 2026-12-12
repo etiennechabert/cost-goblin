@@ -521,9 +521,12 @@ describe('Commitments', () => {
       await user.click(within(section).getByRole('button', { name: RDS }));
       await waitFor(() => { expect(tile('Coverage').parentElement?.parentElement?.getAttribute('aria-busy')).toBe('true'); });
       expect(within(tile('Coverage')).getByText('74.0%')).toBeDefined();
+      // Dimming alone does not say "loading": a marker does.
+      expect(screen.getByRole('status').textContent).toBe('Updating the figures…');
       expect(within(filterRow()).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined();
       answer();
       await narrowed();
+      expect(screen.queryByText('Updating the figures…')).toBeNull();
       expect(tile('Coverage').parentElement?.parentElement?.getAttribute('aria-busy')).toBe('false');
     });
 
@@ -744,6 +747,24 @@ describe('Commitments', () => {
       // Once the service filter is no longer what the plan set, no plan is on.
       await user.click(within(row).getByRole('button', { name: 'Clear Service filter' }));
       await waitFor(() => { expect(within(plans()).getByRole('button', { name: 'Database' }).getAttribute('aria-pressed')).toBe('false'); });
+    });
+
+    it('marks the plan being worked out as busy until its services are in', async () => {
+      const api = new MockCostApi();
+      const split = api.queryCommitmentCoverage.bind(api);
+      let answer: () => void = () => undefined;
+      vi.spyOn(api, 'queryCommitmentCoverage').mockImplementation(params => (params.plan === undefined
+        ? split(params)
+        : new Promise((resolve) => { answer = () => { resolve(mockCommitmentCoverageResult(params.dateRange, params.groupBy, params.filters, params.plan)); }; })));
+      const { user } = renderCommitments(api);
+      await loaded();
+      await user.click(within(plans()).getByRole('button', { name: 'Compute' }));
+      const compute = within(plans()).getByRole('button', { name: 'Compute' });
+      await waitFor(() => { expect(compute.getAttribute('aria-busy')).toBe('true'); });
+      expect(within(plans()).getByRole('button', { name: 'Database' }).getAttribute('aria-busy')).toBe('false');
+      answer();
+      await waitFor(() => { expect(compute.getAttribute('aria-pressed')).toBe('true'); });
+      expect(compute.getAttribute('aria-busy')).toBe('false');
     });
 
     it('takes back the services a plan set when its pressed button is pressed again', async () => {

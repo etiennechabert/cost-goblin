@@ -443,6 +443,10 @@ interface UsageFiltersProps {
   readonly activePlan: SavingsPlanKind | null;
 }
 
+/** A small spinner in the text colour. With reduced motion it stands still,
+ *  beside words that say what is being read. */
+const SPINNER = 'inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current motion-reduce:animate-none';
+
 function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, onPlan, plan, activePlan }: Readonly<UsageFiltersProps>) {
   const message = planFilterMessage(plan);
   return (
@@ -452,18 +456,24 @@ function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, on
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
           <span id="commitments-plan-filters">Covered by a savings plan:</span>
           <div role="toolbar" aria-labelledby="commitments-plan-filters" className="flex items-center gap-1 rounded-lg border border-border p-0.5">
-            {SAVINGS_PLAN_KINDS.map(({ kind, label }) => (
-              <button
-                key={kind}
-                type="button"
-                aria-pressed={activePlan === kind}
-                disabled={plan.status === 'loading'}
-                onClick={() => { onPlan(kind); }}
-                className={`rounded-md px-3 py-1 font-medium transition-colors ${activePlan === kind ? 'bg-accent text-bg-primary' : 'text-text-secondary hover:text-text-primary'}`}
-              >
-                {label}
-              </button>
-            ))}
+            {SAVINGS_PLAN_KINDS.map(({ kind, label }) => {
+              // The services are being worked out for this one.
+              const working = plan.status === 'loading' && plan.kind === kind;
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  aria-pressed={activePlan === kind}
+                  aria-busy={working}
+                  disabled={plan.status === 'loading'}
+                  onClick={() => { onPlan(kind); }}
+                  className={`flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors ${activePlan === kind ? 'bg-accent text-bg-primary' : 'text-text-secondary hover:text-text-primary'} ${working ? 'text-text-primary' : ''}`}
+                >
+                  {working && <span aria-hidden="true" className={SPINNER} />}
+                  {label}
+                </button>
+              );
+            })}
           </div>
           {message !== null && <output className="text-text-muted">{message}</output>}
         </div>
@@ -854,92 +864,103 @@ export function Commitments() {
       {overview !== null && !active && <EmptyPeriod hourly={granularity === 'hourly'} filtered={filtered} />}
 
       {overview !== null && charts !== null && active && (
-        <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
-          <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
-          <TypeTable types={overview.byType} />
+        <div>
+          {/* Dimmed figures alone do not say they are being read again: a
+              marker that stays in view says so. It takes no room, so the
+              figures do not move when it comes and goes. */}
+          {refreshing && (
+            <output className="sticky top-3 z-10 mx-auto -mb-8 flex h-8 w-fit items-center gap-2 rounded-full border border-border bg-bg-primary px-4 text-xs font-medium text-text-primary shadow-lg">
+              <span aria-hidden="true" className={SPINNER} />
+              Updating the figures…
+            </output>
+          )}
+          <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
+            <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
+            <TypeTable types={overview.byType} />
 
-          {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
-          <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
-            <SegmentBarChart title="Eligible usage, at on-demand cost" series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
-            <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
+            {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
+            <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
+              <SegmentBarChart title="Eligible usage, at on-demand cost" series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
+              <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
+            </div>
+
+            <section aria-labelledby="commitments-coverage-heading" className="rounded-xl border border-border bg-bg-secondary/30">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div>
+                  <h2 id="commitments-coverage-heading" className="text-sm font-medium text-text-primary">Coverage by {groupLabel.toLowerCase()}</h2>
+                  <p className="text-xs text-text-muted">
+                    Where the eligible usage ran, and how much of it a commitment covered. A name filters the usage to it.
+                    {coverageCount > coverageRows.length && ` The ${coverageRows.length.toLocaleString()} with the most eligible usage, of ${coverageCount.toLocaleString()}.`}
+                  </p>
+                </div>
+                {groupBy !== null && (
+                  <DimensionSelector dimensions={dimensions} selected={groupBy} onSelect={(id) => { setPickedGroupBy(asDimensionId(id)); }} />
+                )}
+              </div>
+              <div className="border-t border-border px-4 py-3">
+                <DataTable<CoverageView>
+                  data={coverageRows}
+                  columns={coverageCols}
+                  sorting={coverageSorting}
+                  onSortingChange={setCoverageSorting}
+                  onCellClick={addCoverageFilter}
+                  loading={coverageQuery.status === 'loading' || coverageQuery.status === 'idle'}
+                  error={coverageQuery.status === 'error' ? coverageQuery.error.message : null}
+                  emptyMessage={filtered ? 'No eligible usage matches these filters.' : 'No eligible usage in this period.'}
+                  height={320}
+                  fitRows
+                  totalRows={coverageCount}
+                  csvFilename={`costgoblin-commitment-coverage-${groupBy ?? 'group'}-${rangeTag}`}
+                />
+              </div>
+            </section>
+
+            <section aria-labelledby="commitments-list-heading" className="rounded-xl border border-border bg-bg-secondary/30">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div>
+                  <h2 id="commitments-list-heading" className="text-sm font-medium text-text-primary">
+                    {overview.commitmentCount.toLocaleString()} commitment{overview.commitmentCount === 1 ? '' : 's'}
+                  </h2>
+                  <p className="text-xs text-text-muted">
+                    {filtered && 'Those that paid for the usage the filters keep, with their whole figures. '}
+                    {listCapped
+                      ? `The ${overview.commitments.length.toLocaleString()} with the most unused cost. Cost is amortized over the period.`
+                      : 'Cost is amortized over the period.'}
+                    {ended.count > 0 && ` ${ended.count.toLocaleString()} of them ended in the period, with ${formatDollars(ended.unused)} of the ${formatDollars(ended.listedUnused)} unused cost listed.`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                  <label className="flex items-center gap-2 text-xs text-text-secondary">
+                    <input type="checkbox" checked={hideEnded} onChange={(e) => { setHideEnded(e.target.checked); }} className="accent-accent" />
+                    <span>Hide ended</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-text-secondary">
+                    <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); }} className="accent-accent" />
+                    <span>Only those with unused cost</span>
+                  </label>
+                </div>
+              </div>
+              <div className="border-t border-border px-4 py-3">
+                <DataTable<CommitmentView>
+                  // A filter swaps the rows under the table: a row left open
+                  // would open whichever commitment takes its place. Keyed on
+                  // the answer shown, not on the usage filters picked: the rows
+                  // read under the old ones stay until the new ones are in.
+                  key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}-${shown?.request ?? ''}`}
+                  data={shownCommitments}
+                  columns={COMMITMENT_COLUMNS}
+                  sorting={commitmentSorting}
+                  onSortingChange={setCommitmentSorting}
+                  renderExpandedRow={renderCommitment}
+                  emptyMessage={listEmptyMessage(commitments.length, unusedOnly, hideEnded)}
+                  totalRows={listFiltered ? undefined : overview.commitmentCount}
+                  height={420}
+                  fitRows
+                  csvFilename={`costgoblin-commitments-${rangeTag}`}
+                />
+              </div>
+            </section>
           </div>
-
-          <section aria-labelledby="commitments-coverage-heading" className="rounded-xl border border-border bg-bg-secondary/30">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-              <div>
-                <h2 id="commitments-coverage-heading" className="text-sm font-medium text-text-primary">Coverage by {groupLabel.toLowerCase()}</h2>
-                <p className="text-xs text-text-muted">
-                  Where the eligible usage ran, and how much of it a commitment covered. A name filters the usage to it.
-                  {coverageCount > coverageRows.length && ` The ${coverageRows.length.toLocaleString()} with the most eligible usage, of ${coverageCount.toLocaleString()}.`}
-                </p>
-              </div>
-              {groupBy !== null && (
-                <DimensionSelector dimensions={dimensions} selected={groupBy} onSelect={(id) => { setPickedGroupBy(asDimensionId(id)); }} />
-              )}
-            </div>
-            <div className="border-t border-border px-4 py-3">
-              <DataTable<CoverageView>
-                data={coverageRows}
-                columns={coverageCols}
-                sorting={coverageSorting}
-                onSortingChange={setCoverageSorting}
-                onCellClick={addCoverageFilter}
-                loading={coverageQuery.status === 'loading' || coverageQuery.status === 'idle'}
-                error={coverageQuery.status === 'error' ? coverageQuery.error.message : null}
-                emptyMessage={filtered ? 'No eligible usage matches these filters.' : 'No eligible usage in this period.'}
-                height={320}
-                fitRows
-                totalRows={coverageCount}
-                csvFilename={`costgoblin-commitment-coverage-${groupBy ?? 'group'}-${rangeTag}`}
-              />
-            </div>
-          </section>
-
-          <section aria-labelledby="commitments-list-heading" className="rounded-xl border border-border bg-bg-secondary/30">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-              <div>
-                <h2 id="commitments-list-heading" className="text-sm font-medium text-text-primary">
-                  {overview.commitmentCount.toLocaleString()} commitment{overview.commitmentCount === 1 ? '' : 's'}
-                </h2>
-                <p className="text-xs text-text-muted">
-                  {filtered && 'Those that paid for the usage the filters keep, with their whole figures. '}
-                  {listCapped
-                    ? `The ${overview.commitments.length.toLocaleString()} with the most unused cost. Cost is amortized over the period.`
-                    : 'Cost is amortized over the period.'}
-                  {ended.count > 0 && ` ${ended.count.toLocaleString()} of them ended in the period, with ${formatDollars(ended.unused)} of the ${formatDollars(ended.listedUnused)} unused cost listed.`}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                <label className="flex items-center gap-2 text-xs text-text-secondary">
-                  <input type="checkbox" checked={hideEnded} onChange={(e) => { setHideEnded(e.target.checked); }} className="accent-accent" />
-                  <span>Hide ended</span>
-                </label>
-                <label className="flex items-center gap-2 text-xs text-text-secondary">
-                  <input type="checkbox" checked={unusedOnly} onChange={(e) => { setUnusedOnly(e.target.checked); }} className="accent-accent" />
-                  <span>Only those with unused cost</span>
-                </label>
-              </div>
-            </div>
-            <div className="border-t border-border px-4 py-3">
-              <DataTable<CommitmentView>
-                // A filter swaps the rows under the table: a row left open
-                // would open whichever commitment takes its place. Keyed on
-                // the answer shown, not on the usage filters picked: the rows
-                // read under the old ones stay until the new ones are in.
-                key={`${unusedOnly ? 'unused' : 'all'}-${hideEnded ? 'running' : 'any'}-${shown?.request ?? ''}`}
-                data={shownCommitments}
-                columns={COMMITMENT_COLUMNS}
-                sorting={commitmentSorting}
-                onSortingChange={setCommitmentSorting}
-                renderExpandedRow={renderCommitment}
-                emptyMessage={listEmptyMessage(commitments.length, unusedOnly, hideEnded)}
-                totalRows={listFiltered ? undefined : overview.commitmentCount}
-                height={420}
-                fitRows
-                csvFilename={`costgoblin-commitments-${rangeTag}`}
-              />
-            </div>
-          </section>
         </div>
       )}
 
