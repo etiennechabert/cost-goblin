@@ -974,8 +974,10 @@ export function Commitments() {
             </section>
 
             <section aria-labelledby="commitments-list-heading" className="rounded-xl border border-border bg-bg-secondary/30">
-              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-                <div>
+              {/* No wrap: a long line about the list wraps in its own column,
+                  and the two boxes stay at the right whatever it says. */}
+              <div className="flex items-start justify-between gap-6 px-5 py-3">
+                <div className="min-w-0">
                   <h2 id="commitments-list-heading" className="text-sm font-medium text-text-primary">
                     {overview.commitmentCount.toLocaleString()} commitment{overview.commitmentCount === 1 ? '' : 's'}
                   </h2>
@@ -987,7 +989,7 @@ export function Commitments() {
                     {ended.count > 0 && ` ${endedSummary(ended.count, showEnded)}, with ${formatDollars(ended.unused)} of the ${formatDollars(ended.listedUnused)} unused cost listed.`}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-5 gap-y-1">
                   <label className="flex items-center gap-2 text-xs text-text-secondary">
                     <input type="checkbox" checked={showEnded} onChange={(e) => { setShowEnded(e.target.checked); }} className="accent-accent" />
                     <span>Show ended</span>
