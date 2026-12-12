@@ -385,7 +385,11 @@ test.describe('Digest', () => {
     // The fixture clock is Monday March 2: with two days of freshness lag the
     // newest settled day is Saturday February 28, in a week still running.
     await expect(periodHeading('W9 2026')).toBeVisible();
-    await expect(page.getByText('Through Sat, Feb 28: this week is still running.')).toBeVisible();
+    await expect(page.getByText(/^Through Sat, Feb 28: this week is still running, on track for about \$/)).toBeVisible();
+    // Its bar on the strip: spend so far, and dashed above it the day left.
+    const strip = page.getByLabel('Recent periods');
+    await expect(strip.getByRole('button', { name: /^W9 2026: .+ so far, on track for about / }).getByTestId('forecast-rest')).toBeVisible();
+    await expect(strip.getByTestId('forecast-rest')).toHaveCount(1);
     await expect(page.getByRole('heading', { name: /^Unusual days \(\d+\)$/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: /^Biggest movers \(\d+\)$/ })).toBeVisible();
     await expect(page.getByText(/^Against Feb 16 to Feb 21, by \$/)).toBeVisible();

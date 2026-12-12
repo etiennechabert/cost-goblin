@@ -57,7 +57,14 @@ describe('WhatChanged', () => {
     expect(screen.getByText('Mar 23 to Mar 29')).toBeDefined();
     expect(screen.getByText(/\+\$800\.00 \(\+7\.0%\)/)).toBeDefined();
     expect(screen.getByText(/vs Mar 16 to Mar 22/)).toBeDefined();
-    expect(screen.getByText('Through Fri, Mar 27: this week is still running.')).toBeDefined();
+    expect(screen.getByText('Through Fri, Mar 27: this week is still running, on track for about $16.3k.')).toBeDefined();
+    // The running week's bar: its spend so far, and dashed above it what the
+    // days left add. The weeks that are over have no dashed part.
+    const strip = screen.getByLabelText('Recent periods');
+    const running = within(strip).getByRole('button', { name: 'W13 2026: $12.3k so far, on track for about $16.3k' });
+    expect(within(running).getByTestId('forecast-rest')).toBeDefined();
+    expect(within(strip).getAllByTestId('forecast-rest')).toHaveLength(1);
+    expect(screen.getByText('Dashed: what the rest of the running week adds at its recent daily rate.')).toBeDefined();
 
     expect(screen.getByRole('heading', { name: 'Unusual days (3)' })).toBeDefined();
     // One event, seen under two dimensions, under one day.
@@ -87,6 +94,32 @@ describe('WhatChanged', () => {
     expect(api.digestRequests).toEqual([{ granularity: 'weekly', day: undefined, origin: 'what-changed' }]);
     expect(isDisabled(button('Next week'))).toBe(true);
     expect(isDisabled(button('Latest'))).toBe(true);
+  });
+
+  it('says a running week is still running without a forecast when there is none', async () => {
+    class NoForecastApi extends MockCostApi {
+      override getDigest(params: DigestParams): Promise<DigestResult> {
+        const digest = mockDigest(params);
+        return Promise.resolve({ ...digest, history: digest.history.map((p) => ({ ...p, forecast: null })) });
+      }
+    }
+    renderDigest({ api: new NoForecastApi() });
+    expect(await screen.findByText('Through Fri, Mar 27: this week is still running.')).toBeDefined();
+    expect(screen.queryByTestId('forecast-rest')).toBeNull();
+    expect(screen.queryByText(/^Dashed:/)).toBeNull();
+  });
+
+  it('draws no dashed part, and no legend for one, when the days left add nothing', async () => {
+    class FlatForecastApi extends MockCostApi {
+      override getDigest(params: DigestParams): Promise<DigestResult> {
+        const digest = mockDigest(params);
+        return Promise.resolve({ ...digest, history: digest.history.map((p) => ({ ...p, forecast: p.forecast === null ? null : p.total })) });
+      }
+    }
+    renderDigest({ api: new FlatForecastApi() });
+    expect(await screen.findByText('Through Fri, Mar 27: this week is still running, on track for about $12.3k.')).toBeDefined();
+    expect(screen.queryByTestId('forecast-rest')).toBeNull();
+    expect(screen.queryByText(/^Dashed:/)).toBeNull();
   });
 
   it('steps back and forth a week at a time, and back to the latest', async () => {
@@ -126,7 +159,7 @@ describe('WhatChanged', () => {
     await screen.findByText('$12.3k');
     const strip = screen.getByLabelText('Recent periods');
     expect(within(strip).getAllByRole('button')).toHaveLength(6);
-    expect(within(strip).getByRole('button', { name: 'W13 2026: $12.3k' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(strip).getByRole('button', { name: 'W13 2026: $12.3k so far, on track for about $16.3k' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(within(strip).getByRole('button', { name: 'W10 2026: $10.2k' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'W10 2026' })).toBeDefined();
     expect(api.digestRequests.at(-1)).toMatchObject({ day: '2026-03-02' });
@@ -140,7 +173,7 @@ describe('WhatChanged', () => {
     fireEvent.click(button('Monthly'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Mar 2026' })).toBeDefined();
     expect(api.digestRequests.at(-1)).toEqual({ granularity: 'monthly', day: undefined, origin: 'what-changed' });
-    expect(await screen.findByText('Through Fri, Mar 27: this month is still running.')).toBeDefined();
+    expect(await screen.findByText('Through Fri, Mar 27: this month is still running, on track for about $14.1k.')).toBeDefined();
     expect(screen.getByText(/Nothing|Against Feb 1 to Feb 28/)).toBeDefined();
 
     fireEvent.click(button('Previous month'));

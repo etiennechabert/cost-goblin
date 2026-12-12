@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDigest,
   comparablePrevious,
+  digestHistory,
   digestNotificationText,
   digestWindow,
   findMovers,
@@ -85,6 +86,46 @@ describe('digestWindow', () => {
     // The 30th of March has no counterpart in February.
     const march = digestWindow('monthly', asDateString('2026-03-30'), asDateString('2026-03-30'));
     expect(comparablePrevious(march, asDateString('2026-03-30'))).toEqual({ start: '2026-02-01', end: '2026-02-28' });
+  });
+});
+
+describe('digestHistory', () => {
+  // $100 a day from Monday November 16 (W47) through Thursday December 3,
+  // the newest day with data, in W49.
+  const days = daysOf({ start: asDateString('2026-11-16'), end: asDateString('2026-12-03') }).map((date) => ({ date, total: 100 }));
+  const range = { start: asDateString('2026-11-09'), end: asDateString('2026-12-03') };
+
+  it('sums each period from the first with data, and forecasts the one still running', () => {
+    const history = digestHistory({ days, range, granularity: 'weekly', newestDay: asDateString('2026-12-03') });
+    expect(history).toEqual([
+      { start: '2026-11-16', end: '2026-11-22', label: 'W47 2026', total: 700, forecast: null },
+      { start: '2026-11-23', end: '2026-11-29', label: 'W48 2026', total: 700, forecast: null },
+      // Four days in, three left at the week's run rate.
+      { start: '2026-11-30', end: '2026-12-06', label: 'W49 2026', total: 400, forecast: 700 },
+    ]);
+  });
+
+  it('forecasts a month from the days before it when it has just started', () => {
+    const history = digestHistory({ days, range, granularity: 'monthly', newestDay: asDateString('2026-12-03') });
+    expect(history.map((p) => [p.label, p.total, p.forecast])).toEqual([
+      ['Nov 2026', 1500, null],
+      ['Dec 2026', 300, 3100],
+    ]);
+  });
+
+  it('forecasts from the newest day with data, not from a newer settled day that has none', () => {
+    // Settled through Saturday, data through Thursday: Friday and Saturday
+    // are not days without spend, and the week has three days left.
+    const history = digestHistory({ days, range, granularity: 'weekly', newestDay: asDateString('2026-12-05') });
+    expect(history.at(-1)).toMatchObject({ label: 'W49 2026', total: 400, forecast: 700 });
+  });
+
+  it('keeps a period without data after the first as zero, and has nothing to show without data', () => {
+    const gap = days.filter((d) => d.date < '2026-11-23' || d.date > '2026-11-29');
+    expect(digestHistory({ days: gap, range, granularity: 'weekly', newestDay: asDateString('2026-12-03') }).map((p) => p.total)).toEqual([700, 0, 400]);
+    expect(digestHistory({ days: [], range, granularity: 'weekly', newestDay: null })).toEqual([]);
+    // No newest day, no forecast.
+    expect(digestHistory({ days, range, granularity: 'weekly', newestDay: null }).at(-1)?.forecast).toBeNull();
   });
 });
 

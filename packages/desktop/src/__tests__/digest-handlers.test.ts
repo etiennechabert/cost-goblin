@@ -121,6 +121,10 @@ describe('digest:get', () => {
     // The strip: the weeks that have data, this one last.
     expect(digest.history.at(-1)).toMatchObject({ start: '2026-02-23', label: 'W9 2026' });
     expect(digest.history[0]?.start).toBe('2025-12-29');
+    // The running week is forecast through Sunday; the weeks that are over aren't.
+    const running = digest.history.at(-1);
+    expect(running?.forecast ?? 0).toBeGreaterThan(running?.total ?? 0);
+    expect(digest.history.slice(0, -1).every((p) => p.forecast === null)).toBe(true);
     expect(digest.history.reduce((sum, p) => sum + p.total, 0)).toBeGreaterThan(digest.total);
   });
 

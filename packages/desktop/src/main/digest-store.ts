@@ -2,15 +2,14 @@ import {
   addDays,
   asDateString,
   asDimensionId,
-  asDollars,
   buildDigest,
   buildDigestScanQuery,
   DEFAULT_DIGEST_THRESHOLDS,
   DIGEST_LOOKBACK_DAYS,
+  digestHistory,
   digestScanColumn,
   digestWindow,
   findUnusualSpend,
-  formatPeriodLabel,
   freshnessCutoff,
   indexDigestScan,
   informativeDimensions,
@@ -20,7 +19,6 @@ import {
   parseJsonObject,
   periodEnd,
   periodStart,
-  periodStartsInRange,
   periodDaysKnown,
   readTierLastSync,
   RESOURCE_ROLLUP_KEY_COLUMNS,
@@ -400,21 +398,15 @@ export class DigestStore {
   }
 
   /** The strip's totals: the days of `range` that have data, summed by week
-   *  or month. Periods before the first one with data are left off. */
+   *  or month, with a forecast for the period still running. */
   private async periodTotals(ctx: ScanContext, range: DigestDayRange, granularity: DigestGranularity): Promise<DigestPeriodTotal[]> {
-    const totals = new Map<string, number>();
-    for (const row of await this.runScan(ctx, range, [])) {
-      const start = periodStart(asDateString(row.date), granularity);
-      totals.set(start, (totals.get(start) ?? 0) + row.cost);
-    }
-    if (totals.size === 0) return [];
-    const out: DigestPeriodTotal[] = [];
-    for (const start of periodStartsInRange(range, granularity)) {
-      const total = totals.get(start);
-      if (total === undefined && out.length === 0) continue;
-      out.push({ start, end: periodEnd(start, granularity), label: formatPeriodLabel(start, granularity), total: asDollars(total ?? 0) });
-    }
-    return out;
+    const rows = await this.runScan(ctx, range, []);
+    return digestHistory({
+      days: rows.map((row) => ({ date: row.date, total: row.cost })),
+      range,
+      granularity,
+      newestDay: ctx.coverage.newestDay,
+    });
   }
 
   async getDigest(params: DigestParams): Promise<DigestResult> {
