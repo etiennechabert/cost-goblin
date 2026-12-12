@@ -34,7 +34,8 @@ import { fillRangeBuckets } from '../lib/period-fill.js';
 import type { TableColumn } from '../lib/table-types.js';
 import { CoinRainLoader } from '../components/coin-rain-loader.js';
 import { DataTable } from '../components/data-table.js';
-import { DateRangePicker } from '../components/date-range-picker.js';
+import { DateRangePicker, lastNDaysRange } from '../components/date-range-picker.js';
+import { useHourlyConfigured } from '../hooks/use-hourly-configured.js';
 import type { Granularity } from '../components/date-range-picker.js';
 import { DimensionSelector } from '../components/dimension-selector.js';
 import { FilterBar } from '../components/filter-bar.js';
@@ -489,6 +490,25 @@ function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, on
   );
 }
 
+/** Commitments are bought and used by the hour, and a day's bar hides the
+ *  hours usage rose above them: say so while the charts are by the day or
+ *  coarser. `onSwitch` is null where no provider syncs the hourly files. */
+function HourlyNudge({ onSwitch }: Readonly<{ onSwitch: (() => void) | null }>) {
+  return (
+    <div role="note" aria-label="Hourly view" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-bg-secondary/50 px-4 py-2 text-xs text-text-secondary">
+      <span>
+        A commitment is an amount per hour. By the hour, the charts show when your usage rises above what the commitments cover, and when they sit idle.
+        {onSwitch === null && ' This workspace syncs no hourly data yet: add a provider\u2019s hourly export under Settings, Data & Sync.'}
+      </span>
+      {onSwitch !== null && (
+        <button type="button" onClick={onSwitch} className="rounded-md border border-border px-3 py-1 font-medium text-text-primary">
+          See the last 7 days by the hour
+        </button>
+      )}
+    </div>
+  );
+}
+
 const LINK = 'text-accent underline underline-offset-2';
 const AUTOPILOT_URL = 'https://github.com/etiennechabert/terraform-aws-sp-autopilot';
 
@@ -689,6 +709,8 @@ export function Commitments() {
   const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
   const [commitmentSorting, setCommitmentSorting] = useState<SortingState>([{ id: 'unused', desc: true }]);
 
+  const hourlyConfigured = useHourlyConfigured();
+
   const dimensionsQuery = useQuery(() => api.getDimensions(), [api], { urgent: true });
   const configQuery = useQuery(() => api.getConfig(), [api]);
   const dimensions = useMemo(
@@ -880,6 +902,10 @@ export function Commitments() {
           <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
             <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
             <TypeTable types={overview.byType} />
+
+            {granularity !== 'hourly' && (
+              <HourlyNudge onSwitch={hourlyConfigured ? () => { setDateRange(lastNDaysRange(7, lagDays)); setGranularity('hourly'); } : null} />
+            )}
 
             {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
             <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>

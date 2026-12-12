@@ -853,6 +853,31 @@ describe('Commitments', () => {
     });
   });
 
+  describe('the nudge toward the hourly view', () => {
+    it('offers the last 7 days by the hour where hourly data is synced, and goes once there', async () => {
+      const api = new HourlyApi();
+      const overview = vi.spyOn(api, 'queryCommitments');
+      const { user } = renderCommitments(api);
+      await loaded();
+      const note = screen.getByRole('note', { name: 'Hourly view' });
+      expect(note.textContent).toContain('A commitment is an amount per hour.');
+      expect(note.textContent).not.toContain('syncs no hourly data');
+      await user.click(await within(note).findByRole('button', { name: 'See the last 7 days by the hour' }));
+      await waitFor(() => {
+        expect(overview).toHaveBeenLastCalledWith({ dateRange: { start: '2026-03-11', end: '2026-03-18' }, granularity: 'hourly', filters: undefined, origin: 'commitments:overview' });
+      });
+      await waitFor(() => { expect(screen.queryByRole('note', { name: 'Hourly view' })).toBeNull(); });
+    });
+
+    it('says where to add hourly data where the workspace syncs none', async () => {
+      renderCommitments();
+      await loaded();
+      const note = screen.getByRole('note', { name: 'Hourly view' });
+      expect(note.textContent).toContain('This workspace syncs no hourly data yet: add a provider\u2019s hourly export under Settings, Data & Sync.');
+      expect(within(note).queryByRole('button')).toBeNull();
+    });
+  });
+
   it('points to SP Autopilot for buying savings plans, also where the period has none', async () => {
     renderCommitments();
     await loaded();
