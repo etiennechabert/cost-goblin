@@ -1034,8 +1034,8 @@ export function Commitments() {
 
             {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
             <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
-              <SegmentBarChart title={charts.coverageTitle} series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
-              <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
+              <SegmentBarChart title={charts.coverageTitle} series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} totalLabel="Total usage" />
+              <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} totalLabel="Total cost" />
             </div>
 
             <section aria-labelledby="commitments-coverage-heading" className="rounded-xl border border-border bg-bg-secondary/30">
