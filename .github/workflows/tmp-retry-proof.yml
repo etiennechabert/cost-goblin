@@ -1,0 +1,146 @@
+# TEMPORARY: proves release.yml's artifact retry chain on a real runner. Removed
+# before this branch is merged.
+name: tmp retry proof
+
+on:
+  push:
+    branches:
+      - claude/project-thread-h7pjo1
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    env:
+      DIST_FILES: |
+        dist/*.dmg
+        dist/*.dmg.blockmap
+        dist/*.exe
+        dist/latest*.yml
+    steps:
+      # No dist/ yet, so the first attempt fails the way a network error would:
+      # the step ends in failure and the job goes on.
+      - name: Upload dist artifact
+        id: upload
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 1
+          path: ${{ env.DIST_FILES }}
+
+      - name: Wait before the second upload attempt
+        if: steps.upload.outcome == 'failure'
+        shell: bash
+        run: |
+          sleep 5
+          mkdir -p dist
+          echo dmg > dist/app.dmg
+          echo map > dist/app.dmg.blockmap
+          echo yml > dist/latest-mac.yml
+
+      - name: Upload dist artifact (second attempt)
+        id: upload-retry
+        if: steps.upload.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+          path: ${{ env.DIST_FILES }}
+
+      - name: Wait before the last upload attempt
+        if: steps.upload-retry.outcome == 'failure'
+        shell: bash
+        run: sleep 5
+
+      - name: Upload dist artifact (last attempt)
+        if: steps.upload-retry.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+          path: ${{ env.DIST_FILES }}
+
+  # All three attempts fail: the job must fail, on the last one.
+  build-fails:
+    runs-on: ubuntu-latest
+    env:
+      DIST_FILES: |
+        dist/*.dmg
+    steps:
+      - name: Upload dist artifact
+        id: upload
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-never
+          if-no-files-found: error
+          path: ${{ env.DIST_FILES }}
+      - name: Upload dist artifact (second attempt)
+        id: upload-retry
+        if: steps.upload.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-never
+          if-no-files-found: error
+          overwrite: true
+          path: ${{ env.DIST_FILES }}
+      - name: Upload dist artifact (last attempt)
+        if: steps.upload-retry.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-never
+          if-no-files-found: error
+          overwrite: true
+          path: ${{ env.DIST_FILES }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all dist artifacts
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      - name: Clear the failed download and wait before the second attempt
+        if: steps.download.outcome == 'failure'
+        run: rm -rf artifacts && sleep 30
+
+      - name: Download all dist artifacts (second attempt)
+        id: download-retry
+        if: steps.download.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      - name: Clear the failed download and wait before the last attempt
+        if: steps.download-retry.outcome == 'failure'
+        run: rm -rf artifacts && sleep 90
+
+      - name: Download all dist artifacts (last attempt)
+        if: steps.download-retry.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      - name: Show what arrived
+        run: |
+          set -euo pipefail
+          find artifacts -type f | sort
+          test "$(find artifacts -type f | wc -l)" -eq 9
