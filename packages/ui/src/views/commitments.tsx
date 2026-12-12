@@ -607,10 +607,10 @@ export function Commitments() {
           <TypeTable types={overview.byType} />
 
           <div className="flex flex-col gap-1.5">
-            <div role="group" aria-labelledby="commitments-filters-label" className="flex flex-wrap items-center gap-3">
-              <span id="commitments-filters-label" className="text-xs font-medium text-text-secondary">Filter usage</span>
+            <fieldset className="min-w-0">
+              <legend className="mb-2 text-xs font-medium text-text-secondary">Filter usage</legend>
               <FilterBar dimensions={dimensions} filters={filters} onFilterChange={setFilters} getFilterValues={getFilterValues} />
-            </div>
+            </fieldset>
             {filtered && (
               <p className="text-xs text-text-muted">
                 The eligible usage chart and the coverage table show the usage these filters keep.{filteredUsageSummary(usage)}

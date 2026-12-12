@@ -118,8 +118,9 @@ function usageScope(filters: FilterMap | undefined, opts: CommitmentQueryOptions
     if (values === undefined || values.length === 0) continue;
     for (const tag of tagOf(resolveField(asDimensionId(id), opts.dimensions))) tags.add(tag);
   }
+  const every = clauses.map(c => `(${c})`).join(' AND ');
   // A tag the resource lacks is NULL, and so is a comparison with it.
-  return { tags: [...tags], condition: `COALESCE(${clauses.map(c => `(${c})`).join(' AND ')}, FALSE)` };
+  return { tags: [...tags], condition: `COALESCE(${every}, FALSE)` };
 }
 
 /** The CTEs the coverage split is cut from: `usage` (the commitment usage rows
@@ -571,7 +572,8 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
   const group = resolveField(params.groupBy, opts.dimensions);
   const qb = new QueryBuilder();
   const scope = usageScope(params.filters, opts, qb);
-  const lead = `${groupValueSql(group)} AS entity${scope.condition === null ? '' : `, ${scope.condition} AS in_scope`}`;
+  const entity = `${groupValueSql(group)} AS entity`;
+  const lead = scope.condition === null ? entity : `${entity}, ${scope.condition} AS in_scope`;
   const tags = [...new Set([...tagOf(group), ...scope.tags])];
   const source = commitmentSource(params.dateRange, opts, tags, namesShortDescription([lead]));
   if (source === null) return null;
@@ -584,8 +586,8 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS covered_cost,
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost,
       CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
-    FROM eligible${scope.condition === null ? '' : `
-    WHERE in_scope`}
+    FROM eligible
+    ${scope.condition === null ? '' : 'WHERE in_scope'}
     GROUP BY entity
     ORDER BY SUM(contracted_cost) DESC, entity
     LIMIT ${limit}
