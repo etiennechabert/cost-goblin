@@ -481,23 +481,26 @@ function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, on
       <FilterBar dimensions={dimensions} filters={filters} onFilterChange={onFilterChange} getFilterValues={getFilterValues} />
       {hasFilter(filters) && (
         <p className="text-xs text-text-muted">
-          Every figure below is of the usage these filters keep. A commitment&apos;s unused cost counts by the share of its use that matches, and the commitments listed are those with such a share, each with its whole figures.
+          Every figure below is of the usage these filters keep. Unused cost and utilization are then estimates: a bill does not say which usage an idle commitment was bought for, so each commitment&apos;s unused cost is split by the share of its use that matches. The commitments listed are those with such a share, each with its whole figures.
+          {' '}For the coverage and utilization AWS itself reports per savings plan type, see <a href={AUTOPILOT_URL} target="_blank" rel="noopener noreferrer" className={LINK}>SP Autopilot</a>.
         </p>
       )}
     </fieldset>
   );
 }
 
+const LINK = 'text-accent underline underline-offset-2';
+const AUTOPILOT_URL = 'https://github.com/etiennechabert/terraform-aws-sp-autopilot';
+
 /** Where to go from reading commitments to buying them. */
 function AutopilotPointer() {
-  const link = 'text-accent underline underline-offset-2';
   return (
     <aside aria-label="SP Autopilot" className="rounded-xl border border-border bg-bg-secondary/30 px-5 py-3 text-xs text-text-secondary">
       <p className="text-sm font-medium text-text-primary">Buying savings plans without the upkeep</p>
       <p className="mt-1">
-        SP Autopilot is an open-source Terraform module by CostGoblin&apos;s author. It buys Compute, Database and SageMaker savings plans in small steps toward the coverage you set, with a review window before each purchase.
-        {' '}<a href="https://github.com/etiennechabert/terraform-aws-sp-autopilot" target="_blank" rel="noopener noreferrer" className={link}>SP Autopilot on GitHub</a>
-        {' · '}<a href="https://etiennechabert.github.io/terraform-aws-sp-autopilot/" target="_blank" rel="noopener noreferrer" className={link}>Try its simulator</a>
+        SP Autopilot is an open-source Terraform module by CostGoblin&apos;s author. It buys Compute, Database and SageMaker savings plans in small steps toward the coverage you set, with a review window before each purchase. Its reports take coverage and utilization per plan type from AWS Cost Explorer, where this page can only estimate them from the bill once a filter is on.
+        {' '}<a href={AUTOPILOT_URL} target="_blank" rel="noopener noreferrer" className={LINK}>SP Autopilot on GitHub</a>
+        {' · '}<a href="https://etiennechabert.github.io/terraform-aws-sp-autopilot/" target="_blank" rel="noopener noreferrer" className={LINK}>Try its simulator</a>
       </p>
     </aside>
   );
@@ -534,7 +537,7 @@ function Methodology() {
         </div>
         <div>
           <dt className="font-medium text-text-primary">Filters</dt>
-          <dd>A filter keeps the usage it matches: its covered and on-demand cost, and the commitment cost that paid for it. Unused commitment is no one&apos;s usage, so each commitment&apos;s unused cost counts by the share of its use that matches, and its utilization is the same under any filter. One that paid for nothing counts whole where its own line matches. Which usage is eligible is still decided over every commitment of the period.</dd>
+          <dd>A filter keeps the usage it matches: its covered and on-demand cost, and the commitment cost that paid for it. Unused commitment is no one&apos;s usage, so each commitment&apos;s unused cost counts by the share of its use that matches, and its utilization is the same under any filter. That is an estimate: the bill does not say which usage an idle commitment was bought for. One that paid for nothing counts whole where its own line matches. Which usage is eligible is still decided over every commitment of the period.</dd>
         </div>
         <div>
           <dt className="font-medium text-text-primary">Savings plan filters</dt>

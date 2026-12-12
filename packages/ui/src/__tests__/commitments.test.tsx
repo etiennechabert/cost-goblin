@@ -494,6 +494,9 @@ describe('Commitments', () => {
       expect(screen.getByText(/Those that paid for the usage the filters keep, with their whole figures\./)).toBeDefined();
       expect(within(filterRow()).getByRole('button', { name: `Service: ${RDS}` })).toBeDefined();
       expect(within(filterRow()).getByText(/Every figure below is of the usage these filters keep/)).toBeDefined();
+      // The split of unused cost is an estimate, and the note says where AWS's own figures are.
+      expect(within(filterRow()).getByText(/Unused cost and utilization are then estimates/)).toBeDefined();
+      expect(within(filterRow()).getByRole('link', { name: 'SP Autopilot' }).getAttribute('href')).toBe('https://github.com/etiennechabert/terraform-aws-sp-autopilot');
       await waitFor(() => { expect(within(section).queryByText(EC2)).toBeNull(); });
       // The queries of the filters before are stopped: once, for the one change.
       expect(cancel).toHaveBeenCalledOnce();
