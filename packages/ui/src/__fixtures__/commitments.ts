@@ -1,5 +1,5 @@
 import { asDateString, asDollars, asEntityRef } from '@costgoblin/core/browser';
-import type { CommitmentCoverageResult, CommitmentRow, CommitmentsResult, DateRange, Granularity } from '@costgoblin/core/browser';
+import type { CommitmentCoverageResult, CommitmentRow, CommitmentUsageResult, CommitmentsResult, DateRange, FilterMap, Granularity } from '@costgoblin/core/browser';
 
 /** A savings plan with an unused part and a fully used reservation, over two
  *  days. The totals are round on purpose: 74.0% coverage, 90.0% utilization. */
@@ -83,18 +83,39 @@ export function mockCommitmentsResult(dateRange: DateRange, granularity?: Granul
   };
 }
 
-export function mockCommitmentCoverageResult(dateRange: DateRange, groupBy: string): CommitmentCoverageResult {
+/** A filter on the dimension the split is by keeps the entities it lists;
+ *  one on another dimension keeps them all. */
+export function mockCommitmentCoverageResult(dateRange: DateRange, groupBy: string, filters: FilterMap = {}): CommitmentCoverageResult {
   // One set of numbers under entity names that say which split was asked for.
   const names = groupBy === 'service'
     ? ['Amazon Elastic Compute Cloud', 'Amazon Relational Database Service', '']
     : [`${groupBy}-a`, `${groupBy}-b`, ''];
   const sums: readonly (readonly [used: number, covered: number, uncovered: number])[] = [[5000, 9000, 3000], [4000, 5800, 2000], [0, 0, 200]];
-  return {
-    dateRange,
-    entityCount: names.length,
-    rows: names.map((name, i) => {
+  const kept = Object.entries(filters).find(([id, values]) => id === groupBy && values !== undefined && values.length > 0)?.[1];
+  const rows = names
+    .map((name, i) => {
       const [used, covered, uncovered] = sums[i] ?? [0, 0, 0];
       return { entity: asEntityRef(name), usedCost: asDollars(used), coveredOnDemandCost: asDollars(covered), uncoveredOnDemandCost: asDollars(uncovered) };
-    }),
+    })
+    .filter(row => kept === undefined || kept.some(value => String(value) === String(row.entity)));
+  return { dateRange, entityCount: rows.length, rows };
+}
+
+/** The usage a filter keeps: the reservation's part of each bucket of
+ *  `mockCommitmentsResult`, whatever the filter. With none, all of it. */
+export function mockCommitmentUsageResult(dateRange: DateRange, granularity: Granularity | undefined, filters: FilterMap): CommitmentUsageResult {
+  const whole = mockCommitmentsResult(dateRange, granularity);
+  const filtered = Object.values(filters).some(values => values !== undefined && values.length > 0);
+  const series = whole.series.map(p => (filtered
+    ? { date: p.date, usedCost: asDollars(2000), coveredOnDemandCost: asDollars(2900), uncoveredOnDemandCost: asDollars(1000), coveredByType: { Reservation: asDollars(2900) } }
+    : { date: p.date, usedCost: p.usedCost, coveredOnDemandCost: p.coveredOnDemandCost, uncoveredOnDemandCost: p.uncoveredOnDemandCost, coveredByType: p.coveredByType }));
+  return {
+    dateRange,
+    totals: {
+      usedCost: asDollars(series.reduce((sum, p) => sum + p.usedCost, 0)),
+      coveredOnDemandCost: asDollars(series.reduce((sum, p) => sum + p.coveredOnDemandCost, 0)),
+      uncoveredOnDemandCost: asDollars(series.reduce((sum, p) => sum + p.uncoveredOnDemandCost, 0)),
+    },
+    series,
   };
 }

@@ -187,3 +187,85 @@ describe('query:commitment-coverage', () => {
     await expect(h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'nope' })).rejects.toThrow(/Unknown dimension/);
   });
 });
+
+describe('query:commitment-usage', () => {
+  const USAGE_SUMS = ['usedCost', 'coveredOnDemandCost', 'uncoveredOnDemandCost'] as const;
+
+  it('reads, with no filter, the usage figures of query:commitments, by the day and by the hour', async () => {
+    const h = await queryApp();
+    const week = { start: '2026-02-22', end: '2026-02-28' };
+    for (const granularity of ['daily', 'hourly']) {
+      const whole = await h.ipc.invoke('query:commitments', { dateRange: week, granularity });
+      const before = queryStatements(h.db).length;
+      const usage = await h.ipc.invoke('query:commitment-usage', { dateRange: week, granularity, filters: {} });
+      expect(at(usage, 'dateRange')).toEqual(week);
+      for (const sum of USAGE_SUMS) expect(num(at(usage, 'totals', sum))).toBeCloseTo(num(at(whole, 'totals', sum)), 6);
+      expect(at(usage, 'totals', 'unusedCost')).toBeUndefined();
+      // Its buckets are those of the whole series that have usage: an hour
+      // with unused commitment alone is none of them.
+      const withUsage = list(at(whole, 'series')).filter(p => num(at(p, 'usedCost')) !== 0 || num(at(p, 'uncoveredOnDemandCost')) !== 0);
+      expect(withUsage.length).toBeGreaterThan(0);
+      expect(list(at(usage, 'series')).map(p => at(p, 'date'))).toEqual(withUsage.map(p => at(p, 'date')));
+      const [sql, ...others] = queryStatements(h.db).slice(before);
+      expect(sql).toContain(`/raw/${granularity}-2026-02/`);
+      expect(others).toEqual([]);
+    }
+  });
+
+  it('keeps the usage a filter matches: each entity of the coverage split, by its own figures', async () => {
+    const h = await queryApp();
+    for (const dimension of ['service', 'region', 'tag_team']) {
+      const rows = list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: dimension }), 'rows'));
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows.slice(0, 3)) {
+        const usage = await h.ipc.invoke('query:commitment-usage', { dateRange: FEBRUARY, filters: { [dimension]: [str(at(row, 'entity'))] } });
+        for (const sum of USAGE_SUMS) expect(num(at(usage, 'totals', sum))).toBeCloseTo(num(at(row, sum)), 6);
+        const series = list(at(usage, 'series'));
+        expect(series.reduce<number>((total, p) => total + num(at(p, 'uncoveredOnDemandCost')), 0)).toBeCloseTo(num(at(row, 'uncoveredOnDemandCost')), 6);
+      }
+    }
+  });
+
+  it('filters the coverage split by another dimension, and takes an account by its name', async () => {
+    const h = await queryApp();
+    const byAccount = list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'account' }), 'rows'));
+    const first = byAccount[0];
+    if (first === undefined) throw new Error('expected an account with eligible usage');
+    const id = str(at(first, 'entity'));
+    await writeFile(join(h.ws.stateDir, 'org-accounts.json'), JSON.stringify({
+      orgId: 'o-1',
+      syncedAt: '2026-02-20T00:00:00Z',
+      accounts: [{ id, name: 'Named Account', ouPath: '/Root', tags: {} }],
+    }));
+    h.app.state.accountMap = null;
+    h.app.state.accountReverseMap = null;
+    const filters = { account: ['Named Account'] };
+    const byService = list(at(await h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', filters }), 'rows'));
+    const usage = await h.ipc.invoke('query:commitment-usage', { dateRange: FEBRUARY, filters });
+    for (const sum of USAGE_SUMS) {
+      expect(num(at(usage, 'totals', sum))).toBeCloseTo(num(at(first, sum)), 6);
+      expect(byService.reduce<number>((total, r) => total + num(at(r, sum)), 0)).toBeCloseTo(num(at(first, sum)), 6);
+    }
+    expect(num(at(first, 'coveredOnDemandCost')) + num(at(first, 'uncoveredOnDemandCost'))).toBeGreaterThan(0);
+  });
+
+  it('caps the range at the freshness lag, and answers nothing without querying where nothing is left', async () => {
+    const h = await queryApp({ data: 'synthetic' });
+    await setCostScopeLag(h.ws, 7);
+    const capped = await h.ipc.invoke('query:commitment-usage', { dateRange: FEBRUARY, filters: {} });
+    expect(at(capped, 'dateRange')).toEqual({ start: '2026-02-01', end: '2026-02-22' });
+    expect(list(at(capped, 'series'))).toHaveLength(22);
+    const before = queryStatements(h.db).length;
+    const empty = { totals: { usedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 }, series: [] };
+    const withinLag = { start: '2026-02-25', end: '2026-02-28' };
+    expect(await h.ipc.invoke('query:commitment-usage', { dateRange: withinLag, filters: { service: ['x'] } })).toEqual({ dateRange: withinLag, ...empty });
+    expect(await h.ipc.invoke('query:commitment-usage', { dateRange: NO_DATA, filters: { service: ['x'] } })).toEqual({ dateRange: NO_DATA, ...empty });
+    expect(queryStatements(h.db)).toHaveLength(before);
+  });
+
+  it('refuses a filter on a dimension that is not configured', async () => {
+    const h = await queryApp();
+    await expect(h.ipc.invoke('query:commitment-usage', { dateRange: FEBRUARY, filters: { nope: ['a'] } })).rejects.toThrow(/Unknown dimension/);
+    await expect(h.ipc.invoke('query:commitment-coverage', { dateRange: FEBRUARY, groupBy: 'service', filters: { nope: ['a'] } })).rejects.toThrow(/Unknown dimension/);
+  });
+});

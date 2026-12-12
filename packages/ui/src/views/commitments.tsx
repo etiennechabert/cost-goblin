@@ -5,11 +5,15 @@ import type {
   CommitmentSeriesPoint,
   CommitmentTotals,
   CommitmentTypeTotals,
+  CommitmentUsagePoint,
+  CommitmentUsageResult,
   CommitmentsResult,
   Dimension,
   DimensionId,
+  FilterMap,
+  QueryState,
 } from '@costgoblin/core/browser';
-import { EMPTY_COMMITMENT_TOTALS, asDateString, asDimensionId, commitmentMetrics, commitmentOptionLabel } from '@costgoblin/core/browser';
+import { EMPTY_COMMITMENT_TOTALS, asDateString, asDimensionId, asTagValue, commitmentMetrics, commitmentOptionLabel } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useSeriesColors } from '../hooks/use-palette.js';
@@ -24,6 +28,7 @@ import { DataTable } from '../components/data-table.js';
 import { DateRangePicker } from '../components/date-range-picker.js';
 import type { Granularity } from '../components/date-range-picker.js';
 import { DimensionSelector } from '../components/dimension-selector.js';
+import { FilterBar } from '../components/filter-bar.js';
 import { formatDate, formatDollars, formatShare } from '../components/format.js';
 import { SegmentBarChart } from '../components/segment-bar-chart.js';
 import type { SegmentBar, SegmentSeries } from '../components/segment-bar-chart.js';
@@ -164,18 +169,41 @@ const USE_SERIES: readonly SegmentSeries[] = [
   { key: 'unused', label: 'Unused', color: 'var(--color-negative)' },
 ];
 
+const COVERAGE_CHART_TITLE = 'Eligible usage, at on-demand cost';
+
 function emptyPoint(date: string): CommitmentSeriesPoint {
   return { date: asDateString(date), ...EMPTY_COMMITMENT_TOTALS, coveredByType: {} };
 }
 
+/** The covered share of a bucket's eligible usage; null with none to cover. */
+function usageCoverage(p: Pick<CommitmentUsagePoint, 'coveredOnDemandCost' | 'uncoveredOnDemandCost'>): number | null {
+  const eligible = p.coveredOnDemandCost + p.uncoveredOnDemandCost;
+  return eligible > 0 ? p.coveredOnDemandCost / eligible : null;
+}
+
+function coverageBar(date: string, p: CommitmentUsagePoint | undefined): SegmentBar {
+  if (p === undefined) return { date, values: { [ON_DEMAND_KEY]: 0 }, note: `Coverage ${NO_RATE}` };
+  return {
+    date,
+    values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost },
+    note: `Coverage ${rate(usageCoverage(p))}`,
+  };
+}
+
+/** The charts of `result`. `usage` is the eligible usage a filter keeps, null
+ *  for all of it: the coverage bars are then its buckets, on the axis of the
+ *  whole result's so the two charts stay bar for bar. */
 function buildCharts(
   result: CommitmentsResult,
+  usage: CommitmentUsageResult | null,
   typeColor: SeriesColors,
   range: { readonly start: string; readonly end: string },
   granularity: Granularity,
 ): Charts {
   // The types are series like any dashboard's, colored by name; the on-demand
   // part and the used/unused split are roles, with a color for what they mean.
+  // Under a filter the legend keeps every type of the period, in its color:
+  // a type the filter leaves nothing of reads as an empty part, not a recolor.
   const coverageSeries: SegmentSeries[] = [
     ...result.byType.map((t): SegmentSeries => ({ key: t.type, label: `Covered: ${t.type}`, color: typeColor(t.type) })),
     { key: ON_DEMAND_KEY, label: 'On demand', color: ON_DEMAND_COLOR },
@@ -186,11 +214,8 @@ function buildCharts(
   // are left as read, as on the cost pages: the hourly files have usage in
   // every hour they hold.
   const points = fillRangeBuckets(result.series, range, granularity, emptyPoint);
-  const coverageBars = points.map((p): SegmentBar => ({
-    date: p.date,
-    values: { ...p.coveredByType, [ON_DEMAND_KEY]: p.uncoveredOnDemandCost },
-    note: `Coverage ${rate(commitmentMetrics(p).coverage)}`,
-  }));
+  const filtered = usage === null ? null : new Map(usage.series.map(p => [p.date, p]));
+  const coverageBars = points.map(p => coverageBar(p.date, filtered === null ? p : filtered.get(p.date)));
   const useBars = points.map((p): SegmentBar => ({
     date: p.date,
     values: { used: p.usedCost, unused: p.unusedCost },
@@ -228,9 +253,13 @@ function rateCell(v: unknown): string {
   return typeof v === 'number' ? formatShare(v) : NO_RATE;
 }
 
-function coverageColumns(dimensionLabel: string): readonly TableColumn<CoverageView>[] {
+const ENTITY_COLUMN = 'entity';
+
+function coverageColumns(dimensionLabel: string, dimensionId: DimensionId | null): readonly TableColumn<CoverageView>[] {
   return [
-    { id: 'entity', header: dimensionLabel, accessorFn: r => r.entity, cell: v => (v === '' ? EMPTY_VALUE_LABEL : String(v)), truncate: true },
+    // A name is a button that adds it to the usage filters, the group with no
+    // value included.
+    { id: ENTITY_COLUMN, header: dimensionLabel, accessorFn: r => r.entity, cell: v => (v === '' ? EMPTY_VALUE_LABEL : String(v)), truncate: true, dimId: dimensionId, clickable: true, emptyLabel: EMPTY_VALUE_LABEL },
     { id: 'eligible', header: 'Eligible usage', align: 'right', mono: true, accessorFn: r => r.eligible, cell: dollarsCell },
     { id: 'covered', header: 'Covered', align: 'right', mono: true, accessorFn: r => r.covered, cell: dollarsCell },
     { id: 'onDemand', header: 'On demand', align: 'right', mono: true, accessorFn: r => r.onDemand, cell: dollarsCell },
@@ -356,11 +385,41 @@ function defaultGroupBy(dimensions: readonly Dimension[]): DimensionId | null {
   return ids.find(id => id === 'service') ?? ids[0] ?? null;
 }
 
+function hasFilter(filters: FilterMap): boolean {
+  return Object.values(filters).some(values => values !== undefined && values.length > 0);
+}
+
+/** What the filters keep, for the line under them: the eligible usage and
+ *  its covered share once the filtered series is in. */
+function filteredUsageSummary(usage: CommitmentUsageResult | null): string {
+  if (usage === null) return '';
+  const eligible = usage.totals.coveredOnDemandCost + usage.totals.uncoveredOnDemandCost;
+  return ` ${formatDollars(eligible)} of eligible usage matches, ${rate(usageCoverage(usage.totals))} of it covered.`;
+}
+
+/** The usage chart's card while its filtered series is not in: loading, or
+ *  failed with `error`. */
+function UsageChartPending({ error }: Readonly<{ error: string | null }>) {
+  return (
+    <section aria-label={COVERAGE_CHART_TITLE} aria-busy={error === null} className="flex flex-col rounded-xl border border-border bg-bg-secondary/50 px-5 py-4">
+      <h3 className="mb-3 text-sm font-medium text-text-secondary">{COVERAGE_CHART_TITLE}</h3>
+      {error === null ? <CoinRainLoader height={220} count={6} /> : <ErrorBox message={error} />}
+    </section>
+  );
+}
+
+/** The filtered usage a settled query holds, null while it has none. */
+function settledUsage(query: QueryState<CommitmentUsageResult | null>): CommitmentUsageResult | null {
+  return query.status === 'success' ? query.data : null;
+}
+
 export function Commitments() {
   const api = useCostApi();
   const { lagDays, dateRange, setDateRange } = useViewDateRange();
   const [granularity, setGranularity] = useState<Granularity>('daily');
   const [pickedGroupBy, setPickedGroupBy] = useState<DimensionId | null>(null);
+  // Filters on the usage: the eligible usage chart and the coverage split.
+  const [filters, setFilters] = useState<FilterMap>({});
   const [unusedOnly, setUnusedOnly] = useState(false);
   const [hideEnded, setHideEnded] = useState(false);
   const [coverageSorting, setCoverageSorting] = useState<SortingState>([{ id: 'eligible', desc: true }]);
@@ -396,11 +455,48 @@ export function Commitments() {
     () => api.queryCommitments({ dateRange: { start: dateRange.start, end: dateRange.end }, granularity, origin: 'commitments:overview' }),
     [dateRange.start, dateRange.end, granularity, api],
   );
+  const filtered = hasFilter(filters);
+  // The filters by value: the object is new on every change, also one that
+  // leaves the same filters.
+  const filterKey = filtered ? JSON.stringify(Object.entries(filters).sort(([a], [b]) => a.localeCompare(b))) : '';
   const coverageQuery = useQuery(
     () => (groupBy === null
       ? Promise.resolve(null)
-      : api.queryCommitmentCoverage({ dateRange: { start: dateRange.start, end: dateRange.end }, groupBy, origin: `commitments:coverage:${groupBy}` })),
-    [dateRange.start, dateRange.end, groupBy, api],
+      : api.queryCommitmentCoverage({
+        dateRange: { start: dateRange.start, end: dateRange.end },
+        groupBy,
+        filters: filtered ? filters : undefined,
+        origin: `commitments:coverage:${groupBy}`,
+      })),
+    [dateRange.start, dateRange.end, groupBy, filterKey, api],
+  );
+  // With no filter the usage chart is drawn from the overview, which reads
+  // the same usage in its one pass.
+  const usageQuery = useQuery(
+    () => (filtered
+      ? api.queryCommitmentUsage({ dateRange: { start: dateRange.start, end: dateRange.end }, granularity, filters, origin: 'commitments:usage' })
+      : Promise.resolve(null)),
+    [dateRange.start, dateRange.end, granularity, filterKey, api],
+  );
+  const usage = filtered ? settledUsage(usageQuery) : null;
+
+  const getFilterValues = useCallback(
+    // A dimension's values are its entities with eligible usage, under the
+    // other filters: the coverage split by it, each with that usage.
+    async (dimensionId: DimensionId, current: FilterMap) => {
+      const split = await api.queryCommitmentCoverage({
+        dateRange: { start: dateRange.start, end: dateRange.end },
+        groupBy: dimensionId,
+        filters: hasFilter(current) ? current : undefined,
+        origin: `commitments:filter:${dimensionId}`,
+      });
+      return split.rows.map(row => ({
+        value: row.entity,
+        label: row.entity === '' ? EMPTY_VALUE_LABEL : row.entity,
+        count: row.coveredOnDemandCost + row.uncoveredOnDemandCost,
+      }));
+    },
+    [api, dateRange.start, dateRange.end],
   );
 
   const overview = overviewQuery.status === 'success' ? overviewQuery.data : null;
@@ -410,8 +506,8 @@ export function Commitments() {
   );
   const typeColor = useSeriesColors(typeSeries);
   const charts = useMemo(
-    () => (overview === null ? null : buildCharts(overview, typeColor, { start: dateRange.start, end: dateRange.end }, granularity)),
-    [overview, typeColor, dateRange.start, dateRange.end, granularity],
+    () => (overview === null ? null : buildCharts(overview, usage, typeColor, { start: dateRange.start, end: dateRange.end }, granularity)),
+    [overview, usage, typeColor, dateRange.start, dateRange.end, granularity],
   );
   const commitments = useMemo(
     () => (overview === null ? [] : overview.commitments.map(row => toCommitmentView(row, overview.dateRange.end))),
@@ -434,7 +530,15 @@ export function Commitments() {
   const unusedCountCapped = listCapped && lastListed !== undefined && hasUnused(lastListed);
 
   const groupLabel = dimensions.find(d => getDimensionId(d) === groupBy)?.label ?? 'Group';
-  const coverageCols = useMemo(() => coverageColumns(groupLabel), [groupLabel]);
+  const coverageCols = useMemo(() => coverageColumns(groupLabel, groupBy), [groupLabel, groupBy]);
+  const addCoverageFilter = useCallback((_row: CoverageView, columnId: string, value: unknown) => {
+    if (columnId !== ENTITY_COLUMN || groupBy === null || typeof value !== 'string') return;
+    const picked = asTagValue(value);
+    setFilters((prev) => {
+      const values = prev[groupBy] ?? [];
+      return values.includes(picked) ? prev : { ...prev, [groupBy]: [...values, picked] };
+    });
+  }, [groupBy]);
   const coverageRows = useMemo(
     () => (coverageQuery.status === 'success' && coverageQuery.data !== null ? coverageQuery.data.rows.map(toCoverageView) : []),
     [coverageQuery],
@@ -476,9 +580,24 @@ export function Commitments() {
           <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} />
           <TypeTable types={overview.byType} />
 
+          <div className="flex flex-col gap-1.5">
+            <div role="group" aria-labelledby="commitments-filters-label" className="flex flex-wrap items-center gap-3">
+              <span id="commitments-filters-label" className="text-xs font-medium text-text-secondary">Filter usage</span>
+              <FilterBar dimensions={dimensions} filters={filters} onFilterChange={setFilters} getFilterValues={getFilterValues} />
+            </div>
+            {filtered && (
+              <p className="text-xs text-text-muted">
+                The eligible usage chart and the coverage table show the usage these filters keep.{filteredUsageSummary(usage)}
+                {' '}Commitment cost, the figures above and the list of commitments stay whole: unused commitment is not usage, so no filter can place it.
+              </p>
+            )}
+          </div>
+
           {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}
           <div className={`grid grid-cols-1 gap-4 ${granularity === 'hourly' ? '' : 'xl:grid-cols-2'}`}>
-            <SegmentBarChart title="Eligible usage, at on-demand cost" series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />
+            {filtered && usage === null
+              ? <UsageChartPending error={usageQuery.status === 'error' ? usageQuery.error.message : null} />
+              : <SegmentBarChart title={COVERAGE_CHART_TITLE} series={charts.coverageSeries} bars={charts.coverageBars} granularity={granularity} />}
             <SegmentBarChart title="Commitment cost" series={USE_SERIES} bars={charts.useBars} granularity={granularity} />
           </div>
 
@@ -487,7 +606,7 @@ export function Commitments() {
               <div>
                 <h2 id="commitments-coverage-heading" className="text-sm font-medium text-text-primary">Coverage by {groupLabel.toLowerCase()}</h2>
                 <p className="text-xs text-text-muted">
-                  Where the eligible usage ran, and how much of it a commitment covered.
+                  Where the eligible usage ran, and how much of it a commitment covered. A name filters the usage to it.
                   {coverageCount > coverageRows.length && ` The ${coverageRows.length.toLocaleString()} with the most eligible usage, of ${coverageCount.toLocaleString()}.`}
                 </p>
               </div>
@@ -501,9 +620,10 @@ export function Commitments() {
                 columns={coverageCols}
                 sorting={coverageSorting}
                 onSortingChange={setCoverageSorting}
+                onCellClick={addCoverageFilter}
                 loading={coverageQuery.status === 'loading' || coverageQuery.status === 'idle'}
                 error={coverageQuery.status === 'error' ? coverageQuery.error.message : null}
-                emptyMessage="No eligible usage in this period."
+                emptyMessage={filtered ? 'No eligible usage matches these filters.' : 'No eligible usage in this period.'}
                 height={320}
                 fitRows
                 totalRows={coverageCount}
@@ -581,6 +701,10 @@ export function Commitments() {
               <div>
                 <dt className="font-medium text-text-primary">Eligible usage</dt>
                 <dd>Usage a commitment covered, plus on-demand usage of the same service, operation and pricing unit as usage one covered in the period. Spot usage is left out.</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-text-primary">Filters</dt>
+                <dd>A filter keeps the usage it matches, covered and on demand, in the eligible usage chart and the coverage table. Which usage is eligible is still decided over every commitment of the period, so a filter changes no coverage. Commitment cost and unused cost are never filtered: an unused commitment is not usage.</dd>
               </div>
               <div>
                 <dt className="font-medium text-text-primary">Coverage and utilization</dt>

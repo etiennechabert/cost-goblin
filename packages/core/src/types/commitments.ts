@@ -1,5 +1,5 @@
 import type { DateString, DimensionId, Dollars, EntityRef } from './branded.js';
-import type { CommitmentPaymentOption, CommitmentTerm, DateRange, Granularity } from './query.js';
+import type { CommitmentPaymentOption, CommitmentTerm, DateRange, FilterMap, Granularity } from './query.js';
 
 /** The four sums every figure on the Commitments page derives from
  *  (`commitmentMetrics`). All are read off `ChargeCategory = 'Usage'` rows:
@@ -118,6 +118,8 @@ export interface CommitmentCoverageParams {
   readonly dateRange: DateRange;
   /** The dimension the usage is split by: any enabled built-in or tag. */
   readonly groupBy: DimensionId;
+  /** Keeps the usage these filters match (`CommitmentUsageParams.filters`). */
+  readonly filters?: FilterMap | undefined;
   readonly origin?: string | undefined;
 }
 
@@ -140,3 +142,38 @@ export interface CommitmentCoverageResult {
 }
 
 export const COMMITMENT_COVERAGE_ROW_LIMIT = 500;
+
+/** The sums of `CommitmentTotals` that are of usage. Unused commitment is no
+ *  usage: it has no service, account or tag but its commitment's own. */
+export type CommitmentUsageTotals = Omit<CommitmentTotals, 'unusedCost'>;
+
+/** One bucket of the eligible usage series: `CommitmentSeriesPoint` without
+ *  the unused commitment. */
+export interface CommitmentUsagePoint extends CommitmentUsageTotals {
+  /** As `CommitmentSeriesPoint.date`. */
+  readonly date: DateString;
+  /** `coveredOnDemandCost` split by commitment type. */
+  readonly coveredByType: Readonly<Record<string, Dollars>>;
+}
+
+export interface CommitmentUsageParams {
+  readonly dateRange: DateRange;
+  /** The series' bucket, as `CommitmentsParams.granularity`. */
+  readonly granularity?: Granularity | undefined;
+  /** Keeps the usage these filters match: a row counts when it matches every
+   *  dimension listed. Which kinds of on-demand usage are eligible is still
+   *  read from every commitment of the range, filtered out or not, so a
+   *  filter never changes what an entity's coverage is. None is no filter. */
+  readonly filters: FilterMap;
+  readonly origin?: string | undefined;
+}
+
+/** The eligible usage of the range, covered and on demand, that the filters
+ *  keep. With no filter its figures are those of `CommitmentsResult`. */
+export interface CommitmentUsageResult {
+  /** The range actually read: the requested one capped at the freshness lag. */
+  readonly dateRange: DateRange;
+  readonly totals: CommitmentUsageTotals;
+  /** Oldest bucket first; a bucket with no eligible usage is absent. */
+  readonly series: readonly CommitmentUsagePoint[];
+}

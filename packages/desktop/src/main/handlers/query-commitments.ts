@@ -6,8 +6,11 @@ import {
   buildCommitmentListQuery,
   buildCommitmentSeries,
   buildCommitmentSeriesQuery,
+  buildCommitmentUsage,
+  buildCommitmentUsageQuery,
   capToFreshnessLag,
   commitmentTier,
+  emptyCommitmentUsageResult,
   emptyCommitmentsResult,
   logger,
 } from '@costgoblin/core';
@@ -16,6 +19,8 @@ import type {
   CommitmentCoverageResult,
   CommitmentQueryOptions,
   CommitmentTier,
+  CommitmentUsageParams,
+  CommitmentUsageResult,
   CommitmentsParams,
   CommitmentsResult,
 } from '@costgoblin/core';
@@ -31,11 +36,13 @@ import { originStore } from '../query-log.js';
  *  commitment's figures are sums of two fixed columns over every account that
  *  drew on it. */
 export function registerCommitmentHandlers(app: AppContext): void {
-  const { ctx, getQueryDimensions: getDimensions, getAccountMap, getOrgAccountsPath, getQueryCostScope, getQueryProviders, runPreparedQuery } = app;
+  const { ctx, getQueryDimensions: getDimensions, getAccountMap, getAccountReverseMap, getOrgAccountsPath, getQueryCostScope, getQueryProviders, runPreparedQuery } = app;
 
   async function queryOptions(tier: CommitmentTier = 'daily'): Promise<CommitmentQueryOptions> {
-    const [dimensions, orgAccountsPath, providers] = await Promise.all([getDimensions(), getOrgAccountsPath(), getQueryProviders(tier)]);
-    return { dataDir: ctx.dataDir, dimensions, orgAccountsPath, providers };
+    const [dimensions, orgAccountsPath, providers, accountReverseMap] = await Promise.all([
+      getDimensions(), getOrgAccountsPath(), getQueryProviders(tier), getAccountReverseMap(),
+    ]);
+    return { dataDir: ctx.dataDir, dimensions, orgAccountsPath, providers, accountReverseMap };
   }
 
   ipcMain.handle('query:commitments', (_event, params: CommitmentsParams): Promise<CommitmentsResult> => originStore.run(params.origin ?? 'commitments', async () => {
@@ -68,10 +75,23 @@ export function registerCommitmentHandlers(app: AppContext): void {
     if (dateRange === null) return { dateRange: params.dateRange, rows: [], entityCount: 0 };
     const query = buildCommitmentCoverageQuery({ ...params, dateRange }, opts);
     if (query === null) return { dateRange, rows: [], entityCount: 0 };
-    logger.info('query:commitment-coverage', { groupBy: params.groupBy });
+    logger.info('query:commitment-coverage', { groupBy: params.groupBy, filters: Object.keys(params.filters ?? {}).length });
     const rows = await runPreparedQuery(query.sql, query.params, false);
     // Accounts are grouped by id and shown by name, as on the cost pages.
     const byAccount = columnForDimension(opts.dimensions, params.groupBy) === 'account_id';
     return { dateRange, ...buildCommitmentCoverage(rows, byAccount ? id => resolveEntityName(id, accountMap) : undefined) };
+  }));
+
+  // The usage chart under a filter. Its unfiltered figures are part of
+  // query:commitments, which reads them in the same pass as the unused cost.
+  ipcMain.handle('query:commitment-usage', (_event, params: CommitmentUsageParams): Promise<CommitmentUsageResult> => originStore.run(params.origin ?? 'commitments:usage', async () => {
+    const [opts, costScope] = await Promise.all([queryOptions(commitmentTier(params.granularity)), getQueryCostScope()]);
+    const dateRange = capToFreshnessLag(params.dateRange, ctx.now(), costScope.lagDays);
+    if (dateRange === null) return emptyCommitmentUsageResult(params.dateRange);
+    const query = buildCommitmentUsageQuery({ ...params, dateRange }, opts);
+    if (query === null) return emptyCommitmentUsageResult(dateRange);
+    logger.info('query:commitment-usage', { granularity: params.granularity ?? 'daily', filters: Object.keys(params.filters).length });
+    const rows = await runPreparedQuery(query.sql, query.params, false);
+    return { dateRange, ...buildCommitmentUsage(rows) };
   }));
 }

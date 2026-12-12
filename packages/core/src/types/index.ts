@@ -98,6 +98,10 @@ export type {
   CommitmentSeriesPoint,
   CommitmentTotals,
   CommitmentTypeTotals,
+  CommitmentUsageParams,
+  CommitmentUsagePoint,
+  CommitmentUsageResult,
+  CommitmentUsageTotals,
   CommitmentsParams,
   CommitmentsResult,
 } from './commitments.js';

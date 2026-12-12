@@ -1,15 +1,17 @@
 import type { DimensionsConfig, TagDimension } from '../types/config.js';
-import type { CommitmentCoverageParams, CommitmentsParams } from '../types/commitments.js';
+import type { CommitmentCoverageParams, CommitmentUsageParams, CommitmentsParams } from '../types/commitments.js';
 import { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT } from '../types/commitments.js';
-import type { DateRange, Granularity } from '../types/query.js';
+import type { DateRange, FilterMap, Granularity } from '../types/query.js';
+import { asDimensionId } from '../types/branded.js';
 import {
+  buildFilterClauses,
   buildSource,
   groupValueSql,
   providerBranchesForRange,
   resolveField,
   usageDateBucketExpr,
 } from '../query/builder.js';
-import type { ProviderSourceSpec } from '../query/builder.js';
+import type { ProviderSourceSpec, ResolvedDimension } from '../query/builder.js';
 import { QueryBuilder, type ParameterizedQuery } from '../query/parameterized.js';
 import { namesShortDescription } from '../query/short-description.js';
 
@@ -22,6 +24,9 @@ export interface CommitmentQueryOptions {
   readonly dimensions: DimensionsConfig;
   readonly orgAccountsPath?: string | undefined;
   readonly providers: readonly ProviderSourceSpec[];
+  /** Account display names to the ids they stand for: a filter on the
+   *  account dimension carries the names the coverage split shows. */
+  readonly accountReverseMap?: ReadonlyMap<string, readonly string[]> | undefined;
 }
 
 /** The commitment source for the range, null when no provider has a billing
@@ -83,6 +88,39 @@ const COMMITMENT_USAGE_SQL = `charge_category = 'Usage' AND (commitment_status I
  *  that separates instance hours (`RunInstances`, `Hours`) from the storage
  *  and transfer the same service bills, which no commitment applies to. */
 const COVERED_KIND_COLUMNS = 'provider, service_code, operation, pricing_unit';
+
+/** The tag a resolved dimension reads, none for a built-in (which has a
+ *  `field`): the source only carries the tags it is asked for. */
+function tagOf(resolved: ResolvedDimension): readonly TagDimension[] {
+  return resolved.dim !== null && !('field' in resolved.dim) ? [resolved.dim] : [];
+}
+
+/** Usage filters, as SQL over the commitment source. */
+interface UsageScope {
+  /** The tags the filters read, for the source to carry. */
+  readonly tags: readonly TagDimension[];
+  /** True on the rows every filter keeps; null when there is no filter. */
+  readonly condition: string | null;
+}
+
+/** The scope `filters` cut the usage to. The condition is a column of the
+ *  usage rows and not a WHERE on the source: the kinds of usage a commitment
+ *  covers are read from all of them (`eligibleUsageCtes`), so on-demand usage
+ *  of a kind covered only outside the filter stays eligible, as it is in the
+ *  unfiltered figures. Ids resolve through `resolveField` and values are
+ *  bound, as on the cost pages (`buildFilterClauses`). */
+function usageScope(filters: FilterMap | undefined, opts: CommitmentQueryOptions, qb: QueryBuilder): UsageScope {
+  if (filters === undefined) return { tags: [], condition: null };
+  const clauses = buildFilterClauses(filters, opts.dimensions, opts.accountReverseMap, qb);
+  if (clauses.length === 0) return { tags: [], condition: null };
+  const tags = new Set<TagDimension>();
+  for (const [id, values] of Object.entries(filters)) {
+    if (values === undefined || values.length === 0) continue;
+    for (const tag of tagOf(resolveField(asDimensionId(id), opts.dimensions))) tags.add(tag);
+  }
+  // A tag the resource lacks is NULL, and so is a comparison with it.
+  return { tags: [...tags], condition: `COALESCE(${clauses.map(c => `(${c})`).join(' AND ')}, FALSE)` };
+}
 
 /** The CTEs the coverage split is cut from: `usage` (the commitment usage rows
  *  of the range, summed per `lead` and covered kind) and `eligible` (the same
@@ -531,12 +569,12 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
  *  usage and is left out. */
 export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
   const group = resolveField(params.groupBy, opts.dimensions);
-  // A built-in has a `field`; anything else resolveField returns is a tag.
-  const groupTag = group.dim !== null && !('field' in group.dim) ? [group.dim] : [];
-  const lead = `${groupValueSql(group)} AS entity`;
-  const source = commitmentSource(params.dateRange, opts, groupTag, namesShortDescription([lead]));
-  if (source === null) return null;
   const qb = new QueryBuilder();
+  const scope = usageScope(params.filters, opts, qb);
+  const lead = `${groupValueSql(group)} AS entity${scope.condition === null ? '' : `, ${scope.condition} AS in_scope`}`;
+  const tags = [...new Set([...tagOf(group), ...scope.tags])];
+  const source = commitmentSource(params.dateRange, opts, tags, namesShortDescription([lead]));
+  if (source === null) return null;
   const where = `${dateRangeWhere(qb, params.dateRange)} AND commitment_status <> 'Unused'`;
   const limit = qb.addParam(COMMITMENT_COVERAGE_ROW_LIMIT);
   const sql = `${eligibleUsageCtes(source, where, lead)}
@@ -546,10 +584,42 @@ export function buildCommitmentCoverageQuery(params: CommitmentCoverageParams, o
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'used'), 0) AS DOUBLE) AS covered_cost,
       CAST(COALESCE(SUM(contracted_cost) FILTER (kind = 'ondemand'), 0) AS DOUBLE) AS uncovered_cost,
       CAST(COUNT(*) OVER () AS INTEGER) AS entity_count
-    FROM eligible
+    FROM eligible${scope.condition === null ? '' : `
+    WHERE in_scope`}
     GROUP BY entity
     ORDER BY SUM(contracted_cost) DESC, entity
     LIMIT ${limit}
+  `.trim();
+  return { sql, params: qb.build().params };
+}
+
+/** The eligible usage of the range that `params.filters` keep, per series
+ *  bucket: rows of `(bucket, kind, commitment_type, effective_cost,
+ *  contracted_cost)` as `buildCommitmentSeriesQuery` answers them, `kind` one
+ *  of `used` and `ondemand`. With no filter they are that query's rows less
+ *  the unused commitment, which no filter on usage can place. A series by the
+ *  hour reads the hourly files (`opts.providers` are then that tier's). */
+export function buildCommitmentUsageQuery(params: CommitmentUsageParams, opts: CommitmentQueryOptions): ParameterizedQuery | null {
+  const hourly = commitmentTier(params.granularity) === 'hourly';
+  const qb = new QueryBuilder();
+  const scope = usageScope(params.filters, opts, qb);
+  const bucket = hourly ? "date_trunc('hour', usage_hour)" : usageDateBucketExpr(params.granularity);
+  const lead = `${bucket} AS bucket, commitment_type, ${scope.condition ?? 'TRUE'} AS in_scope`;
+  const source = commitmentSource(params.dateRange, opts, scope.tags, namesShortDescription([lead]), hourly ? 'hourly' : 'daily');
+  if (source === null) return null;
+  const where = `${dateRangeWhere(qb, params.dateRange)} AND commitment_status <> 'Unused'`;
+  const bucketText = hourly ? "strftime(bucket, '%Y-%m-%d %H:00')" : 'bucket::VARCHAR';
+  const sql = `${eligibleUsageCtes(source, where, lead)}
+    SELECT
+      ${bucketText} AS bucket,
+      kind,
+      commitment_type,
+      CAST(SUM(effective_cost) AS DOUBLE) AS effective_cost,
+      CAST(SUM(contracted_cost) AS DOUBLE) AS contracted_cost
+    FROM eligible
+    WHERE in_scope
+    GROUP BY eligible.bucket, kind, commitment_type
+    ORDER BY eligible.bucket, kind, commitment_type
   `.trim();
   return { sql, params: qb.build().params };
 }

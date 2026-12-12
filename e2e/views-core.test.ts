@@ -646,6 +646,25 @@ test.describe('Commitments', () => {
     await screenshot(page, 'commitments');
   });
 
+  // A name in the split is a filter on the usage: the chart and the split are
+  // read again through the real query, and the commitments' own figures stay.
+  test('filters the usage to a service clicked in the coverage split', async () => {
+    const byService = page.getByRole('region', { name: 'Coverage by service' });
+    const unused = await page.getByRole('group', { name: 'Unused commitment' }).textContent() ?? '';
+    await byService.getByRole('button', { name: 'Amazon Elastic Compute Cloud', exact: true }).click();
+    const filters = page.getByRole('group', { name: 'Filter usage' });
+    await expect(filters.getByRole('button', { name: 'Service: Amazon Elastic Compute Cloud' })).toBeVisible();
+    await expect(page.getByText(/of eligible usage matches, \d+\.\d% of it covered\./)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Eligible usage, at on-demand cost' })).toContainText('Covered: SavingsPlan');
+    await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Unused commitment' })).toHaveText(unused);
+    await filters.scrollIntoViewIfNeeded();
+    await screenshot(page, 'commitments-filtered');
+    await filters.getByRole('button', { name: 'Clear Service filter' }).click();
+    await expect(page.getByText(/of eligible usage matches/)).toHaveCount(0);
+    await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
+  });
+
   test('splits coverage by the dimension picked', async () => {
     const byService = page.getByRole('region', { name: 'Coverage by service' });
     await expect(byService.getByRole('row', { name: /Amazon Elastic Compute Cloud/ })).toBeVisible();
