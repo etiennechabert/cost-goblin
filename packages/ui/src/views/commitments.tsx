@@ -470,7 +470,7 @@ function UsageFilters({ dimensions, filters, onFilterChange, getFilterValues, on
                   className={`flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors ${activePlan === kind ? 'bg-accent text-bg-primary' : 'text-text-secondary hover:text-text-primary'} ${working ? 'text-text-primary' : ''}`}
                 >
                   {working && <span aria-hidden="true" className={SPINNER} />}
-                  {label}
+                  <span>{label}</span>
                 </button>
               );
             })}
@@ -871,7 +871,7 @@ export function Commitments() {
           {refreshing && (
             <output className="sticky top-3 z-10 mx-auto -mb-8 flex h-8 w-fit items-center gap-2 rounded-full border border-border bg-bg-primary px-4 text-xs font-medium text-text-primary shadow-lg">
               <span aria-hidden="true" className={SPINNER} />
-              Updating the figures…
+              <span>Updating the figures…</span>
             </output>
           )}
           <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
