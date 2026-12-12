@@ -307,6 +307,14 @@ make lint       # run tsc + eslint
 make reset      # wipe app data, restart with wizard
 ```
 
+## Pairs well with SP-Autopilot
+
+<p align="center">
+  <a href="https://github.com/etiennechabert/terraform-aws-sp-autopilot"><img src="https://raw.githubusercontent.com/etiennechabert/terraform-aws-sp-autopilot/main/docs/images/readme-banner.jpg" alt="CostGoblin × SP-Autopilot: the CostGoblin goblin flies a small plane marked SP-Autopilot: ON, trailing a cloud of gold coins" width="800"></a>
+</p>
+
+[SP-Autopilot](https://github.com/etiennechabert/terraform-aws-sp-autopilot) is an open-source Terraform module by the same author. It automates AWS Savings Plans purchases in small steps, with a review window before each one, and reports the coverage and utilization you actually get. CostGoblin's Commitments page shows where your coverage stands, and SP-Autopilot keeps it on target. You can try a purchase strategy in its [interactive simulator](https://etiennechabert.github.io/terraform-aws-sp-autopilot/?utm_source=cost-goblin&utm_medium=readme) before deploying anything.
+
 ## Backed by
 
 CostGoblin is free and open source — kept that way with the help of companies that support open-source projects:
