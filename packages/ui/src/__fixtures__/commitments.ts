@@ -70,6 +70,7 @@ function mockFilteredCommitmentsResult(dateRange: DateRange, dates: readonly [st
     series: dates.map(date => ({ date: asDateString(date), ...point, coveredByType: { Reservation: asDollars(2900) } })),
     commitments: [MOCK_RESERVATION],
     commitmentCount: 1,
+    endedUnused: { cost: asDollars(0), count: 0 },
   };
 }
 
@@ -101,6 +102,7 @@ export function mockCommitmentsResult(dateRange: DateRange, granularity?: Granul
     ],
     commitments: [MOCK_SAVINGS_PLAN, MOCK_RESERVATION],
     commitmentCount: 2,
+    endedUnused: { cost: asDollars(0), count: 0 },
   };
 }
 

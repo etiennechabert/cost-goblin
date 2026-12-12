@@ -43,6 +43,8 @@ function withOverview(change: (base: CommitmentsResult) => CommitmentsResult): M
 
 afterEach(cleanup);
 
+const NO_ENDED_UNUSED = { cost: asDollars(0), count: 0 };
+
 describe('Commitments', () => {
   pinDate('2026-03-20T12:00:00Z');
 
@@ -224,6 +226,8 @@ describe('Commitments', () => {
       ...base,
       commitments: [MOCK_ENDED_RESERVATION, ...base.commitments],
       commitmentCount: 3,
+      totals: { ...base.totals, unusedCost: asDollars(base.totals.unusedCost + 700) },
+      endedUnused: { cost: asDollars(700), count: 1 },
     }));
 
     it('leaves the ended commitments out of the list until asked, saying how much unused cost is on them', async () => {
@@ -232,8 +236,9 @@ describe('Commitments', () => {
       const section = screen.getByRole('region', { name: '3 commitments' });
       expect(within(section).queryByRole('row', { name: /ri-old-1/ })).toBeNull();
       expect(within(section).getByText(/1 that ended in the period is hidden, with \$700\.00 of the \$1\.7k unused cost listed\./)).toBeDefined();
-      // Its cost is still in the period's figures, and the tile says so.
-      expect(within(tile('Unused commitment')).getByText('Across 2 commitments, 1 of them ended')).toBeDefined();
+      // Its cost is still in the period's figures, and the tile says how much of them it is.
+      expect(within(tile('Unused commitment')).getByText('$1.7k')).toBeDefined();
+      expect(within(tile('Unused commitment')).getByText('$1.0k on commitments still running, $700.00 on 1 that ended')).toBeDefined();
       await user.click(within(section).getByRole('checkbox', { name: 'Show ended' }));
       expect(within(within(section).getByRole('row', { name: /ri-old-1/ })).getByText('Mar 10, 2026')).toBeDefined();
       expect(within(section).getByText(/1 of them ended in the period, with \$700\.00 of the \$1\.7k unused cost listed\./)).toBeDefined();
@@ -371,7 +376,7 @@ describe('Commitments', () => {
   });
 
   it('does not call every commitment used when the unused cost names none', async () => {
-    const { user } = renderCommitments(withOverview(base => ({ ...base, commitments: [], commitmentCount: 0 })));
+    const { user } = renderCommitments(withOverview(base => ({ ...base, commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED })));
     await loaded();
     expect(within(tile('Unused commitment')).getByText('On lines that name no commitment')).toBeDefined();
     // Nor does the empty list say none was left unused.
@@ -425,7 +430,7 @@ describe('Commitments', () => {
   it('says the hourly files hold nothing, not that the period has no commitment', async () => {
     const api = new HourlyApi();
     vi.spyOn(api, 'queryCommitments').mockImplementation(params => Promise.resolve(params.granularity === 'hourly'
-      ? { dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 }
+      ? { dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED }
       : mockCommitmentsResult(params.dateRange)));
     const { user } = renderCommitments(api);
     await loaded();
@@ -687,7 +692,7 @@ describe('Commitments', () => {
       let answer: () => void = () => undefined;
       vi.spyOn(api, 'queryCommitments').mockImplementation((params) => {
         if (params.filters !== undefined) {
-          return Promise.resolve({ dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 });
+          return Promise.resolve({ dateRange: params.dateRange, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED });
         }
         unfiltered += 1;
         // The read after the filter is cleared is held back.
@@ -721,6 +726,7 @@ describe('Commitments', () => {
           series: [{ date: asDateString('2026-03-01'), ...EMPTY_COMMITMENT_TOTALS, uncoveredOnDemandCost: asDollars(500), coveredByType: {} }],
           commitments: [],
           commitmentCount: 0,
+          endedUnused: NO_ENDED_UNUSED,
         })));
       const { user } = renderCommitments(api);
       await loaded();
@@ -892,7 +898,7 @@ describe('Commitments', () => {
     });
 
     it('offers nothing where the period has no commitment', async () => {
-      renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 })));
+      renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED })));
       await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
       expect(screen.queryByRole('note', { name: 'Hourly view' })).toBeNull();
     });
@@ -905,7 +911,7 @@ describe('Commitments', () => {
     expect(within(pointer).getByRole('link', { name: 'SP Autopilot on GitHub' }).getAttribute('href')).toBe('https://github.com/etiennechabert/terraform-aws-sp-autopilot');
     expect(within(pointer).getByRole('link', { name: 'Try its simulator' }).getAttribute('href')).toBe('https://etiennechabert.github.io/terraform-aws-sp-autopilot/');
     cleanup();
-    renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0 })));
+    renderCommitments(withOverview(base => ({ ...base, totals: EMPTY_COMMITMENT_TOTALS, byType: [], series: [], commitments: [], commitmentCount: 0, endedUnused: NO_ENDED_UNUSED })));
     await waitFor(() => { expect(screen.getByText('No commitments in this period')).toBeDefined(); });
     expect(screen.getByRole('complementary', { name: 'SP Autopilot' })).toBeDefined();
     expect(screen.queryByRole('group', { name: 'Filter usage' })).toBeNull();

@@ -1,6 +1,6 @@
 import type { DimensionsConfig, TagDimension } from '../types/config.js';
 import type { CommitmentCoverageParams, CommitmentsParams, SavingsPlanKind } from '../types/commitments.js';
-import { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT } from '../types/commitments.js';
+import { COMMITMENT_COVERAGE_ROW_LIMIT, COMMITMENT_ROW_LIMIT, UNUSED_COST_FLOOR } from '../types/commitments.js';
 import type { DateRange, FilterMap, Granularity } from '../types/query.js';
 import { asDimensionId } from '../types/branded.js';
 import {
@@ -555,7 +555,12 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
   if (source === null) return null;
   const usedInRange = `kind = 'used' AND usage_date BETWEEN ${start} AND ${end}`;
   const scopeCtes = filtered ? `${scopeCte(start, end)},` : '';
-  const inScope = filtered ? 'WHERE (provider, commitment_id) IN (SELECT provider, commitment_id FROM scope WHERE share > 0)' : '';
+  // The list under a filter: the commitments with a share of their use in
+  // scope. `share` also weighs the unused cost summed below, as in the series.
+  const scoped = filtered ? 'JOIN scope s ON s.provider = l.provider AND s.commitment_id = l.commitment_id WHERE s.share > 0' : '';
+  const scopedUnused = filtered ? 'l.unused_cost * s.share' : 'l.unused_cost';
+  // Ended on or before the last day read, as the page's "Show ended" has it.
+  const ended = `l.ends_at IS NOT NULL AND substr(l.ends_at, 1, 10) <= CAST(${end} AS VARCHAR)`;
   const sql = `${ledgerCtes(source, { start, end, usageColumns: scopeColumn, describe: true })},${scopeCtes}
     applied AS (
       SELECT
@@ -615,10 +620,14 @@ export function buildCommitmentListQuery(params: CommitmentsParams, opts: Commit
     LEFT JOIN unused_by u ON u.provider = a.provider AND u.commitment_id = a.commitment_id
     WHERE a.used_lines > 0 OR u.commitment_id IS NOT NULL
     )
-    SELECT *, CAST(COUNT(*) OVER () AS INTEGER) AS commitment_count
-    FROM listed
-    ${inScope}
-    ORDER BY unused_cost DESC, used_cost DESC, commitment_id
+    SELECT
+      l.*,
+      CAST(COUNT(*) OVER () AS INTEGER) AS commitment_count,
+      CAST(COALESCE(SUM(${scopedUnused}) FILTER (WHERE ${ended}) OVER (), 0) AS DOUBLE) AS ended_unused_cost,
+      CAST(COUNT(*) FILTER (WHERE ${ended} AND ${scopedUnused} >= ${String(UNUSED_COST_FLOOR)}) OVER () AS INTEGER) AS ended_unused_count
+    FROM listed l
+    ${scoped}
+    ORDER BY l.unused_cost DESC, l.used_cost DESC, l.commitment_id
     LIMIT ${limit}
   `.trim();
   return { sql, params: qb.build().params };

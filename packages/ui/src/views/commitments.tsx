@@ -16,6 +16,7 @@ import type {
 import {
   EMPTY_COMMITMENT_TOTALS,
   SAVINGS_PLAN_KINDS,
+  UNUSED_COST_FLOOR,
   asDateString,
   asDimensionId,
   asTagValue,
@@ -82,21 +83,24 @@ function Tile({ label, value, detail, tone }: Readonly<TileProps>) {
  *  least that shows as other than $0.00. Providers write lines far smaller
  *  than that. */
 function hasUnused(row: { readonly unusedCost: number }): boolean {
-  return row.unusedCost >= 0.005;
+  return row.unusedCost >= UNUSED_COST_FLOOR;
 }
 
 /** Where the unused cost sits. An export that writes CommitmentDiscountStatus
  *  without CommitmentDiscountId has unused cost and no commitment to list. */
-function unusedDetail(totals: CommitmentTotals, unusedCount: number, capped: boolean, endedCount: number): string {
-  if (unusedCount > 0) {
-    const across = `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
-    // An ended commitment's unused cost is of the period, and nothing to act on now.
-    return endedCount > 0 ? `${across}, ${endedCount.toLocaleString()} of them ended` : across;
+function unusedDetail(totals: CommitmentTotals, unusedCount: number, capped: boolean, ended: CommitmentsResult['endedUnused']): string {
+  // An ended commitment's unused cost is of the period, and nothing to act on
+  // now: the tile says how much of the figure that is. Never more than the
+  // figure itself, which by the hour can be read over fewer days.
+  if (ended.count > 0) {
+    const onEnded = Math.min(ended.cost, totals.unusedCost);
+    return `${formatDollars(totals.unusedCost - onEnded)} on commitments still running, ${formatDollars(onEnded)} on ${ended.count.toLocaleString()} that ended`;
   }
+  if (unusedCount > 0) return `Across ${unusedCount.toLocaleString()}${capped ? '+' : ''} commitment${unusedCount === 1 ? '' : 's'}`;
   return hasUnused(totals) ? 'On lines that name no commitment' : 'Every commitment was used in full';
 }
 
-function Tiles({ totals, unusedCount, unusedCountCapped, unusedEndedCount }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean; unusedEndedCount: number }>) {
+function Tiles({ totals, unusedCount, unusedCountCapped, endedUnused }: Readonly<{ totals: CommitmentTotals; unusedCount: number; unusedCountCapped: boolean; endedUnused: CommitmentsResult['endedUnused'] }>) {
   const m = commitmentMetrics(totals);
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
@@ -125,7 +129,7 @@ function Tiles({ totals, unusedCount, unusedCountCapped, unusedEndedCount }: Rea
       <Tile
         label="Unused commitment"
         value={formatDollars(totals.unusedCost)}
-        detail={unusedDetail(totals, unusedCount, unusedCountCapped, unusedEndedCount)}
+        detail={unusedDetail(totals, unusedCount, unusedCountCapped, endedUnused)}
         tone={hasUnused(totals) ? 'negative' : undefined}
       />
     </div>
@@ -845,7 +849,6 @@ export function Commitments() {
     const rows = commitments.filter(c => c.ended);
     return {
       count: rows.length,
-      unusedCount: rows.filter(hasUnused).length,
       unused: rows.reduce((sum, c) => sum + c.unusedCost, 0),
       listedUnused: commitments.reduce((sum, c) => sum + c.unusedCost, 0),
     };
@@ -933,7 +936,7 @@ export function Commitments() {
             </output>
           )}
           <div aria-busy={refreshing} className={`flex flex-col gap-6 transition-opacity motion-reduce:transition-none ${refreshing ? 'opacity-50' : ''}`}>
-            <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} unusedEndedCount={ended.unusedCount} />
+            <Tiles totals={overview.totals} unusedCount={unusedCount} unusedCountCapped={unusedCountCapped} endedUnused={overview.endedUnused} />
             <TypeTable types={overview.byType} />
 
             {/* A week by the hour is 168 bars: side by side each chart would give them two pixels. */}

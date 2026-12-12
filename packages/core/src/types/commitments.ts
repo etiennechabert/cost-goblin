@@ -118,7 +118,17 @@ export interface CommitmentsResult {
   /** How many commitments had usage or unused cost in the range;
    *  `commitments` holds them all when it is no longer than the limit. */
   readonly commitmentCount: number;
+  /** The part of the unused cost that sits on commitments whose fee ended on
+   *  or before the range's last day, and how many of them have such a part
+   *  (`UNUSED_COST_FLOOR` or more). Over every commitment, not only those
+   *  listed, and by the share the filters keep, as `totals.unusedCost` is.
+   *  Read from the daily files: by the hour the totals can hold fewer days. */
+  readonly endedUnused: { readonly cost: Dollars; readonly count: number };
 }
+
+/** The least unused cost worth calling unused: half a cent, the least that
+ *  shows as other than $0.00. Providers write lines far smaller than that. */
+export const UNUSED_COST_FLOOR = 0.005;
 
 /** The most commitments one result lists. A large organization holds
  *  thousands of reservations; the ones worth reading are the ones left unused,

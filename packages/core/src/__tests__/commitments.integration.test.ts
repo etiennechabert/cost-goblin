@@ -475,7 +475,7 @@ describe('commitment queries (DuckDB execution)', () => {
   it('reads an export without the commitment columns as having no commitments', async () => {
     const bare = provider('bare', ['2026-01']);
     expect((await series(JAN, undefined, bare)).totals).toEqual({ usedCost: 0, unusedCost: 0, coveredOnDemandCost: 0, uncoveredOnDemandCost: 0 });
-    expect(buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(bare))), new Map())).toEqual({ commitments: [], commitmentCount: 0 });
+    expect(buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: JAN }, opts(bare))), new Map())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0 } });
   });
 
   it('converts the commitment amounts of a provider the workspace converts', async () => {
@@ -611,6 +611,21 @@ describe('commitment queries (DuckDB execution)', () => {
       const { commitments } = buildCommitmentList(await run(buildCommitmentListQuery({ dateRange: range }, opts(...(providers.length > 0 ? providers : [FEES])))), new Map());
       return new Map(commitments.map(c => [c.id, c]));
     }
+
+    // The page hides the ended commitments: how much of the unused cost
+    // sits on them is counted over all of them, for the tile to say.
+    it('sums the unused cost of the commitments ended by the last day read', async () => {
+      const ended = async (end: string) => buildCommitmentList(
+        await run(buildCommitmentListQuery({ dateRange: { start: asDateString('2026-09-01'), end: asDateString(end) } }, opts(FEES))),
+        new Map(),
+      ).endedUnused;
+      // Its fee stops on the 10th: the day before, it is still running.
+      expect(await ended('2026-09-09')).toEqual({ cost: 0, count: 0 });
+      const later = await ended('2026-09-15');
+      expect(later.count).toBe(1);
+      expect(later.cost).toBeCloseTo(3, 10);
+      expect(await ended('2026-09-30')).toEqual(later);
+    });
 
     it('says when a commitment ended, from where its fee stops while others are billed on', async () => {
       const rows = await listed({ start: asDateString('2026-09-01'), end: asDateString('2026-09-15') });
@@ -894,10 +909,10 @@ describe('commitment queries (DuckDB execution)', () => {
       it('lists the commitments a filter keeps a share of, each with its whole figures', async () => {
         const whole = await listed({}, shared());
         expect(whole.commitments.map(c => [c.id, c.usedCost, c.unusedCost])).toEqual([[SP_TWO, 40, 8], [RI_IDLE, 0, 5]]);
-        expect(await listed({ service: [FUNCTIONS] }, shared())).toEqual({ commitments: whole.commitments.slice(0, 1), commitmentCount: 1 });
+        expect(await listed({ service: [FUNCTIONS] }, shared())).toEqual({ commitments: whole.commitments.slice(0, 1), commitmentCount: 1, endedUnused: { cost: 0, count: 0 } });
         expect(await listed({ service: [COMPUTE] }, shared())).toEqual(whole);
-        expect(await listed({ account: ['222'] }, shared())).toEqual({ commitments: whole.commitments.slice(1), commitmentCount: 1 });
-        expect(await listed({ service: [RDS] }, shared())).toEqual({ commitments: [], commitmentCount: 0 });
+        expect(await listed({ account: ['222'] }, shared())).toEqual({ commitments: whole.commitments.slice(1), commitmentCount: 1, endedUnused: { cost: 0, count: 0 } });
+        expect(await listed({ service: [RDS] }, shared())).toEqual({ commitments: [], commitmentCount: 0, endedUnused: { cost: 0, count: 0 } });
       });
 
       // What says a commitment ended is the fee of another billed later: that
@@ -911,6 +926,10 @@ describe('commitment queries (DuckDB execution)', () => {
         // Every reservation of the fixture is held by account 222, where its usage ran.
         const kept = await listed({ account: ['222'] }, fees, september);
         expect(kept.commitments.find(c => c.id === RI_EXPIRED)).toEqual(expired);
+        // Its unused cost counts as ended under the filter that keeps it, and not under one that does not.
+        expect(kept.endedUnused).toEqual(whole.endedUnused);
+        expect(whole.endedUnused.count).toBe(1);
+        expect((await listed({ service: [FUNCTIONS] }, fees, september)).endedUnused).toEqual({ cost: 0, count: 0 });
       });
     });
 
