@@ -11,6 +11,7 @@
 // the real-workflow assertions pass vacuously.
 
 import { readdirSync, readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
@@ -186,6 +187,71 @@ function checkMergeJobIgnoresScripts(name, wf) {
   return { mergeJobs, violations };
 }
 
+/** How often release.yml tries each artifact transfer before the job fails. */
+const ARTIFACT_ATTEMPTS = 3;
+
+/**
+ * Every job's upload-artifact or download-artifact steps form one retry chain:
+ * the same transfer tried ARTIFACT_ATTEMPTS times, each retry run only when the
+ * attempt before it failed, and only the last one able to fail the job. The
+ * steps between two attempts (a wait, clearing a failed download) are part of
+ * the retry and run on the same condition. The actions give up on the first
+ * network error, and a failed build job skips the whole release (v0.10.2).
+ */
+function checkArtifactRetries(name, wf, action) {
+  const violations = [];
+  let chains = 0;
+  for (const [jobName, job] of jobsOf(wf)) {
+    const steps = stepsOf(job);
+    const attempts = steps.filter((s) => usesAction(s, action));
+    if (attempts.length === 0) continue;
+    chains += 1;
+    const where = `${name} ${jobName} ${action}`;
+    if (attempts.length !== ARTIFACT_ATTEMPTS) {
+      violations.push(`${where}: ${String(attempts.length)} attempt(s), not ${String(ARTIFACT_ATTEMPTS)}`);
+    }
+    const [first] = attempts;
+    attempts.forEach((step, i) => {
+      const label = `${where} attempt ${String(i + 1)}`;
+      const last = i === attempts.length - 1;
+      if (last && attempts.length > 1 && (step['continue-on-error'] ?? false) !== false) {
+        violations.push(`${label}: the last attempt must fail the job`);
+      }
+      if (!last && step['continue-on-error'] !== true) {
+        violations.push(`${label}: a failure here would end the job before the retry`);
+      }
+      if (!last && typeof step.id !== 'string') violations.push(`${label}: no id for the retry to read`);
+      if (step.uses !== first.uses) violations.push(`${label}: pins another version than attempt 1`);
+      if (i === 0) {
+        if (step.if !== undefined) violations.push(`${label}: conditional`);
+        return;
+      }
+      const previous = attempts[i - 1];
+      const gate = `steps.${String(previous.id)}.outcome == 'failure'`;
+      if (step.if !== gate) {
+        violations.push(`${label}: not gated on attempt ${String(i)} failing`);
+      }
+      // After an attempt that worked, nothing of the retry may run: an ungated
+      // `rm -rf artifacts` would delete the download the job goes on to stage.
+      for (const between of steps.slice(steps.indexOf(previous) + 1, steps.indexOf(step))) {
+        if (between.if !== gate) {
+          violations.push(`${label}: a step before it runs whether or not attempt ${String(i)} failed`);
+        }
+      }
+      // A retry transfers what attempt 1 does. An upload may also have to
+      // replace what a failed attempt left under the artifact's name.
+      const { overwrite, ...rest } = step.with ?? {};
+      if (!isDeepStrictEqual(rest, first.with ?? {})) {
+        violations.push(`${label}: inputs differ from attempt 1`);
+      }
+      if (action === 'actions/upload-artifact' && overwrite !== true) {
+        violations.push(`${label}: retry without overwrite: true`);
+      }
+    });
+  }
+  return { chains, violations };
+}
+
 function allSteps(wf) {
   return jobsOf(wf).flatMap(([jobName, job]) => stepsOf(job).map((step) => ({ jobName, step })));
 }
@@ -313,6 +379,58 @@ jobs:
       violations: ['release.yml build: merge job runs npm ci without --ignore-scripts'],
     });
     expect(checkMergeJobIgnoresScripts('release.yml', good)).toEqual({ mergeJobs: 1, violations: [] });
+  });
+
+  describe('artifact retry chains', () => {
+    const upload = 'actions/upload-artifact';
+    const chain = (...steps) => ({ jobs: { build: { steps } } });
+    const first = { id: 'a', 'continue-on-error': true, uses: `${upload}@abc`, with: { name: 'dist', path: 'dist/*' } };
+    const second = {
+      id: 'b',
+      if: "steps.a.outcome == 'failure'",
+      'continue-on-error': true,
+      uses: `${upload}@abc`,
+      with: { name: 'dist', path: 'dist/*', overwrite: true },
+    };
+    const last = { if: "steps.b.outcome == 'failure'", uses: `${upload}@abc`, with: { name: 'dist', path: 'dist/*', overwrite: true } };
+    const wait = { if: "steps.a.outcome == 'failure'", run: 'sleep 30' };
+
+    it('accepts three attempts, each retry gated on the one before, waits between them or not', () => {
+      expect(checkArtifactRetries('release.yml', chain(first, wait, second, last), upload)).toEqual({ chains: 1, violations: [] });
+      expect(checkArtifactRetries('release.yml', chain({ run: 'true' }), upload)).toEqual({ chains: 0, violations: [] });
+    });
+
+    it('compares a retry with attempt 1 input by input, in whatever order they are written', () => {
+      const reordered = { ...last, with: { overwrite: true, path: 'dist/*', name: 'dist' } };
+      expect(checkArtifactRetries('release.yml', chain(first, second, reordered), upload).violations).toEqual([]);
+    });
+
+    it('accepts a download chain, whose retries take no overwrite', () => {
+      const download = 'actions/download-artifact';
+      const steps = [
+        { id: 'a', 'continue-on-error': true, uses: `${download}@abc`, with: { path: 'artifacts' } },
+        { id: 'b', if: "steps.a.outcome == 'failure'", 'continue-on-error': true, uses: `${download}@abc`, with: { path: 'artifacts' } },
+        { if: "steps.b.outcome == 'failure'", uses: `${download}@abc`, with: { path: 'artifacts' } },
+      ];
+      expect(checkArtifactRetries('release.yml', chain(...steps), download)).toEqual({ chains: 1, violations: [] });
+    });
+
+    it.each([
+      ['a single attempt', [{ uses: `${upload}@abc`, with: first.with }], '1 attempt(s), not 3'],
+      ['a last attempt that cannot fail the job', [first, second, { ...last, 'continue-on-error': true }], 'the last attempt must fail the job'],
+      ['a first attempt that fails the job', [{ ...first, 'continue-on-error': false }, second, last], 'would end the job before the retry'],
+      ['an attempt the retry cannot name', [{ ...first, id: undefined }, second, last], 'no id for the retry to read'],
+      ['a conditional first attempt', [{ ...first, if: 'false' }, second, last], 'attempt 1: conditional'],
+      ['a retry that always runs', [first, { ...second, if: 'always()' }, last], 'attempt 2: not gated on attempt 1 failing'],
+      ['a last attempt gated on the first', [first, second, { ...last, if: second.if }], 'attempt 3: not gated on attempt 2 failing'],
+      ['a step between attempts that always runs', [first, { run: 'rm -rf dist' }, second, last], 'attempt 2: a step before it runs whether or not attempt 1 failed'],
+      ['a retry on another version', [first, { ...second, uses: `${upload}@def` }, last], 'attempt 2: pins another version'],
+      ['a retry uploading other files', [first, second, { ...last, with: { ...last.with, path: 'out/*' } }], 'attempt 3: inputs differ'],
+      ['a retry that cannot replace a partial upload', [first, { ...second, with: first.with }, last], 'attempt 2: retry without overwrite: true'],
+    ])('flags %s', (_label, steps, message) => {
+      const { violations } = checkArtifactRetries('release.yml', chain(...steps), upload);
+      expect(violations.join('\n')).toContain(message);
+    });
   });
 });
 
@@ -455,6 +573,38 @@ describe('workflow policy (.github/workflows)', () => {
     for (const line of calls) {
       expect(line.trim()).toMatch(/^node node_modules\/@sentry\/cli\/bin\/sentry-cli /);
     }
+  });
+
+  it('release.yml tries each artifact upload and download three times before failing the job', () => {
+    // One build job per platform and arch runs these steps, so the chain covers
+    // every installer. `publish` downloads what they uploaded.
+    expect(checkArtifactRetries('release.yml', release, 'actions/upload-artifact')).toEqual({ chains: 1, violations: [] });
+    expect(checkArtifactRetries('release.yml', release, 'actions/download-artifact')).toEqual({ chains: 1, violations: [] });
+    expect(stepsOf(release.jobs.build).some((s) => usesAction(s, 'actions/upload-artifact'))).toBe(true);
+    expect(stepsOf(release.jobs.publish).some((s) => usesAction(s, 'actions/download-artifact'))).toBe(true);
+  });
+
+  it("release.yml uploads the build job's DIST_FILES, which name every file `publish` stages", () => {
+    // The attempts read one list from the job's env. A name that resolves to
+    // nothing would fail all three, after the installers are built and signed.
+    const build = release.jobs.build;
+    const uploads = stepsOf(build).filter((s) => usesAction(s, 'actions/upload-artifact'));
+    const fromJobEnv = '${{ env.DIST_FILES }}';
+    expect(uploads.map((s) => s.with?.path)).toEqual([fromJobEnv, fromJobEnv, fromJobEnv]);
+    const uploaded = String(build.env?.DIST_FILES ?? '').split('\n').filter((line) => line !== '');
+    // What `publish` copies out of artifacts/: the `find -name` patterns, and
+    // the per-arch update manifests it reads by name.
+    const stage = stepsOf(release.jobs.publish).map(runBody).find((body) => body.includes('find artifacts'));
+    const staged = [...String(stage).matchAll(/-name '([^']+)'/g)].map((m) => `dist/${m[1]}`);
+    expect(staged.length).toBeGreaterThanOrEqual(8);
+    expect(uploaded).toEqual(expect.arrayContaining([...staged, 'dist/latest*.yml']));
+  });
+
+  it('release.yml keeps the build artifacts long enough to re-run a failed job', () => {
+    // `gh run rerun --failed` rebuilds only the failed arch; publish then needs
+    // the other builds' artifacts to still be there.
+    const uploads = stepsOf(release.jobs.build).filter((s) => usesAction(s, 'actions/upload-artifact'));
+    expect(uploads.map((s) => s.with?.['retention-days'])).toEqual([3, 3, 3]);
   });
 
   it('ci.yml fails the sonarcloud job on a failed quality gate for pull requests', () => {
