@@ -10,11 +10,12 @@ import type {
   FilterMap,
   Granularity,
   TagValue,
+  TopNWidgetSpec,
+  TopNWidgetType,
   WidgetSize,
   WidgetSpec,
-  WidgetType,
 } from '@costgoblin/core/browser';
-import { asDimensionId, countPeriods, isPeriodGranularity } from '@costgoblin/core/browser';
+import { asDimensionId, countPeriods, DEFAULT_TOP_N, isPeriodGranularity } from '@costgoblin/core/browser';
 import { getDimensionId, getDimensionLabel } from '../lib/dimensions.js';
 import { daysBetween } from '../lib/dates.js';
 import type { CalendarPeriod } from '../lib/dates.js';
@@ -91,25 +92,12 @@ export interface WidgetCommonProps {
 
 export type WidgetComponent = ComponentType<WidgetCommonProps>;
 
-/** The widget types with a Top N setting: they rank their entries and show
- *  only the first N. */
-export type TopNWidgetType = {
-  [T in WidgetType]: 'topN' extends keyof Extract<WidgetSpec, { readonly type: T }> ? T : never;
-}[WidgetType];
+export type { TopNWidgetSpec, TopNWidgetType } from '@costgoblin/core/browser';
 
-export type TopNWidgetSpec = Extract<WidgetSpec, { readonly type: TopNWidgetType }>;
-
-/** How many entries each ranked widget shows when its spec sets no Top N.
- *  The widgets and the views editor both read it, so what the editor shows is
- *  what the widget draws. */
-export const DEFAULT_TOP_N: Readonly<Record<TopNWidgetType, number>> = {
-  line: 6,
-  topNBar: 12,
-  heatmap: 12,
-  baseline: 8,
-  waterfall: 8,
-  priceVolume: 6,
-};
+/** How many entries each ranked widget shows when its spec sets no Top N:
+ *  each type's spec definition gives it. The widgets and the views editor
+ *  both read it, so what the editor shows is what the widget draws. */
+export { DEFAULT_TOP_N };
 
 export function isTopNWidget(spec: WidgetSpec): spec is TopNWidgetSpec {
   return Object.hasOwn(DEFAULT_TOP_N, spec.type);

@@ -1,11 +1,9 @@
-import { useMemo } from 'react';
-import { asDimensionId, OVERVIEW_SEED_VIEW, type Dimension, type WidgetSize, type WidgetSpec, type WidgetType } from '@costgoblin/core/browser';
-import { getDimensionId, getDimensionLabel, isTagDimension } from '../lib/dimensions.js';
+import { createElement, type ReactElement } from 'react';
+import { asDimensionId, type Dimension, type WidgetSize, type WidgetSpec, type WidgetSpecOf, type WidgetType } from '@costgoblin/core/browser';
+import { getDimensionId, getDimensionLabel } from '../lib/dimensions.js';
 import { WIDGET_CATALOG } from '../widgets/registry.js';
-import { DEFAULT_TOP_N, isTopNWidget, topNFor } from '../widgets/widget.js';
-import type { TopNWidgetType } from '../widgets/widget.js';
-import { buildAllColumns } from './data-table.js';
-import { amountLabel } from './format.js';
+import { isTopNWidget, topNFor } from '../widgets/widget.js';
+import { WIDGETS } from '../plugins/dashboards/widget-registry.js';
 
 interface WidgetInspectorProps {
   readonly widget: WidgetSpec;
@@ -16,9 +14,6 @@ interface WidgetInspectorProps {
   readonly onMoveRight?: (() => void) | undefined;
 }
 
-const SEED_TABLE = OVERVIEW_SEED_VIEW.rows.flatMap(r => r.widgets).find(w => w.type === 'table');
-const SEED_TABLE_ENABLED = SEED_TABLE?.type === 'table' ? (SEED_TABLE.enabledColumns ?? []) : ['cost', 'resource_id', 'description'];
-
 const SIZES: readonly { value: WidgetSize; label: string }[] = [
   { value: 'small', label: 'S' },
   { value: 'medium', label: 'M' },
@@ -26,91 +21,29 @@ const SIZES: readonly { value: WidgetSize; label: string }[] = [
   { value: 'full', label: 'Full' },
 ];
 
-function stripBubbleTitle(w: Extract<WidgetSpec, { type: 'bubble' }>, common: { id: string; size: WidgetSize }): WidgetSpec {
-  return {
-    ...common, type: w.type, groupBy: w.groupBy,
-    ...(w.logScale === undefined ? {} : { logScale: w.logScale }),
-    ...(w.deltaThreshold === undefined ? {} : { deltaThreshold: w.deltaThreshold }),
-    ...(w.percentThreshold === undefined ? {} : { percentThreshold: w.percentThreshold }),
-  };
+/** `widget` without its title, as its type's definition writes it. Generic in
+ *  the type so the definition it picks takes that type's spec. */
+function withoutTitle<K extends WidgetType>(type: K, widget: WidgetSpecOf<K>): WidgetSpec {
+  return WIDGETS[type].withoutTitle(widget);
 }
 
-function stripTitle(w: WidgetSpec): WidgetSpec {
-  const common = {
-    id: w.id,
-    size: w.size,
-  };
-  switch (w.type) {
-    case 'summary':
-      return { ...common, type: w.type, ...(w.metric === undefined ? {} : { metric: w.metric }) };
-    case 'pie':
-      return { ...common, type: w.type, groupBy: w.groupBy, ...(w.showLegend === false ? { showLegend: false } : {}) };
-    case 'stackedBar':
-      return { ...common, type: w.type, groupBy: w.groupBy };
-    case 'pareto':
-      return { ...common, type: w.type, groupBy: w.groupBy };
-    case 'bubble':
-      return stripBubbleTitle(w, common);
-    case 'treemap':
-      return { ...common, type: w.type, groupBy: w.groupBy, ...(w.drillTo === undefined ? {} : { drillTo: w.drillTo }) };
-    case 'line':
-    case 'topNBar':
-    case 'heatmap':
-    case 'waterfall':
-    case 'priceVolume':
-      return { ...common, type: w.type, groupBy: w.groupBy, ...(w.topN === undefined ? {} : { topN: w.topN }) };
-    case 'burndown':
-      return { ...common, type: w.type, ...(w.budget === undefined ? {} : { budget: w.budget }) };
-    case 'table':
-      return {
-        ...common,
-        type: w.type,
-        ...(w.enabledColumns === undefined ? {} : { enabledColumns: w.enabledColumns }),
-      };
-    case 'baseline':
-      return { ...common, type: w.type, ...(w.topN === undefined ? {} : { topN: w.topN }) };
-  }
-}
-
-/** A Top N the widget was given carries over to its new type; otherwise the
- *  new type starts at its own default. */
-function carriedTopN(prev: WidgetSpec, type: TopNWidgetType): number {
-  return (isTopNWidget(prev) ? prev.topN : undefined) ?? DEFAULT_TOP_N[type];
+/** The settings `widget`'s type alone has, from its definition. */
+function typeFields<K extends WidgetType>(
+  type: K,
+  widget: WidgetSpecOf<K>,
+  dimensions: readonly Dimension[],
+  onChange: (next: WidgetSpec) => void,
+): ReactElement | null {
+  const Fields = WIDGETS[type].InspectorFields;
+  return Fields === undefined ? null : createElement(Fields, { widget, dimensions, onChange });
 }
 
 function defaultSpecForType(type: WidgetType, prev: WidgetSpec, fallbackDim: string): WidgetSpec {
-  const base = { id: prev.id, size: prev.size, ...(prev.title === undefined ? {} : { title: prev.title }) };
-  const existingGroupBy = 'groupBy' in prev ? prev.groupBy : asDimensionId(fallbackDim);
-  switch (type) {
-    case 'summary':
-      return { ...base, type };
-    case 'pie':
-      return { ...base, type, groupBy: existingGroupBy };
-    case 'stackedBar':
-      return { ...base, type, groupBy: existingGroupBy };
-    case 'pareto':
-      return { ...base, type, groupBy: existingGroupBy };
-    case 'bubble':
-      return { ...base, type, groupBy: existingGroupBy, ...('logScale' in prev && prev.logScale !== undefined ? { logScale: prev.logScale } : {}) };
-    case 'treemap':
-      return { ...base, type, groupBy: existingGroupBy };
-    case 'line':
-    case 'topNBar':
-    case 'heatmap':
-    case 'waterfall':
-    case 'priceVolume':
-      return { ...base, type, groupBy: existingGroupBy, topN: carriedTopN(prev, type) };
-    case 'burndown':
-      return { ...base, type };
-    case 'table':
-      return {
-        ...base,
-        type,
-        enabledColumns: [...SEED_TABLE_ENABLED],
-      };
-    case 'baseline':
-      return { ...base, type, topN: carriedTopN(prev, type) };
-  }
+  return WIDGETS[type].defaultSpec({
+    base: { id: prev.id, size: prev.size, ...(prev.title === undefined ? {} : { title: prev.title }) },
+    prev,
+    groupBy: 'groupBy' in prev ? prev.groupBy : asDimensionId(fallbackDim),
+  });
 }
 
 export function WidgetInspector({
@@ -121,7 +54,6 @@ export function WidgetInspector({
   onMoveLeft,
   onMoveRight,
 }: WidgetInspectorProps) {
-  const catalog = WIDGET_CATALOG.find(c => c.type === widget.type);
   const fallbackDim = dimensions[0] === undefined ? 'service' : getDimensionId(dimensions[0]);
 
   function setSize(size: WidgetSize) {
@@ -130,7 +62,7 @@ export function WidgetInspector({
 
   function setTitle(title: string) {
     if (title === '') {
-      onChange(stripTitle(widget));
+      onChange(withoutTitle(widget.type, widget));
     } else {
       onChange({ ...widget, title });
     }
@@ -198,7 +130,7 @@ export function WidgetInspector({
         </div>
       </div>
 
-      {catalog?.needsGroupBy === true && 'groupBy' in widget && (
+      {WIDGETS[widget.type].needsGroupBy && 'groupBy' in widget && (
         <label className="flex items-center gap-2">
           <span className="text-text-muted shrink-0 w-14">Group by</span>
           <select
@@ -253,83 +185,7 @@ export function WidgetInspector({
         />
       </label>
 
-      {widget.type === 'pie' && (
-        <div className="flex items-center gap-2">
-          <span className="text-text-muted shrink-0 w-14" id={`legend-toggle-${widget.id}`}>Legend</span>
-          <button
-            type="button"
-            aria-labelledby={`legend-toggle-${widget.id}`}
-            onClick={() => { onChange({ ...widget, showLegend: widget.showLegend === false ? undefined : false }); }}
-            className={[
-              'relative h-5 w-9 rounded-full transition-colors',
-              widget.showLegend === false ? 'bg-bg-tertiary' : 'bg-accent',
-            ].join(' ')}
-          >
-            <span className={[
-              'absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform',
-              widget.showLegend === false ? 'translate-x-0' : 'translate-x-4',
-            ].join(' ')} />
-          </button>
-        </div>
-      )}
-
-      {widget.type === 'bubble' && (() => {
-        type ScaleOpt = { value: number | 'linear'; label: string };
-        const SCALE_OPTIONS: readonly ScaleOpt[] = [
-          { value: 'linear', label: 'Linear' },
-          { value: 2, label: 'Log 2' },
-          { value: 10, label: 'Log 10' },
-        ];
-        const current: number | 'linear' = widget.logScale ?? 10;
-        return (
-          <>
-            <label className="flex items-center gap-2">
-              <span className="text-text-muted shrink-0 w-14">Scale</span>
-              <div className="flex items-center gap-0.5 rounded border border-border p-0.5">
-                {SCALE_OPTIONS.map(o => (
-                  <button
-                    key={String(o.value)}
-                    type="button"
-                    onClick={() => { onChange({ ...widget, logScale: o.value }); }}
-                    className={[
-                      'px-2 py-0.5 rounded text-[11px]',
-                      current === o.value ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:text-text-primary',
-                    ].join(' ')}
-                  >
-                    {o.label}
-                  </button>
-                ))}
-              </div>
-            </label>
-            <label className="flex items-center gap-2">
-              <span className="text-text-muted shrink-0 min-w-14 whitespace-nowrap">{amountLabel('Min', 'Min amount')}</span>
-              <input
-                type="number"
-                min={0}
-                value={widget.deltaThreshold ?? 0}
-                onChange={(e) => {
-                  const v = Number.parseFloat(e.target.value);
-                  if (Number.isFinite(v) && v >= 0) onChange({ ...widget, deltaThreshold: v });
-                }}
-                className="w-20 bg-transparent border border-border rounded px-2 py-1 text-text-primary"
-              />
-            </label>
-            <label className="flex items-center gap-2">
-              <span className="text-text-muted shrink-0 w-14">Min %</span>
-              <input
-                type="number"
-                min={0}
-                value={widget.percentThreshold ?? 0}
-                onChange={(e) => {
-                  const v = Number.parseFloat(e.target.value);
-                  if (Number.isFinite(v) && v >= 0) onChange({ ...widget, percentThreshold: v });
-                }}
-                className="w-20 bg-transparent border border-border rounded px-2 py-1 text-text-primary"
-              />
-            </label>
-          </>
-        );
-      })()}
+      {typeFields(widget.type, widget, dimensions, onChange)}
 
       {isTopNWidget(widget) && (
         <label className="flex items-center gap-2">
@@ -348,91 +204,6 @@ export function WidgetInspector({
         </label>
       )}
 
-      {widget.type === 'burndown' && (
-        <label className="flex items-center gap-2">
-          <span className="text-text-muted shrink-0 min-w-14 whitespace-nowrap">{amountLabel('Budget')}</span>
-          <input
-            type="number"
-            min={0}
-            value={widget.budget ?? 0}
-            onChange={(e) => {
-              const v = Number.parseFloat(e.target.value);
-              if (Number.isFinite(v) && v >= 0) onChange({ ...widget, budget: v });
-            }}
-            placeholder="none"
-            className="w-24 bg-transparent border border-border rounded px-2 py-1 text-text-primary"
-          />
-        </label>
-      )}
-
-      {widget.type === 'table' && (
-        <TableColumnsEditor
-          dimensions={dimensions}
-          enabledColumns={widget.enabledColumns ?? SEED_TABLE_ENABLED}
-          onChange={(next) => { onChange({ ...widget, enabledColumns: next }); }}
-        />
-      )}
-    </div>
-  );
-}
-
-function TableColumnsEditor({
-  dimensions,
-  enabledColumns,
-  onChange,
-}: Readonly<{
-  dimensions: readonly Dimension[];
-  enabledColumns: readonly string[];
-  onChange: (next: readonly string[]) => void;
-}>) {
-  const tagColumns = useMemo(
-    () => dimensions.filter(d => isTagDimension(d)).map(d => ({ id: getDimensionId(d), label: getDimensionLabel(d) })),
-    [dimensions],
-  );
-
-  const allColumns = useMemo(() => buildAllColumns(tagColumns), [tagColumns]);
-  const enabledSet = useMemo(() => new Set(enabledColumns), [enabledColumns]);
-  const noneEnabled = enabledColumns.length === 0;
-
-  function toggle(key: string) {
-    if (enabledSet.has(key)) {
-      onChange(enabledColumns.filter(k => k !== key));
-    } else {
-      onChange([...enabledColumns, key]);
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between">
-        <span className="text-text-muted">Columns</span>
-        <span className="flex items-center gap-2 text-[10px]">
-          <button
-            type="button"
-            onClick={() => { onChange(noneEnabled ? allColumns.map(c => c.key) : []); }}
-            className="text-text-secondary hover:text-text-primary"
-          >
-            {noneEnabled ? 'Select all' : 'Deselect all'}
-          </button>
-          <span className="text-text-muted">·</span>
-          <button type="button" onClick={() => { onChange([...SEED_TABLE_ENABLED]); }} className="text-text-secondary hover:text-text-primary">Reset</button>
-        </span>
-      </div>
-      <div className="rounded border border-border max-h-48 overflow-y-auto">
-        {allColumns.map(col => {
-          const checked = enabledSet.has(col.key);
-          return (
-            <div
-              key={col.key}
-              className="flex items-center gap-1.5 px-2 py-1 text-[11px] select-none hover:bg-bg-tertiary/50"
-            >
-              <input type="checkbox" className="accent-accent shrink-0" checked={checked} onChange={() => { toggle(col.key); }} />
-              <span className={checked ? 'text-text-primary' : 'text-text-muted'}>{col.label}</span>
-              {col.dimId !== null && col.dimId.startsWith('tag_') && <span className="text-[9px] text-text-muted uppercase tracking-wider ml-auto">tag</span>}
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
