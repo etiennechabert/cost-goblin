@@ -99,7 +99,7 @@ const TOOL_ARGS: readonly (readonly [name: string, args: Record<string, unknown>
 describe('plugin tool lists', () => {
   it('name each tool once across the plugins', () => {
     const names = PLUGIN_TOOLS.map(tool => tool.name);
-    expect(names.length).toBe(new Set(names).size);
+    expect(names).toHaveLength(new Set(names).size);
   });
 
   it('declare the requirement of the tools that need one, and of no other', () => {

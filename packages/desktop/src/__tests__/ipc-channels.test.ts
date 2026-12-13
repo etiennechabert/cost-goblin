@@ -52,7 +52,7 @@ describe('CostApi channel maps', () => {
   });
 
   it('name each channel once', () => {
-    expect(mappedChannels.length).toBe(new Set(mappedChannels).size);
+    expect(mappedChannels).toHaveLength(new Set(mappedChannels).size);
   });
 
   it('name only channels a handler module registers', () => {
