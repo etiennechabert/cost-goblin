@@ -116,6 +116,33 @@ export type {
 } from './gcp-identity.js';
 
 export { isChartPalette } from './api.js';
+// Each plugin's slice of CostApi. The channel maps that go with them are
+// values, exported from `@costgoblin/core/api` only.
+export type {
+  AiAssistantApi,
+  BaselinesCostApi,
+  BudgetsApi,
+  CommitmentsApi,
+  ConfigApi,
+  CostApiBridgeOnly,
+  CostScopeApi,
+  DashboardsApi,
+  DigestApi,
+  DimensionsApi,
+  ExplorerApi,
+  FindingsApi,
+  ForecastApi,
+  OrgApi,
+  PreferencesApi,
+  QueryApi,
+  SetupApi,
+  SharingApi,
+  SyncApi,
+  TagsApi,
+  TelemetryApi,
+  TrendsApi,
+  WorkspacesApi,
+} from '../api/index.js';
 export type { Dimension, CostApi, ColumnValuesPreview, StripPatternIssues, DataInventoryResult, DataTier, ExportFileVersioning, FocusFolderCheck, GcloudLoginMode, GcpProject, GcsBrowseResult, GcsDownloadCheckParams, GcsDownloadCheckResult, PruneResult, ProviderSyncError, AccountMappingStatus, AccountMappingEntry, PreferredCommitment, SavingsPreferences, SavingsPreferencesUpdate, UIPreferences, UIPreferencesUpdate, ChartPalette, PerformanceSettings, PerformanceInfo, AutoSyncStatus, OrgAccount, OrgSyncResult, OrgSyncProgress, UpdateInfo, UpdateLogEntry, UpdateStage, UpdateStatus, UpdateSnapshot, UpdateApi, RollupStatus, RollupApi, RollupStats, QueryEngineState, QueryEngineStatus, QueryEngineApi, BaselinesApi, WorkspaceSummary, WorkspacesInfo, CreateWorkspaceSource } from './api.js';
 
 export type {

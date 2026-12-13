@@ -26,32 +26,43 @@ import { registerWorkspacesHandlers } from './handlers/workspaces.js';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
+/** Every handler module, each registering its plugin's channels (the ones
+ *  its slice of `CostApi` maps, in packages/core/src/api/) on `ipcMain`. */
+const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
+  registerQueryHandlers,
+  registerSyncHandlers,
+  registerConfigHandlers,
+  registerSetupHandlers,
+  registerDimensionsHandlers,
+  registerSavingsHandlers,
+  registerUIHandlers,
+  registerOrgHandlers,
+  registerAutoSyncHandlers,
+  registerViewsHandlers,
+  registerCostScopeHandlers,
+  registerSharingHandlers,
+  registerDataSharingHandlers,
+  registerExplorerHandlers,
+  registerDebugHandlers,
+  registerMcpHandlers,
+  registerRollupHandlers,
+  registerQueryEngineHandlers,
+  registerBaselinesHandlers,
+  registerBudgetsHandlers,
+  registerDigestHandlers,
+  registerTelemetryHandlers,
+  registerSyncLogHandlers,
+  registerWorkspacesHandlers,
+];
+
+/** Registers every handler module's channels for `app`. */
+export function registerAppHandlers(app: AppContext): void {
+  for (const register of HANDLER_MODULES) register(app);
+}
+
 export function registerIpcHandlers(ctx: IpcContext): AppContext {
   const app = createAppContext(ctx);
-  registerQueryHandlers(app);
-  registerSyncHandlers(app);
-  registerConfigHandlers(app);
-  registerSetupHandlers(app);
-  registerDimensionsHandlers(app);
-  registerSavingsHandlers(app);
-  registerUIHandlers(app);
-  registerOrgHandlers(app);
-  registerAutoSyncHandlers(app);
-  registerViewsHandlers(app);
-  registerCostScopeHandlers(app);
-  registerSharingHandlers(app);
-  registerDataSharingHandlers(app);
-  registerExplorerHandlers(app);
-  registerDebugHandlers(app);
-  registerMcpHandlers(app);
-  registerRollupHandlers(app);
-  registerQueryEngineHandlers(app);
-  registerBaselinesHandlers(app);
-  registerBudgetsHandlers(app);
-  registerDigestHandlers(app);
-  registerTelemetryHandlers(app);
-  registerSyncLogHandlers();
-  registerWorkspacesHandlers(app);
+  registerAppHandlers(app);
 
   app.warmupBase();
 

@@ -1,0 +1,92 @@
+// The per-plugin slices of `CostApi` and the channel maps the preload
+// bridges them with. Pure data and types: the sandboxed preload bundles this
+// entry (`@costgoblin/core/api`), so nothing here may import a value from
+// outside this folder.
+import type { CostApi } from '../types/api.js';
+import type { BridgeOnlyChannels, ChannelMap } from './channel-map.js';
+import { queryChannels, queryBridgeOnly } from './query.js';
+import { forecastChannels } from './forecast.js';
+import { trendsChannels } from './trends.js';
+import { tagsChannels } from './tags.js';
+import { findingsChannels } from './findings.js';
+import { commitmentsChannels } from './commitments.js';
+import { budgetsChannels } from './budgets.js';
+import { explorerChannels } from './explorer.js';
+import { dashboardsChannels } from './dashboards.js';
+import { baselinesChannels } from './baselines.js';
+import { digestChannels, digestBridgeOnly } from './digest.js';
+import { sharingChannels } from './sharing.js';
+import { aiAssistantChannels } from './ai-assistant.js';
+import { syncChannels, syncBridgeOnly } from './sync.js';
+import { setupChannels } from './setup.js';
+import { configChannels } from './config.js';
+import { orgChannels } from './org.js';
+import { dimensionsChannels } from './dimensions.js';
+import { costScopeChannels } from './cost-scope.js';
+import { preferencesChannels } from './preferences.js';
+import { telemetryChannels } from './telemetry.js';
+import { workspacesChannels } from './workspaces.js';
+
+export type { BridgeOnlyChannels, BridgeOnlyEntry, ChannelMap, InvokeEntry } from './channel-map.js';
+export { CANCEL_PENDING_QUERIES_CHANNEL, CLEAR_COMPLETED_QUERY_LOG_CHANNEL } from './query.js';
+export { SYNC_LOG_APPEND_EVENT } from './sync.js';
+export { DIGEST_EVENT } from './digest.js';
+export type { QueryApi } from './query.js';
+export type { ForecastApi } from './forecast.js';
+export type { TrendsApi } from './trends.js';
+export type { TagsApi } from './tags.js';
+export type { FindingsApi } from './findings.js';
+export type { CommitmentsApi } from './commitments.js';
+export type { BudgetsApi } from './budgets.js';
+export type { ExplorerApi } from './explorer.js';
+export type { DashboardsApi } from './dashboards.js';
+export type { BaselinesCostApi } from './baselines.js';
+export type { DigestApi } from './digest.js';
+export type { SharingApi } from './sharing.js';
+export type { AiAssistantApi } from './ai-assistant.js';
+export type { SyncApi } from './sync.js';
+export type { SetupApi } from './setup.js';
+export type { ConfigApi } from './config.js';
+export type { OrgApi } from './org.js';
+export type { DimensionsApi } from './dimensions.js';
+export type { CostScopeApi } from './cost-scope.js';
+export type { PreferencesApi } from './preferences.js';
+export type { TelemetryApi } from './telemetry.js';
+export type { WorkspacesApi } from './workspaces.js';
+
+/** The `CostApi` methods the preload writes by hand. */
+export type CostApiBridgeOnly = 'cancelPendingQueries' | 'subscribeSyncLog' | 'subscribeDigest';
+
+/** Every plain `CostApi` method's channel: the preload bridges each one
+ *  with `ipcRenderer.invoke`, and a test checks that the main process
+ *  handles every channel named here. */
+export const COST_API_CHANNELS = {
+  ...queryChannels,
+  ...forecastChannels,
+  ...trendsChannels,
+  ...tagsChannels,
+  ...findingsChannels,
+  ...commitmentsChannels,
+  ...budgetsChannels,
+  ...explorerChannels,
+  ...dashboardsChannels,
+  ...baselinesChannels,
+  ...digestChannels,
+  ...sharingChannels,
+  ...aiAssistantChannels,
+  ...syncChannels,
+  ...setupChannels,
+  ...configChannels,
+  ...orgChannels,
+  ...dimensionsChannels,
+  ...costScopeChannels,
+  ...preferencesChannels,
+  ...telemetryChannels,
+  ...workspacesChannels,
+} satisfies ChannelMap<CostApi, CostApiBridgeOnly>;
+
+export const COST_API_BRIDGE_ONLY = {
+  ...queryBridgeOnly,
+  ...digestBridgeOnly,
+  ...syncBridgeOnly,
+} satisfies BridgeOnlyChannels<CostApi, CostApiBridgeOnly>;
