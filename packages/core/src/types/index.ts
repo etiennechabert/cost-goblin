@@ -121,8 +121,12 @@ export type { Dimension, CostApi, ColumnValuesPreview, StripPatternIssues, DataI
 export type {
   WidgetSize,
   SummaryMetric,
+  WidgetBase,
   WidgetSpec,
+  WidgetSpecOf,
   WidgetType,
+  TopNWidgetType,
+  TopNWidgetSpec,
   ViewRow,
   ViewSpec,
   ViewsConfig,

@@ -29,6 +29,10 @@ export { buildDuckDbSandboxStatements, isDuckDbSandboxOptions } from './query/du
 export type { DuckDbSandboxOptions } from './query/duckdb-sandbox.js';
 export { validateViews } from './config/views-validator.js';
 export { widgetToYaml, viewToYaml, viewsConfigToYaml } from './config/views-serialize.js';
+// The widgets and the views editor show a ranked widget's default Top N, which
+// its spec definition gives, and the UI half of the widget registry covers
+// every type the core half has. No Node imports.
+export { DEFAULT_TOP_N, WIDGET_TYPES } from './dashboards/widget-specs.js';
 export { ConfigValidationError } from './config/validator.js';
 export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './config/focus-folder-path.js';
 // The wizard seeds its per-tier retention pickers from the same defaults the

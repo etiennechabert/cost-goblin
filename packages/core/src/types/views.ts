@@ -1,93 +1,60 @@
-import type { DimensionId } from './branded.js';
+import type { BaselineWidgetSpec } from '../baseline/widget-spec.js';
+import type { BubbleWidgetSpec } from '../dashboards/widgets/bubble.js';
+import type { HeatmapWidgetSpec } from '../dashboards/widgets/heatmap.js';
+import type { LineWidgetSpec } from '../dashboards/widgets/line.js';
+import type { ParetoWidgetSpec } from '../dashboards/widgets/pareto.js';
+import type { PieWidgetSpec } from '../dashboards/widgets/pie.js';
+import type { PriceVolumeWidgetSpec } from '../dashboards/widgets/price-volume.js';
+import type { StackedBarWidgetSpec } from '../dashboards/widgets/stacked-bar.js';
+import type { SummaryWidgetSpec } from '../dashboards/widgets/summary.js';
+import type { TableWidgetSpec } from '../dashboards/widgets/table.js';
+import type { TopNBarWidgetSpec } from '../dashboards/widgets/top-n-bar.js';
+import type { TreemapWidgetSpec } from '../dashboards/widgets/treemap.js';
+import type { WaterfallWidgetSpec } from '../dashboards/widgets/waterfall.js';
+import type { BurndownWidgetSpec } from '../forecast/widget-spec.js';
+
+export type { SummaryMetric } from '../dashboards/widgets/summary.js';
 
 export type WidgetSize = 'small' | 'medium' | 'large' | 'full';
 
-export type SummaryMetric = 'total' | 'delta' | 'topEntity' | 'entityCount';
-
-interface WidgetBase {
+/** The fields every widget has, whatever its type. */
+export interface WidgetBase {
   readonly id: string;
   readonly title?: string | undefined;
   readonly size: WidgetSize;
 }
 
+/** Every dashboard widget's spec. Each arm is declared with its widget's spec
+ *  definition (`WidgetSpecDefinition`), and the registry that holds them
+ *  (`WIDGET_SPECS`) must have one for every arm. */
 export type WidgetSpec =
-  | (WidgetBase & {
-      readonly type: 'summary';
-      readonly metric?: SummaryMetric | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'pie';
-      readonly groupBy: DimensionId;
-      readonly showLegend?: boolean | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'stackedBar';
-      readonly groupBy: DimensionId;
-    })
-  | (WidgetBase & {
-      readonly type: 'line';
-      readonly groupBy: DimensionId;
-      readonly topN?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'topNBar';
-      readonly groupBy: DimensionId;
-      readonly topN?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'treemap';
-      readonly groupBy: DimensionId;
-      readonly drillTo?: DimensionId | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'heatmap';
-      readonly groupBy: DimensionId;
-      readonly topN?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'bubble';
-      readonly groupBy: DimensionId;
-      /** `'linear'` selects `scaleLinear`. A number is the symlog
-       *  "linearization constant" — defaults to 10 when unset. */
-      readonly logScale?: number | 'linear' | undefined;
-      /** Minimum absolute $ delta for a group to appear. Defaults to 0. */
-      readonly deltaThreshold?: number | undefined;
-      /** Minimum absolute % change for a group to appear. Defaults to 0. */
-      readonly percentThreshold?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'table';
-      readonly enabledColumns?: readonly string[] | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'baseline';
-      /** Max baselines to show, ranked by potential savings. Default 8. */
-      readonly topN?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'waterfall';
-      readonly groupBy: DimensionId;
-      /** Named drivers shown before the remainder is folded into "Other".
-       *  Defaults to 8. */
-      readonly topN?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'priceVolume';
-      readonly groupBy: DimensionId;
-      /** Groups (e.g. services) decomposed before folding the rest. Defaults to 6. */
-      readonly topN?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'burndown';
-      /** Optional spend ceiling drawn as a reference line ($ for the period). */
-      readonly budget?: number | undefined;
-    })
-  | (WidgetBase & {
-      readonly type: 'pareto';
-      readonly groupBy: DimensionId;
-    });
+  | SummaryWidgetSpec
+  | PieWidgetSpec
+  | StackedBarWidgetSpec
+  | LineWidgetSpec
+  | TopNBarWidgetSpec
+  | TreemapWidgetSpec
+  | HeatmapWidgetSpec
+  | BubbleWidgetSpec
+  | TableWidgetSpec
+  | BaselineWidgetSpec
+  | WaterfallWidgetSpec
+  | PriceVolumeWidgetSpec
+  | BurndownWidgetSpec
+  | ParetoWidgetSpec;
 
 export type WidgetType = WidgetSpec['type'];
+
+/** The spec of a widget of type `T`. */
+export type WidgetSpecOf<T extends WidgetType> = Extract<WidgetSpec, { readonly type: T }>;
+
+/** The widget types with a Top N setting: they rank their entries and show
+ *  only the first N. */
+export type TopNWidgetType = {
+  [T in WidgetType]: 'topN' extends keyof WidgetSpecOf<T> ? T : never;
+}[WidgetType];
+
+export type TopNWidgetSpec = WidgetSpecOf<TopNWidgetType>;
 
 export interface ViewRow {
   readonly widgets: readonly WidgetSpec[];
