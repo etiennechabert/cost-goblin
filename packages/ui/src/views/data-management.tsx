@@ -527,6 +527,7 @@ function SplitWorkspaceNotice({ providers }: Readonly<{ providers: readonly Prov
         Splitting keeps <span className="font-mono">{kept}</span> here, with its baselines and digest history. <span className="font-mono">{moving}</span> {movingVerb}, with a copy of your dimensions, views, cost scope and budgets. CostGoblin then restarts to move the synced data, so nothing is downloaded again.
       </p>
       {pinned && <p className="text-xs text-text-muted">{WORKSPACES_PINNED_TEXT}</p>}
+      {workspaces.status === 'error' && <p className="text-xs text-negative">Could not read the workspaces: {workspaces.error.message}</p>}
       {split.status === 'error' && <p className="text-xs text-negative">{split.message}</p>}
       {split.status === 'done' && (
         <p className="text-xs text-text-secondary">
@@ -1077,8 +1078,8 @@ const CONFIGURE_TIER_LABEL: Record<ConfigureSource, string> = {
   costOptimization: 'cost optimization',
 };
 
-/** Modal chrome for a SetupWizard opened over the page (Add Provider, a
- *  tier's Configure): the wizard renders hosted — just its card, without the
+/** Modal chrome for a SetupWizard opened over the page (a tier's
+ *  Configure): the wizard renders hosted — just its card, without the
  *  standalone onboarding backdrop and window drag region — and the ✕ is
  *  pinned to the top-right corner of what it renders. A card taller than the
  *  window scrolls in the shell's overlay, ✕ included.

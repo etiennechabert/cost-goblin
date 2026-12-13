@@ -9,7 +9,7 @@ import { registerQueryHandlers } from '../main/handlers/query.js';
 import { registerWorkspacesHandlers } from '../main/handlers/workspaces.js';
 import { createWorkspaceDirs, readAppStateSync, resolveWorkspaceEnv, workspacePaths } from '../main/workspace-env.js';
 import { app as electronApp, resetElectronFakes } from './helpers/electron-fake.js';
-import { at, createHarness, FIXTURE_CONFIG_DIR, FIXTURE_MULTI_CONFIG_DIR, list, num, str, SYNTHETIC_DIR, type Harness, type TestWorkspace } from './helpers/ipc-harness.js';
+import { at, createHarness, list, num, seedMixedWorkspaceConfig, str, SYNTHETIC_DIR, type Harness, type TestWorkspace } from './helpers/ipc-harness.js';
 import type { IpcContext } from '../main/handlers/context.js';
 
 /** Workspace management over IPC: listing, create (fresh / copy / bundle,
@@ -294,8 +294,7 @@ describe('workspaces:split', () => {
     const root = join(h.ws.root, 'workspaces');
     await createWorkspaceDirs(root, ACTIVE);
     const paths = workspacePaths(root, ACTIVE);
-    for (const file of ['costgoblin.yaml', 'dimensions.yaml']) await copyFile(join(FIXTURE_MULTI_CONFIG_DIR, file), join(paths.configBase, file));
-    for (const file of ['views.yaml', 'cost-scope.yaml', 'org-tree.yaml']) await copyFile(join(FIXTURE_CONFIG_DIR, file), join(paths.configBase, file));
+    await seedMixedWorkspaceConfig(paths.configBase);
     await cp(SYNTHETIC_DIR, paths.dataDir, { recursive: true });
     // The generator's freshness marker, which no workspace has.
     await rm(join(paths.dataDir, '.tree-version'), { force: true });
@@ -318,6 +317,8 @@ describe('workspaces:split', () => {
 
   it('gives each other source a workspace, queues its data for the next launch, and relaunches', async () => {
     const w = await mixedWorkspaceApp();
+    // Cached before the split, as a running app has it.
+    expect((await w.h.app.getConfig()).providers).toHaveLength(2);
     const summary = await w.h.ipc.invoke('workspaces:split');
     expect(summary).toEqual({ kept: 'aws-main', created: [{ provider: 'gcp-main', workspace: 'gcp-main' }] });
     expect(w.h.db.cancelAllQueries).toHaveBeenCalled();
@@ -342,6 +343,8 @@ describe('workspaces:split', () => {
     await expect(w.h.ipc.invoke('workspaces:split')).rejects.toThrow('nothing to split');
     expect(await readdir(w.root)).toEqual(['default']);
     expect(electronApp.relaunch).not.toHaveBeenCalled();
+    // A refused split stops nothing: a cancelled rollup build is not retried.
+    expect(w.h.db.cancelAllQueries).not.toHaveBeenCalled();
   });
 
   it('leaves each source with the same totals in its own workspace as it had in the mixed one', async () => {

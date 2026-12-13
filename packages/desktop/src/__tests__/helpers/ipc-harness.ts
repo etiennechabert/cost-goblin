@@ -53,6 +53,14 @@ export async function setCostScopeLag(ws: TestWorkspace, lagDays: number): Promi
   await writeFile(ws.costScopePath, `${yaml.trimEnd()}\nlagDays: ${String(lagDays)}\n`);
 }
 
+/** A workspace made before workspaces held one source, in `configDir`:
+ *  config-multi's costgoblin.yaml and dimensions.yaml (AWS + GCP), and the
+ *  single fixture's other config files. */
+export async function seedMixedWorkspaceConfig(configDir: string): Promise<void> {
+  for (const file of ['costgoblin.yaml', 'dimensions.yaml']) await copyFile(join(FIXTURE_MULTI_CONFIG_DIR, file), join(configDir, file));
+  for (const file of ['views.yaml', 'cost-scope.yaml', 'org-tree.yaml']) await copyFile(join(FIXTURE_CONFIG_DIR, file), join(configDir, file));
+}
+
 export type FixtureConfigSet = 'single' | 'multi' | 'none';
 
 export interface TestWorkspace {

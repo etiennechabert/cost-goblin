@@ -1,9 +1,10 @@
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { asProviderName, loadConfig, parseWorkspaceName, validateConfig } from '@costgoblin/core';
+import { replaceFile } from '../main/atomic-file.js';
 import { createWorkspaceDirs, workspacePaths } from '../main/workspace-env.js';
 import {
   configWithOnlyProvider,
@@ -12,7 +13,7 @@ import {
   planWorkspaceSplit,
   splitWorkspace,
 } from '../main/workspace-split.js';
-import { at, FIXTURE_CONFIG_DIR, FIXTURE_MULTI_CONFIG_DIR, list } from './helpers/ipc-harness.js';
+import { at, FIXTURE_MULTI_CONFIG_DIR, list, seedMixedWorkspaceConfig } from './helpers/ipc-harness.js';
 
 /** "Split this workspace" without Electron: the plan, the YAML transforms,
  *  and the files it writes for a mixed AWS + GCP workspace built from the
@@ -22,6 +23,11 @@ import { at, FIXTURE_CONFIG_DIR, FIXTURE_MULTI_CONFIG_DIR, list } from './helper
 
 vi.mock('electron', async () => (await import('./helpers/electron-fake.js')).fakeElectronModule);
 vi.mock('@sentry/electron/main', async () => (await import('./helpers/electron-fake.js')).fakeSentryModule);
+// The real replace, which one case makes fail.
+vi.mock('../main/atomic-file.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../main/atomic-file.js')>();
+  return { ...actual, replaceFile: vi.fn(actual.replaceFile) };
+});
 
 const DEFAULT = parseWorkspaceName('default');
 const aws = { name: asProviderName('aws-main'), type: 'aws' as const };
@@ -36,6 +42,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.mocked(replaceFile).mockReset();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -50,8 +57,7 @@ const ORG = (id: string): string => JSON.stringify({
 async function mixedWorkspace(): Promise<ReturnType<typeof workspacePaths>> {
   await createWorkspaceDirs(workspacesRoot, DEFAULT);
   const paths = workspacePaths(workspacesRoot, DEFAULT);
-  for (const file of ['costgoblin.yaml', 'dimensions.yaml']) await copyFile(join(FIXTURE_MULTI_CONFIG_DIR, file), join(paths.configBase, file));
-  for (const file of ['views.yaml', 'cost-scope.yaml', 'org-tree.yaml']) await copyFile(join(FIXTURE_CONFIG_DIR, file), join(paths.configBase, file));
+  await seedMixedWorkspaceConfig(paths.configBase);
   await writeFile(join(paths.configBase, 'budgets.yaml'), 'budgets: []\n');
   await writeFile(join(paths.stateDir, 'org-accounts.aws-main.json'), ORG('111111111111'));
   await writeFile(join(paths.stateDir, 'org-accounts.gcp-main.json'), ORG('gcp-project-1'));
@@ -64,7 +70,13 @@ function split(paths: ReturnType<typeof workspacePaths>): ReturnType<typeof spli
   return splitWorkspace({
     workspacesRoot,
     active: DEFAULT,
-    paths: { configPath: join(paths.configBase, 'costgoblin.yaml'), dimensionsPath: join(paths.configBase, 'dimensions.yaml') },
+    paths: {
+      configPath: join(paths.configBase, 'costgoblin.yaml'),
+      dimensionsPath: join(paths.configBase, 'dimensions.yaml'),
+      orgTreePath: join(paths.configBase, 'org-tree.yaml'),
+      viewsPath: join(paths.configBase, 'views.yaml'),
+      costScopePath: join(paths.configBase, 'cost-scope.yaml'),
+    },
     stateDir: paths.stateDir,
   });
 }
@@ -184,6 +196,17 @@ describe('splitWorkspace', () => {
     await expect(split(paths)).rejects.toThrow();
     expect(await readdir(workspacesRoot)).toEqual(['default']);
     expect(await readFile(join(paths.configBase, 'costgoblin.yaml'), 'utf-8')).toBe(before);
+  });
+
+  it('removes the workspaces it made and keeps the config whole when rewriting it fails', async () => {
+    const paths = await mixedWorkspace();
+    const configPath = join(paths.configBase, 'costgoblin.yaml');
+    const before = await readFile(configPath, 'utf-8');
+    // The last write of a split, once the new workspace is made.
+    vi.mocked(replaceFile).mockRejectedValueOnce(new Error('ENOSPC: no space left on device'));
+    await expect(split(paths)).rejects.toThrow('ENOSPC');
+    expect(await readdir(workspacesRoot)).toEqual(['default']);
+    expect(await readFile(configPath, 'utf-8')).toBe(before);
   });
 
   it('never splits a config the app could not load', async () => {

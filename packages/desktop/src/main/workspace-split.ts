@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { isStringRecord, logger, parseWorkspaceName, validateConfig } from '@costgoblin/core';
 import type { ProviderName, ProviderType, WorkspaceName } from '@costgoblin/core';
+import { replaceFile } from './atomic-file.js';
 import { isAbsentForAllProviders } from './handlers/dimensions-merge.js';
 import { isEnoent } from './fs-errors.js';
 import { buildFlatOrgTags, listOrgSidecars, MERGED_ORG_FILE, orgSidecarFileName, regenerateMergedOrgFile } from './org-merge.js';
@@ -29,9 +30,17 @@ import type { PendingProviderMove } from './workspace-env.js';
  * No Electron: path-based node:fs only, so it runs against a temp directory.
  */
 
-/** The config files a new workspace gets a copy of. costgoblin.yaml is
- *  written, not copied (one provider), and dimensions.yaml is filtered. */
-const COPIED_CONFIG_FILES = ['cost-scope.yaml', 'views.yaml', 'org-tree.yaml', 'budgets.yaml'] as const;
+/** The config files a new workspace gets a copy of, by the name each has
+ *  there. costgoblin.yaml is written, not copied (one provider), and
+ *  dimensions.yaml is filtered. */
+const COPIED_CONFIG_FILES = {
+  'cost-scope.yaml': 'costScopePath',
+  'views.yaml': 'viewsPath',
+  'org-tree.yaml': 'orgTreePath',
+} as const satisfies Record<string, keyof SplitConfigPaths>;
+
+/** budgets.yaml sits beside costgoblin.yaml (see `budgetsPath`). */
+const BUDGETS_FILE = 'budgets.yaml';
 
 /** State files a new workspace gets a copy of: AWS region names, which are
  *  not per provider. The org lookups are rebuilt from the provider's sidecar. */
@@ -123,9 +132,14 @@ export function dimensionsForProviderType(raw: unknown, type: ProviderType): unk
   return { ...raw, builtIn: kept };
 }
 
+/** The active workspace's config files, as the app reads them (a
+ *  per-file override included). */
 export interface SplitConfigPaths {
   readonly configPath: string;
   readonly dimensionsPath: string;
+  readonly orgTreePath: string;
+  readonly viewsPath: string;
+  readonly costScopePath: string;
 }
 
 export interface WorkspaceSplitOptions {
@@ -205,9 +219,10 @@ async function populateWorkspace(
     const contents = parsedOk ? stringify(dimensionsForProviderType(parsed, move.type)) : dimensionsRaw;
     await writeFile(join(target.configBase, 'dimensions.yaml'), contents, 'utf-8');
   }
-  for (const file of COPIED_CONFIG_FILES) {
-    await copyOptional(join(sourceConfigDir, file), join(target.configBase, file));
+  for (const [file, pathKey] of Object.entries(COPIED_CONFIG_FILES)) {
+    await copyOptional(options.paths[pathKey], join(target.configBase, file));
   }
+  await copyOptional(join(sourceConfigDir, BUDGETS_FILE), join(target.configBase, BUDGETS_FILE));
 
   for (const file of COPIED_STATE_FILES) {
     await copyOptional(join(options.stateDir, file), join(target.stateDir, file));
@@ -220,17 +235,11 @@ async function populateWorkspace(
   }
 }
 
-/** The workspace being split, once its other providers have new workspaces:
- *  its costgoblin.yaml lists the kept provider alone, and its org lookups
- *  forget the providers that moved. The org files are best-effort: a failure
- *  there leaves account names of another source in the lookups, which the
+/** The workspace being split, once its config lists the kept provider
+ *  alone: its org lookups forget the providers that moved. Best-effort: a
+ *  failure leaves account names of another source in the lookups, which the
  *  next org sync rewrites, and must not undo a split whose config is written. */
-async function narrowActiveWorkspace(
-  options: WorkspaceSplitOptions,
-  sourceConfig: Readonly<Record<string, unknown>>,
-  plan: WorkspaceSplitPlan,
-): Promise<void> {
-  await writeFile(options.paths.configPath, stringify(configWithOnlyProvider(sourceConfig, String(plan.keep))), 'utf-8');
+async function narrowActiveOrgLookups(options: WorkspaceSplitOptions, plan: WorkspaceSplitPlan): Promise<void> {
   try {
     const sidecars = await listOrgSidecars(options.stateDir);
     const moved = new Set(plan.moves.map(m => String(m.provider)));
@@ -246,9 +255,10 @@ async function narrowActiveWorkspace(
 }
 
 /** Splits the active workspace into one workspace per provider (see the
- *  module comment). On a failure before the active workspace's config is
- *  rewritten, the workspaces it created are removed and nothing else has
- *  changed. */
+ *  module comment). Until the active workspace's config is rewritten, a
+ *  failure, that rewrite's included, removes the workspaces it created and
+ *  leaves everything else as it was: the rewrite replaces the file whole, so
+ *  a failed one (a full disk) never leaves it truncated. */
 export async function splitWorkspace(options: WorkspaceSplitOptions): Promise<WorkspaceSplitResult> {
   const raw = await readFile(options.paths.configPath, 'utf-8');
   const parsed: unknown = parse(raw);
@@ -265,12 +275,14 @@ export async function splitWorkspace(options: WorkspaceSplitOptions): Promise<Wo
       created.push(move.workspace);
       await populateWorkspace(options, parsed, move);
     }
+    const narrowed = stringify(configWithOnlyProvider(parsed, String(plan.keep)));
+    await replaceFile(options.paths.configPath, narrowed, { inPlaceFallback: false });
   } catch (err: unknown) {
     for (const name of created) await deleteWorkspaceDir(options.workspacesRoot, name).catch(() => undefined);
     throw err;
   }
 
-  await narrowActiveWorkspace(options, parsed, plan);
+  await narrowActiveOrgLookups(options, plan);
 
   const pendingMoves = plan.moves.map((m): PendingProviderMove => ({
     provider: String(m.provider),

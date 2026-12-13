@@ -165,14 +165,24 @@ export function registerWorkspacesHandlers(app: AppContext): void {
   // anything opens it (see workspace-split.ts), which is why this relaunches.
   ipcMain.handle('workspaces:split', async (): Promise<WorkspaceSplitSummary> => {
     const ws = requireWorkspaceMode();
-    // Nothing reads the old layout once the config below is rewritten.
-    ctx.db.cancelAllQueries();
     const result = await splitWorkspace({
       workspacesRoot: ws.workspacesRoot,
       active: ws.name,
-      paths: { configPath: ctx.configPath, dimensionsPath: ctx.dimensionsPath },
+      paths: {
+        configPath: ctx.configPath,
+        dimensionsPath: ctx.dimensionsPath,
+        orgTreePath: ctx.orgTreePath,
+        viewsPath: ctx.viewsPath,
+        costScopePath: ctx.costScopePath,
+      },
       stateDir: ctx.stateDir,
     });
+    // The config on disk lists one provider now: drop the cached one, and the
+    // queries and builds still reading the old layout. Only once the split is
+    // done: a cancelled rollup build is not retried, so a refused or failed
+    // split must not cancel anything.
+    app.invalidateConfig();
+    ctx.db.cancelAllQueries();
     await updatePrefsFile(ws.appStatePath, (current) => withPendingProviderMoves(current, result.pendingMoves));
     logger.info(`Workspace ${ws.name} split: ${result.moves.map(m => `${String(m.provider)} -> ${m.workspace}`).join(', ')}`);
     await relaunchInto(ws.appStatePath, ws.name, false);

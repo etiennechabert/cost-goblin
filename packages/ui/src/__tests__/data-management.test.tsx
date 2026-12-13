@@ -636,5 +636,15 @@ describe('DataManagement — one source per workspace', () => {
     const pinnedNotice = await screen.findByRole('region', { name: 'One source per workspace' });
     expect(await within(pinnedNotice).findByText(/Workspaces are unavailable in this session/)).toBeDefined();
     expect(within(pinnedNotice).queryByRole('button')).toBeNull();
+    cleanup();
+
+    // The button waits for the workspaces, so a failed read says why it stays off.
+    const unreadable = new MockCostApi();
+    vi.spyOn(unreadable, 'getConfig').mockResolvedValue(MOCK_MULTI_PROVIDER_CONFIG);
+    vi.spyOn(unreadable, 'getWorkspaces').mockRejectedValue(new Error("Error invoking remote method 'workspaces:list': Error: EACCES"));
+    renderDataManagement(unreadable);
+    const unreadableNotice = await screen.findByRole('region', { name: 'One source per workspace' });
+    expect(await within(unreadableNotice).findByText(/Could not read the workspaces: .*EACCES/)).toBeDefined();
+    expect(within(unreadableNotice).getByRole('button', { name: 'Split into one workspace per source' })).toHaveProperty('disabled', true);
   });
 });
