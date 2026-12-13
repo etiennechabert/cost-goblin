@@ -47,7 +47,7 @@ import { SYNC_ALREADY_RUNNING } from '../sync-client.js';
 import { parseSyncId, resolveProvider, resolveSyncId } from '../sync-id.js';
 import { recordSyncLog } from '../sync-log.js';
 import { traceRootSpan, SPAN_OP } from '../telemetry/tracing.js';
-import { providerInventoryStore } from '../focus-folder-store.js';
+import { desktopSource, providerInventoryStore } from '../sources/registry.js';
 
 type ExpectedDataType = 'daily' | 'hourly' | 'cost-optimization';
 
@@ -198,7 +198,7 @@ export function registerSyncHandlers(app: AppContext): void {
       // A folder has no credential: its failures name the folder and its files,
       // whose user-chosen names the classifiers (which match on message text)
       // must not read.
-      const isFolder = provider.type === 'focus';
+      const isFolder = desktopSource(provider.type).localFolder;
       if (!isFolder && isAnyCredentialError(err) && await hasSyncedTier(ctx.dataDir, provider.name, t)) {
         throw toUserFriendlyError(err, providerAuth(provider));
       }

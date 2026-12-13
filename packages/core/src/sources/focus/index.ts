@@ -55,4 +55,5 @@ export const focusSource = {
     return provider.sync.daily.bucket;
   },
   auth: () => ({ kind: 'focus-folder' }),
+  authKind: 'focus-folder',
 } satisfies SourceDefinition<'focus'>;

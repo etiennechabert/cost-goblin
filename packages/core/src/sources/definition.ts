@@ -118,4 +118,8 @@ export interface SourceDefinition<K extends ProviderType> {
   /** How the provider authenticates to its store, as plain data that
    *  survives a worker-thread boundary. */
   auth(provider: ProviderConfigOf<K>): ProviderAuth;
+  /** The `kind` of every `auth` this type returns, which is how code that
+   *  holds only an auth (the sync worker) finds its type
+   *  (`sourceTypeOfAuth`). */
+  readonly authKind: ProviderAuth['kind'];
 }

@@ -1,11 +1,10 @@
 import { parentPort } from 'node:worker_threads';
-import { isProviderAuth, parseProviderName, syncFocusFolderPeriods, syncGcpSelectedFiles, syncSelectedFiles, logger } from '@costgoblin/core';
+import { isProviderAuth, parseProviderName, logger } from '@costgoblin/core';
+import { desktopSourceOfAuth } from './sources/registry.js';
 import type {
   ExpectedDataType,
-  GcpSelectiveSyncOptions,
   ManifestFileEntry,
   ProviderAuth,
-  SelectiveSyncOptions,
   SyncLogLevel,
   SyncProgress,
 } from '@costgoblin/core';
@@ -174,55 +173,17 @@ async function handleSyncRequest(req: SyncRequest): Promise<void> {
       });
     };
 
-    let result: { filesDownloaded: number; rowsProcessed: number };
-    if (req.auth.kind === 'gcp') {
-      // `resolveBucketPath` already refuses a cost-optimization bucket for a
-      // GCP provider, so this is unreachable — but the tier crosses a thread
-      // boundary as loose data, and a wrong tier here would install the rows
-      // into the wrong `raw/` directory rather than fail.
-      if (req.tier === 'cost-optimization') {
-        throw new Error('GCP providers have no Cost Optimization Hub analogue');
-      }
-      const gcpOptions: GcpSelectiveSyncOptions = {
-        bucketPath: req.bucketPath,
-        expectedDataType: req.tier,
-        ...(req.auth.keyFile === undefined ? {} : { keyFile: req.auth.keyFile }),
-        ...(req.auth.impersonateServiceAccount === undefined ? {} : { impersonateServiceAccount: req.auth.impersonateServiceAccount }),
-        providerName,
-        dataDir: req.dataDir,
-        files: req.files,
-        signal: controller.signal,
-        onProgress,
-      };
-      result = await syncGcpSelectedFiles(gcpOptions);
-    } else if (req.auth.kind === 'focus-folder') {
-      // `resolveBucketPath` refuses any other tier for a folder; checked
-      // again for the reason the GCP arm gives.
-      if (req.tier !== 'daily') {
-        throw new Error('A folder of FOCUS files has a daily tier only');
-      }
-      result = await syncFocusFolderPeriods({
-        // The folder itself: for this provider it is what `bucketPath` holds.
-        folder: req.bucketPath,
-        providerName,
-        dataDir: req.dataDir,
-        files: req.files,
-        signal: controller.signal,
-        onProgress,
-      });
-    } else {
-      const options: SelectiveSyncOptions = {
-        bucketPath: req.bucketPath,
-        profile: req.auth.profile,
-        providerName,
-        dataDir: req.dataDir,
-        expectedDataType: req.tier,
-        files: req.files,
-        signal: controller.signal,
-        onProgress,
-      };
-      result = await syncSelectedFiles(options);
-    }
+    // Each type runs its own download (`sync` of its desktop source).
+    const result = await desktopSourceOfAuth(req.auth).sync({
+      bucketPath: req.bucketPath,
+      auth: req.auth,
+      providerName,
+      dataDir: req.dataDir,
+      tier: req.tier,
+      files: req.files,
+      signal: controller.signal,
+      onProgress,
+    });
 
     // Skip sending result if cancelled during execution
     if (cancelledIds.has(req.id)) {

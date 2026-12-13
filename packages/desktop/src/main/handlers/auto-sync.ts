@@ -13,7 +13,7 @@ import {
   writeAutoSyncIntervalMinutes,
 } from '../auto-sync.js';
 import { deleteLocalPeriodFiles, cascadeRollupForDeletedMonth, changedRollupMonths } from './sync.js';
-import { providerInventoryStore } from '../focus-folder-store.js';
+import { providerInventoryStore } from '../sources/registry.js';
 import { resolveProvider, syncStatusKey } from '../sync-id.js';
 import { type AppContext, isAnyCredentialError, prefsPath, toUserFriendlyError } from './context.js';
 import { type SyncClient, SYNC_ALREADY_RUNNING } from '../sync-client.js';

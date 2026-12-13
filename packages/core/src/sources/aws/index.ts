@@ -64,4 +64,5 @@ export const awsSource = {
     return provider.sync.daily.bucket;
   },
   auth: provider => ({ kind: 'aws-profile', profile: provider.credentialsProfile }),
+  authKind: 'aws-profile',
 } satisfies SourceDefinition<'aws'>;
