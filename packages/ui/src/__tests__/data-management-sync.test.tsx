@@ -548,18 +548,6 @@ describe('DataManagement — provider sections', () => {
     expect(screen.getByRole('region', { name: 'Provider aws-b' })).toBeDefined();
   });
 
-  it('re-reads the configuration once the Add Provider wizard finishes', async () => {
-    const api = new DmApi();
-    const { user } = renderDm(api);
-    await user.click(await screen.findByRole('button', { name: 'Add Provider' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
-    await user.click(within(dialog).getByLabelText('Set up from AWS'));
-    const readsBefore = api.configReads;
-    await user.click(await within(dialog).findByRole('button', { name: /^Skip/ }));
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add provider' })).toBeNull(); });
-    await waitFor(() => { expect(api.configReads).toBeGreaterThan(readsBefore); });
-  });
-
   it('re-reads the configuration once a tier s Configure wizard is completed', async () => {
     const api = new DmApi();
     const write = vi.spyOn(api, 'writeConfig');

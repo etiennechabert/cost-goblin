@@ -173,12 +173,13 @@ test.describe('Data Management', () => {
     await expect(page.getByText('Nothing to prune — all local data is within retention.')).toBeVisible({ timeout: LOAD_TIMEOUT });
   });
 
-  test('Add Provider and the tier gear open their setup wizard dialogs and Close dismisses them', async () => {
-    // Two different wizard dialogs behind two buttons: the header's Add
-    // Provider and the Daily panel's gear. Role queries reach them only
-    // because the dialogs are no longer inside an aria-hidden overlay.
+  test('Add Source and the tier gear open their dialogs and Close dismisses them', async () => {
+    // Two different dialogs behind two buttons: the header's Add Source (a
+    // new workspace for another source) and the Daily panel's gear (the setup
+    // wizard). Role queries reach them only because the dialogs are no longer
+    // inside an aria-hidden overlay.
     for (const { trigger, dialogName, shot } of [
-      { trigger: 'Add Provider', dialogName: 'Add provider', shot: 'add-provider' },
+      { trigger: 'Add Source', dialogName: 'Add a source', shot: 'add-source' },
       { trigger: 'Configure daily', dialogName: /^Configure daily data source for /, shot: 'daily' },
     ]) {
       await page.getByRole('button', { name: trigger, exact: true }).first().click();

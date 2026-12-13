@@ -203,6 +203,15 @@ schema:
 | Azure | Cost Management FOCUS export, downloaded (Parquet/CSV) | A folder on this computer (`type: focus`) | MVP (v0.10); sync from Blob Storage: Maybe Later |
 | Any FOCUS 1.2 vendor | FOCUS 1.2 files (Parquet, CSV, gzipped CSV) | A folder on this computer (`type: focus`) | MVP (v0.10) |
 
+**One source per workspace.** A workspace reads one billing source. The
+setup wizard refuses to add a second provider to a workspace that has one
+(`upsertWizardProvider`), and Data & Sync's **Add Source** creates a new
+workspace for the new source instead. The validator still accepts several
+providers, so a workspace made before this rule keeps loading; Data & Sync
+shows it a notice asking the user to recreate it as one workspace per source.
+There is no automatic split. The multi-provider machinery below still serves
+those older workspaces until it is removed.
+
 **Providers are first-class (#516).** A workspace configures N provider
 *instances* — including N of the same type, e.g. two AWS payer accounts. Each
 instance has a validated `name` (same rules as workspace names, reserved:

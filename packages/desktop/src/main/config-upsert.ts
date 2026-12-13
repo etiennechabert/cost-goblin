@@ -46,8 +46,9 @@ function gcpCredentialFields(wizard: WizardProviderConfig, target: unknown): Rec
 }
 
 /** Upsert the wizard's provider into the parsed config by exact name match:
- *  replace the matching entry in place (position preserved), append when no
- *  entry matches. Every other provider entry is preserved verbatim, as are
+ *  replace the matching entry in place (position preserved), add it when the
+ *  config lists no provider yet, and refuse a second source (a workspace
+ *  holds one). Every other provider entry is preserved verbatim, as are
  *  unknown top-level YAML keys. The targeted provider's existing sync
  *  sub-fields (e.g. an `hourly` block the wizard run didn't mention) are
  *  merged into the rewritten entry; the entry itself is rebuilt in the
@@ -81,6 +82,18 @@ export function upsertWizardProvider(
   if (targetType !== undefined && targetType !== type) {
     throw new Error(
       `Provider "${wizard.providerName}" is a ${targetType.toUpperCase()} provider — refusing to rewrite it as ${type.toUpperCase()}. Edit costgoblin.yaml to change a provider's type.`,
+    );
+  }
+
+  // A workspace reads one billing source. The wizard re-run for that source
+  // names it (replaced above), and a new source gets a workspace of its own,
+  // so an append is only ever a first run. A workspace that already lists
+  // several (made before this rule) still loads and still reconfigures each.
+  if (targetIndex === -1 && providersRaw.length > 0) {
+    const configured = providersRaw.map(providerEntryName).filter((n): n is string => n !== undefined);
+    const named = configured.length === 0 ? 'a billing source' : `"${configured.join('", "')}"`;
+    throw new Error(
+      `This workspace already reads ${named}. Each workspace holds one billing source: create a new workspace for "${wizard.providerName}" instead.`,
     );
   }
 

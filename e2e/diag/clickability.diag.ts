@@ -582,7 +582,7 @@ test.describe('clickability sweep', () => {
         await visit('settings Workspaces › Delete (ConfirmModal)', () => page.getByTestId('workspace-row-client-b').getByRole('button', { name: 'Delete' }).click(), escape);
       }
       if (tab === 'Data & Sync') {
-        await visit('settings Data & Sync › Add Provider (WizardModal)', () => clickButton('Add Provider'), escape);
+        await visit('settings Data & Sync › Add Source (TitledModal)', () => clickButton('Add Source'), escape);
         await visit('settings Data & Sync › Delete All Data (ConfirmModal)', () => clickButton('Delete All Data'), escape);
         await visit('settings Data & Sync › Prune (ConfirmModal)', () => clickButton(/^Prune/), escape);
         await visit('settings Data & Sync › Configure daily (WizardModal, source mode)', () => page.locator('button[title="Configure daily"]').first().click({ timeout: 3_000 }), escape);
@@ -683,10 +683,10 @@ test.describe('clickability sweep', () => {
       await page.getByTestId('workspace-row-client-b').getByRole('button', { name: 'Delete' }).click();
     }, 'Delete workspace');
     await updateArrivesUnder('update under New workspace TitledModal', () => clickButton('New workspace'), 'New workspace');
-    await updateArrivesUnder('update under Add Provider WizardModal', async () => {
+    await updateArrivesUnder('update under Configure daily WizardModal', async () => {
       await clickNavButton(page, 'Sync');
-      await clickButton('Add Provider');
-    }, 'Add provider');
+      await page.locator('button[title="Configure daily"]').first().click();
+    }, /^Configure daily data source for /);
     await updateArrivesUnder('update under Import YAML ViewYamlModal', async () => {
       await clickNavButton(page, 'Views Editor');
       await clickContentButton('Import');

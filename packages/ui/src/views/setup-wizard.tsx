@@ -2456,8 +2456,11 @@ function wizardCloudOf(wizard: WizardStep): 'aws' | 'gcp' {
 }
 
 /** The name this run writes under until the user types one: the cloud's
- *  default, or in add mode the first one no provider has yet. */
-function derivedProviderName(cloud: 'aws' | 'gcp', addMode: boolean, taken: readonly string[]): string {
+ *  default, or in add mode the first one no provider has yet. A re-run of
+ *  setup on a workspace that reads a source of this cloud names that source,
+ *  so it is reconfigured rather than refused as a second one. */
+function derivedProviderName(cloud: 'aws' | 'gcp', addMode: boolean, taken: readonly string[], rerun: ProviderConfig | undefined): string {
+  if (rerun?.type === cloud) return String(rerun.name);
   return addMode ? freeProviderName(cloud, taken) : defaultProviderName(cloud);
 }
 
@@ -2529,6 +2532,13 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
     }).catch(() => { /* onboarding: no config yet */ });
   }, [api, initialProviderName, isSourceMode]);
   const providerNameFixed = initialProviderName !== undefined || isSourceMode;
+  // "Run setup again" on a configured workspace: the source it reads. A
+  // workspace holds one, so the run reconfigures it; a source of another
+  // cloud belongs in a workspace of its own, which the writer says.
+  const rerunProvider = !isSourceMode && mode !== 'add' && existingConfigs.length === 1 ? existingConfigs[0] : undefined;
+  const rerunFocusProvider = rerunProvider?.type === 'focus' ? rerunProvider : undefined;
+  const rerunFocusName = rerunFocusProvider === undefined ? undefined : String(rerunFocusProvider.name);
+  const focusFixedName = providerNameFixed ? providerName : rerunFocusName;
   const [wizard, setWizard] = useState<WizardStep>(() => initialWizardStep(sourceMode, workspaceNaming !== undefined));
   const [collectedPaths, setCollectedPaths] = useState(EMPTY_PATHS);
   // The GCP chain's optional reader, as typed: a full address, or a bare
@@ -2821,7 +2831,7 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
    *  must not quietly switch who it downloads as); a new one starts on the
    *  account the setup guide creates, completed with the project picked next. */
   function enterGcp(): void {
-    const name = providerNameFixed || providerNameEdited || mode === 'add' ? providerName : defaultProviderName('gcp');
+    const name = providerNameFixed || providerNameEdited || mode === 'add' ? providerName : derivedProviderName('gcp', false, existingProviders, rerunProvider);
     const existingGcp = existingConfigs.some(p => p.type === 'gcp' && String(p.name) === name);
     const seed = existingGcp ? existingGcpReaders.get(name) ?? '' : DEFAULT_READER_ACCOUNT_ID;
     setGcpReader(seed);
@@ -3099,7 +3109,7 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
   const wizardCloud = wizardCloudOf(wizard);
   const targetProviderName = providerNameFixed || providerNameEdited
     ? providerName
-    : derivedProviderName(wizardCloud, mode === 'add', existingProviders);
+    : derivedProviderName(wizardCloud, mode === 'add', existingProviders, rerunProvider);
   const targetProvider = existingConfigs.find(c => String(c.name) === targetProviderName && c.type === wizardCloud);
 
   // Standalone onboarding renders without the app header — the window's only
@@ -3147,12 +3157,12 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
             <FocusFolderStep
               vendor={wizard.vendor}
               initialFolder={sourceMode?.kind === 'focus' ? sourceMode.folder : undefined}
-              fixedName={providerNameFixed ? providerName : undefined}
+              fixedName={focusFixedName}
               checkTaken={mode === 'add'}
               takenNames={existingProviders}
               existingRetentionDays={providerNameFixed
                 ? existingConfigs.find(c => String(c.name) === providerName && c.type === 'focus')?.sync.daily.retentionDays
-                : undefined}
+                : rerunFocusProvider?.sync.daily.retentionDays}
               retentionOptions={RETENTION_OPTIONS.daily}
               onDone={finish}
               onBack={isSourceMode ? undefined : () => { setWizard({ step: 'start' }); }}

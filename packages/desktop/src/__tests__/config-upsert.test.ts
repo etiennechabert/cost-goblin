@@ -40,22 +40,26 @@ function providers(config: Record<string, unknown>): unknown[] {
 }
 
 describe('upsertWizardProvider', () => {
-  it('appends a new provider when no entry matches the name, preserving existing entries verbatim', () => {
-    const a = providerA();
-    const result = upsertWizardProvider({ providers: [a] }, {
+  it('adds the first provider to a config that lists none', () => {
+    const result = upsertWizardProvider({ providers: [] }, {
       providerName: 'aws-payer-b',
       profile: 'payer-b',
       dailyBucket: 's3://bucket-b/daily/',
     });
-    const list = providers(result);
-    expect(list).toHaveLength(2);
-    expect(list[0]).toBe(a); // untouched, same reference
-    expect(list[1]).toEqual({
+    expect(providers(result)).toEqual([{
       name: 'aws-payer-b',
       type: 'aws',
       credentialsProfile: 'payer-b',
       sync: { intervalMinutes: 60, daily: { bucket: 's3://bucket-b/daily/', retentionDays: 365 } },
-    });
+    }]);
+  });
+
+  it('refuses a second source: a workspace holds one', () => {
+    const wizard = { providerName: 'aws-payer-b', profile: 'payer-b', dailyBucket: 's3://bucket-b/daily/' };
+    expect(() => upsertWizardProvider({ providers: [providerA()] }, wizard))
+      .toThrow('This workspace already reads "aws-main". Each workspace holds one billing source: create a new workspace for "aws-payer-b" instead.');
+    expect(() => upsertWizardProvider({ providers: [providerA(), providerGcp()] }, wizard)).toThrow('already reads "aws-main", "gcp-main"');
+    expect(() => upsertWizardProvider({ providers: ['odd'] }, wizard)).toThrow('already reads a billing source');
   });
 
   it('replaces a matching provider in place, preserving its position and the other entries', () => {
@@ -249,13 +253,9 @@ describe('upsertWizardProvider', () => {
       providerName: 'gcp-main', profile: 'default', dailyBucket: 's3://some-bucket/daily/',
     })).toThrow(/GCP provider/);
 
-    // An explicit gcp payload still targets it, and an unrelated aws name is
-    // unaffected.
+    // An explicit gcp payload still targets it.
     expect(() => upsertWizardProvider({ providers: [gcpEntry] }, {
       providerName: 'gcp-main', type: 'gcp', profile: '', dailyBucket: 'gs://other/focus/',
-    })).not.toThrow();
-    expect(() => upsertWizardProvider({ providers: [gcpEntry] }, {
-      providerName: 'aws-main', profile: 'default', dailyBucket: 's3://b/',
     })).not.toThrow();
   });
 
@@ -575,11 +575,7 @@ describe('setup wizard GCP payload round-trips through the config validator', ()
     expect(providers(written)[0]).not.toHaveProperty(['sync', 'costOptimization']);
   });
 
-  it('adds a gcp provider beside an existing aws one without disturbing it', () => {
-    const written = upsertWizardProvider({ providers: [providerA()] }, gcpWizardPayload());
-    const config = validateConfig(written);
-    expect(config.providers.map(p => String(p.name))).toEqual(['aws-main', 'gcp-main']);
-    expect(config.providers[0]?.type).toBe('aws');
-    expect(config.providers[1]?.type).toBe('gcp');
+  it('refuses to add a gcp provider beside an existing aws one', () => {
+    expect(() => upsertWizardProvider({ providers: [providerA()] }, gcpWizardPayload())).toThrow('already reads "aws-main"');
   });
 });

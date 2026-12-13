@@ -1,5 +1,5 @@
 import type { CheckConfigBeaconParams, CheckConfigBeaconResult, CostGoblinConfig, GcpIdentityResult } from '@costgoblin/core/browser';
-import { asBucketPath } from '@costgoblin/core/browser';
+import { asBucketPath, asProviderName } from '@costgoblin/core/browser';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
@@ -386,6 +386,37 @@ describe('SetupWizard jump-back to existing workspaces', () => {
     await user.click(screen.getByText('Complete Setup'));
     await waitFor(() => { expect(onComplete).toHaveBeenCalledOnce(); });
     expect(writeSpy).toHaveBeenCalledWith(expect.objectContaining({ providerName: 'aws-main', profile: 'prod' }));
+  });
+
+  // "Run setup again": a workspace reads one source, so the run reconfigures
+  // that source rather than name a second one the writer would refuse.
+  it('a re-run of setup reconfigures the source the workspace reads, under its name', async () => {
+    const [aws] = MOCK_MIXED_PROVIDER_CONFIG.providers;
+    if (aws === undefined) throw new Error('fixture has no AWS provider');
+    const { api, user, onComplete } = renderWizard({ config: { ...MOCK_MIXED_PROVIDER_CONFIG, providers: [{ ...aws, name: asProviderName('team-aws') }] } });
+    const writeSpy = vi.spyOn(api, 'writeConfig');
+    await user.click(screen.getByLabelText('Set up from AWS'));
+    await user.click(await screen.findByText('prod'));
+    await walkToConfirm(user);
+    await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>('Provider name').value).toBe('team-aws'); });
+    await user.click(screen.getByText('Complete Setup'));
+    await waitFor(() => { expect(onComplete).toHaveBeenCalledOnce(); });
+    expect(writeSpy).toHaveBeenCalledWith(expect.objectContaining({ providerName: 'team-aws' }));
+  });
+
+  it('a re-run of setup on a folder source keeps its name and window', async () => {
+    const folder = { ...MOCK_FOCUS_PROVIDER, sync: { ...MOCK_FOCUS_PROVIDER.sync, daily: { ...MOCK_FOCUS_PROVIDER.sync.daily, retentionDays: 180 } } };
+    const { api, user, onComplete } = renderWizard({ config: { ...MOCK_MIXED_PROVIDER_CONFIG, providers: [folder] } });
+    const writeSpy = vi.spyOn(api, 'writeConfig');
+    await user.click(screen.getByLabelText('Set up from Azure'));
+    await user.click(screen.getByRole('button', { name: 'Choose…' }));
+    await screen.findByText('FOCUS data found');
+    // Shown as written, not as a field to type another name in.
+    expect(screen.getByText('azure-main')).toBeDefined();
+    expect(screen.queryByRole('textbox', { name: 'Provider name' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Complete Setup' }));
+    await waitFor(() => { expect(onComplete).toHaveBeenCalledOnce(); });
+    expect(writeSpy).toHaveBeenCalledWith(expect.objectContaining({ providerName: 'azure-main', type: 'focus', retentionDays: 180 }));
   });
 
   it('add mode requires a fresh provider name and rejects duplicates', async () => {

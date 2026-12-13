@@ -4,6 +4,7 @@ import { GCLOUD_ADC_LOGIN_COMMAND, GCLOUD_CLI_LOGIN_COMMAND, splitGcsLocation } 
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useQuery } from '../hooks/use-query.js';
 import { ConfirmModal } from '../components/confirm-modal.js';
+import { TitledModal } from '../components/titled-modal.js';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog.js';
 import { ModalShell } from '../components/ui/modal-shell.js';
 import { NO_DRAG, cn } from '../lib/utils.js';
@@ -17,6 +18,7 @@ import { SyncLogPanel } from './data-management-logs.js';
 import { GcpIdentityPanel } from '../components/gcp-identity-panel.js';
 import { GcloudLoginButton, RetryButton, SsoLoginButton } from '../components/sso-login-button.js';
 import { SchedulerControls } from '../components/scheduler-controls.js';
+import { CreateWorkspaceModal } from './workspaces.js';
 
 function syncStatusToState(s: SyncStatus): SyncState | null {
   if (s.status === 'syncing') {
@@ -135,7 +137,7 @@ export function DataManagement() {
   const [showDeleteAll, setShowDeleteAll] = useState(false);
   const [showPrune, setShowPrune] = useState(false);
   const [pruneNotice, setPruneNotice] = useState<string | null>(null);
-  const [addProviderOpen, setAddProviderOpen] = useState(false);
+  const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [syncAllRunning, setSyncAllRunning] = useState(false);
 
   const [counts, setCounts] = useState<ReadonlyMap<string, ProviderCounts>>(new Map());
@@ -341,11 +343,11 @@ export function DataManagement() {
           </button>
           <button
             type="button"
-            onClick={() => { setAddProviderOpen(true); }}
-            title="Configure an additional billing source (e.g. a second AWS payer account)"
+            onClick={() => { setAddSourceOpen(true); }}
+            title="Connect another billing source, in a workspace of its own"
             className="rounded-md border border-border bg-bg-tertiary/50 px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-tertiary hover:text-text-primary transition-colors"
           >
-            Add Provider
+            Add Source
           </button>
           <button
             type="button"
@@ -381,6 +383,8 @@ export function DataManagement() {
         </div>
         <SchedulerControls />
       </div>
+
+      {providers.length > 1 && <MultipleSourcesNotice providers={providers} />}
 
       {/* One section per configured provider. */}
       {providers.map(provider => (
@@ -428,17 +432,78 @@ export function DataManagement() {
         />
       )}
 
-      {addProviderOpen && (
-        <WizardModal
-          label="Add provider"
-          onClose={() => { setAddProviderOpen(false); }}
-          wizard={{
-            mode: 'add',
-            onComplete: () => { setAddProviderOpen(false); onConfigChanged(); },
-          }}
-        />
-      )}
+      {addSourceOpen && <AddSourceModal onClose={() => { setAddSourceOpen(false); }} />}
     </div>
+  );
+}
+
+/** Shown where creating a workspace isn't possible: a launch whose data and
+ *  config paths are pinned (development and tests). */
+const WORKSPACES_PINNED_TEXT = 'Workspaces are unavailable in this session: CostGoblin was started with its data and configuration folders pinned, as development and test launches are.';
+
+/** "Add Source": a workspace reads one billing source, so another source
+ *  gets a new workspace, where the setup wizard connects it. */
+function AddSourceModal({ onClose }: Readonly<{ onClose: () => void }>): React.JSX.Element | null {
+  const api = useCostApi();
+  const workspaces = useQuery(() => api.getWorkspaces(), []);
+  const intro = (
+    <p className="text-sm text-text-secondary">
+      Each workspace reads one billing source, so a new source gets a workspace of its own. Name it after the source, such as its account or project.
+    </p>
+  );
+  // The dialog opens once the answer is in (an IPC round trip), so it doesn't
+  // remount from one shape into the other under the user's first keystroke.
+  if (workspaces.status === 'idle' || workspaces.status === 'loading') return null;
+  if (workspaces.status === 'success' && workspaces.data.mode === 'workspace') {
+    return (
+      <CreateWorkspaceModal
+        title="Add a source"
+        intro={intro}
+        placeholder="e.g. gcp-billing"
+        existing={workspaces.data.workspaces}
+        onClose={onClose}
+        onCreated={onClose}
+      />
+    );
+  }
+  return (
+    <TitledModal title="Add a source" onClose={onClose}>
+      {intro}
+      {workspaces.status === 'success' && <p className="text-xs text-text-muted">{WORKSPACES_PINNED_TEXT}</p>}
+      {workspaces.status === 'error' && <p className="text-xs text-negative">Could not read the workspaces: {workspaces.error.message}</p>}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md px-3 py-1.5 text-sm font-medium text-text-secondary hover:bg-bg-tertiary transition-colors"
+        >
+          OK
+        </button>
+      </div>
+    </TitledModal>
+  );
+}
+
+/** "A and B", "A, B and C". */
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+}
+
+/** A workspace made before workspaces held one source, and still reading
+ *  several: says why that changed and how to move to one source each. */
+function MultipleSourcesNotice({ providers }: Readonly<{ providers: readonly ProviderConfig[] }>): React.JSX.Element {
+  const names = providers.map(p => String(p.name));
+  return (
+    <section aria-label="One source per workspace" className="flex flex-col gap-2 rounded-xl border border-accent/40 bg-accent/5 px-4 py-3">
+      <h3 className="text-sm font-semibold text-text-primary">This workspace reads {String(names.length)} billing sources</h3>
+      <p className="text-xs text-text-secondary">
+        Workspaces now hold one source each. With several, dashboards can&apos;t use the summaries that make them fast, and some pages read only the first source.
+      </p>
+      <p className="text-xs text-text-secondary">
+        Recreate it as one workspace per source: use Add Source above for each of <span className="font-mono">{joinNames(names)}</span>, then delete this workspace from Settings → Workspaces.
+      </p>
+    </section>
   );
 }
 
@@ -961,8 +1026,8 @@ const CONFIGURE_TIER_LABEL: Record<ConfigureSource, string> = {
   costOptimization: 'cost optimization',
 };
 
-/** Modal chrome for a SetupWizard opened over the page (Add Provider, a
- *  tier's Configure): the wizard renders hosted — just its card, without the
+/** Modal chrome for a SetupWizard opened over the page (a tier's
+ *  Configure): the wizard renders hosted — just its card, without the
  *  standalone onboarding backdrop and window drag region — and the ✕ is
  *  pinned to the top-right corner of what it renders. A card taller than the
  *  window scrolls in the shell's overlay, ✕ included.

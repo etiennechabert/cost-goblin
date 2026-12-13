@@ -259,32 +259,32 @@ describe('DataManagement', () => {
 // aria-hidden="true" overlay, which hid them — controls included — from
 // assistive tech, so none of these role queries could reach them.
 describe('DataManagement — modal dialogs', () => {
-  async function openAddProvider() {
+  async function openAddSource() {
     const rendered = renderDataManagement();
-    const trigger = await screen.findByRole('button', { name: 'Add Provider' });
+    const trigger = await screen.findByRole('button', { name: 'Add Source' });
     await rendered.user.click(trigger);
-    const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
+    const dialog = await screen.findByRole('dialog', { name: 'Add a source' });
     return { ...rendered, trigger, dialog };
   }
 
-  it('Add Provider is a modal dialog whose Close button is named and dismisses it', async () => {
-    const { user, dialog } = await openAddProvider();
+  it('Add Source is a modal dialog whose Close button is named and dismisses it', async () => {
+    const { user, dialog } = await openAddSource();
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add provider' })).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull(); });
   });
 
   it('moves focus into the dialog on open and returns it to the trigger on close', async () => {
-    const { user, trigger, dialog } = await openAddProvider();
+    const { user, trigger, dialog } = await openAddSource();
     expect(dialog.contains(document.activeElement)).toBe(true);
     await user.keyboard('{Escape}');
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add provider' })).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull(); });
     expect(document.activeElement).toBe(trigger);
   });
 
   it('pulls focus that lands on the page behind back into the dialog', async () => {
     // aria-modal declares the page inert — Tab must not walk onto it.
-    const { dialog } = await openAddProvider();
+    const { dialog } = await openAddSource();
     // The page behind is hidden from assistive tech while the modal is up.
     act(() => { screen.getByRole('button', { name: 'Refresh', hidden: true }).focus(); });
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -305,8 +305,8 @@ describe('DataManagement — modal dialogs', () => {
       </CostApiProvider>
     );
     const { rerender } = render(page(false));
-    await user.click(await screen.findByRole('button', { name: 'Add Provider' }));
-    await screen.findByRole('dialog', { name: 'Add provider' });
+    await user.click(await screen.findByRole('button', { name: 'Add Source' }));
+    await screen.findByRole('dialog', { name: 'Add a source' });
 
     // A layer above it (e.g. a Radix popover) takes the Escape.
     rerender(page(true));
@@ -315,47 +315,29 @@ describe('DataManagement — modal dialogs', () => {
     await expectTopLayer(menu);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('group', { name: 'Workspace menu' })).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Add provider' })).toBeDefined();
+    expect(screen.getByRole('dialog', { name: 'Add a source' })).toBeDefined();
 
     // A real keydown is cancelable.
     fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape', isComposing: true });
-    expect(screen.getByRole('dialog', { name: 'Add provider' })).toBeDefined();
+    expect(screen.getByRole('dialog', { name: 'Add a source' })).toBeDefined();
   });
 
-  it('closes on a backdrop click but not on a click inside the wizard', async () => {
-    const { user, dialog } = await openAddProvider();
-    await user.click(within(dialog).getByText('Which cloud are you billing on?'));
-    expect(screen.getByRole('dialog', { name: 'Add provider' })).toBeDefined();
+  it('closes on a backdrop click but not on a click inside the dialog', async () => {
+    const { user, dialog } = await openAddSource();
+    await user.click(within(dialog).getByText(/Each workspace reads one billing source/));
+    expect(screen.getByRole('dialog', { name: 'Add a source' })).toBeDefined();
     await user.click(backdropOf(dialog));
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add provider' })).toBeNull(); });
-  });
-
-  it('Escape closes only the topmost dialog when the wizard opened the Import dialog', async () => {
-    const { user, dialog } = await openAddProvider();
-    await user.click(within(dialog).getByRole('button', { name: 'Import from a teammate' }));
-    // The Import dialog is a layer of its own, over the wizard.
-    await expectTopLayer(await screen.findByRole('dialog', { name: 'Import configuration' }), [dialog]);
-
-    await user.keyboard('{Escape}');
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Import configuration' })).toBeNull(); });
-    expect(screen.getByRole('dialog', { name: 'Add provider' })).toBeDefined();
-
-    await user.keyboard('{Escape}');
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add provider' })).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull(); });
   });
 
   // The modal covers the app header, a window drag region. Its own surface
-  // opts out, and nothing the wizard renders inside may opt back in: a drag
-  // region there turns clicks on the wizard's controls — and the ✕ — into
-  // window drags.
-  it('the Add Provider modal has no window drag region anywhere inside it', async () => {
-    const { user, dialog } = await openAddProvider();
+  // opts out: a drag region there turns clicks on its controls into window
+  // drags.
+  it('the Add Source modal has no window drag region anywhere inside it', async () => {
+    const { dialog } = await openAddSource();
     const backdrop = backdropOf(dialog);
     expect(appRegionOf(backdrop)).toBe('no-drag');
-    await user.click(within(dialog).getByLabelText('Set up from AWS'));
-    await within(dialog).findByLabelText('Back to start');
     for (const el of backdrop.querySelectorAll('*')) expect(appRegionOf(el)).not.toBe('drag');
-    expect(appRegionOf(within(dialog).getByRole('button', { name: 'Close' }))).toBe('no-drag');
   });
 
   it('the Configure modal has no window drag region anywhere inside it', async () => {
@@ -577,5 +559,50 @@ describe('DataManagement — GCP "Signed in as" panel', () => {
     // The header Refresh does re-read them.
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => { expect(api.gcpIdentitiesRequestedFor).toHaveLength(2); });
+  });
+});
+
+describe('DataManagement — one source per workspace', () => {
+  it('offers no second source in this workspace: Add Source makes a new workspace and restarts in it', async () => {
+    const api = new MockCostApi();
+    const create = vi.spyOn(api, 'createWorkspace');
+    const write = vi.spyOn(api, 'writeConfig');
+    const { user } = renderDataManagement(api);
+    expect(await screen.findByRole('region', { name: 'Provider aws-main' })).toBeDefined();
+    expect(screen.queryByRole('region', { name: 'One source per workspace' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Add Source' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a source' });
+    expect(within(dialog).queryByText('Which cloud are you billing on?')).toBeNull();
+    await user.type(within(dialog).getByLabelText('Workspace name'), 'gcp-billing');
+    await user.click(within(dialog).getByRole('button', { name: 'Create & Restart' }));
+    await waitFor(() => { expect(create).toHaveBeenCalledWith('gcp-billing', { kind: 'fresh' }, true); });
+    expect(write).not.toHaveBeenCalled();
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull(); });
+  });
+
+  it('says why Add Source is unavailable when workspaces are, and offers nothing to submit', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getWorkspaces').mockResolvedValue({ mode: 'pinned', active: null, workspaces: [] });
+    const { user } = renderDataManagement(api);
+    await user.click(await screen.findByRole('button', { name: 'Add Source' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a source' });
+    expect(within(dialog).getByText(/Workspaces are unavailable in this session/)).toBeDefined();
+    expect(within(dialog).queryByLabelText('Workspace name')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull(); });
+  });
+
+  it('asks a workspace with several sources to be recreated as one workspace per source', async () => {
+    const api = new MockCostApi();
+    vi.spyOn(api, 'getConfig').mockResolvedValue(MOCK_MIXED_PROVIDER_CONFIG);
+    renderDataManagement(api);
+    const notice = await screen.findByRole('region', { name: 'One source per workspace' });
+    const names = MOCK_MIXED_PROVIDER_CONFIG.providers.map(p => String(p.name));
+    expect(within(notice).getByText(`This workspace reads ${String(names.length)} billing sources`)).toBeDefined();
+    expect(notice.textContent).toContain(`use Add Source above for each of ${names.join(' and ')}, then delete this workspace`);
+    expect(within(notice).queryByRole('button')).toBeNull();
+    // Each source still has its section and keeps working.
+    for (const name of names) expect(screen.getByRole('region', { name: `Provider ${name}` })).toBeDefined();
   });
 });

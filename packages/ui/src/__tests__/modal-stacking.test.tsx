@@ -383,10 +383,9 @@ describe.each(MODAL_CASES)('modal stacking — $name', (modalCase) => {
   });
 });
 
-// The setup wizard's modal, with the Import dialog it opens from inside.
-describe('modal stacking — the Data Management wizard', () => {
-  const ADD = 'Add provider';
-  const IMPORT = 'Import configuration';
+// Data Management's Add Source dialog, a modal shell over the page.
+describe('modal stacking — the Data Management Add Source dialog', () => {
+  const ADD = 'Add a source';
 
   function Page({ notes, confirm = false, onLink }: Readonly<{ notes: boolean; confirm?: boolean; onLink: () => void }>): React.JSX.Element {
     const [api] = useState(() => new MockCostApi());
@@ -399,78 +398,69 @@ describe('modal stacking — the Data Management wizard', () => {
     );
   }
 
-  function wizard(): HTMLElement {
+  function addSource(): HTMLElement {
     return dialogTitled(ADD);
   }
 
-  it('under release notes that open on top: the notes take Escape, then the wizard takes clicks', async () => {
+  it('under release notes that open on top: the notes take Escape, then the dialog takes clicks', async () => {
     const onLink = vi.fn();
     const user = userEvent.setup();
     const { rerender } = render(<Page notes={false} onLink={onLink} />);
-    await user.click(await screen.findByRole('button', { name: 'Add Provider' }));
+    await user.click(await screen.findByRole('button', { name: 'Add Source' }));
     await screen.findByRole('dialog', { name: ADD });
     rerender(<Page notes onLink={onLink} />);
 
-    expect(paintsAbove(notesDialog(), wizard())).toBe(true);
+    expect(paintsAbove(notesDialog(), addSource())).toBe(true);
     expect(getOpenModalLayerKinds()).toEqual(['modal-shell', 'dialog']);
     expect(notesDialog().contains(document.activeElement)).toBe(true);
-    await expectTopLayer(notesDialog(), [wizard()]);
+    await expectTopLayer(notesDialog(), [addSource()]);
 
     await user.keyboard('{Escape}');
     expect(queryDialogTitled(NOTES)).toBeNull();
-    await expectTopLayer(wizard());
+    await expectTopLayer(addSource());
     await user.click(within(screen.getByRole('dialog', { name: ADD })).getByRole('button', { name: 'Close' }));
     await waitFor(() => { expect(queryDialogTitled(ADD)).toBeNull(); });
     expect(onLink).not.toHaveBeenCalled();
   });
 
-  it('over release notes already open: the wizard and its Import dialog take clicks and Escape', async () => {
+  it('over release notes already open: the dialog takes clicks and Escape', async () => {
     const onLink = vi.fn();
     const user = userEvent.setup();
     render(<Page notes onLink={onLink} />);
-    // Something other than a click opens the wizard while the notes hold the
+    // Something other than a click opens the dialog while the notes hold the
     // pointer (a click could not reach the button behind them).
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Provider', hidden: true }));
-    await screen.findByRole('dialog', { name: ADD });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Source', hidden: true }));
+    const name = await within(await screen.findByRole('dialog', { name: ADD })).findByLabelText('Workspace name');
 
-    expect(paintsAbove(wizard(), notesDialog())).toBe(true);
-    expect(wizard().contains(document.activeElement)).toBe(true);
-    await expectTopLayer(wizard(), [notesDialog()]);
+    expect(paintsAbove(addSource(), notesDialog())).toBe(true);
+    expect(addSource().contains(document.activeElement)).toBe(true);
+    await expectTopLayer(addSource(), [notesDialog()]);
 
-    await user.click(within(wizard()).getByRole('button', { name: 'Import from a teammate' }));
-    const importDialog = await screen.findByRole('dialog', { name: IMPORT });
-    expect(paintsAbove(importDialog, wizard())).toBe(true);
-    await expectTopLayer(importDialog, [wizard(), notesDialog()]);
+    await user.type(name, 'gcp-billing');
+    expect(name).toHaveProperty('value', 'gcp-billing');
     expect(onLink).not.toHaveBeenCalled();
 
-    await user.keyboard('{Escape}');
-    await waitFor(() => { expect(queryDialogTitled(IMPORT)).toBeNull(); });
-    await expectTopLayer(wizard(), [notesDialog()]);
     await user.keyboard('{Escape}');
     await waitFor(() => { expect(queryDialogTitled(ADD)).toBeNull(); });
     expect(screen.getByRole('dialog', { name: NOTES })).toBeDefined();
     expect(onLink).not.toHaveBeenCalled();
   });
 
-  it('beside a confirm opened later: Escape closes only the confirm and keeps the typed sharing key', async () => {
+  it('beside a confirm opened later: Escape closes only the confirm and keeps the typed name', async () => {
     const onLink = vi.fn();
     const user = userEvent.setup();
     const { rerender } = render(<Page notes={false} onLink={onLink} />);
-    await user.click(await screen.findByRole('button', { name: 'Add Provider' }));
-    await user.click(within(await screen.findByRole('dialog', { name: ADD })).getByRole('button', { name: 'Import from a teammate' }));
-    const importDialog = await screen.findByRole('dialog', { name: IMPORT });
-    await expectTopLayer(importDialog, [wizard()]);
-    await user.type(within(importDialog).getByLabelText('Sharing key from a teammate'), 'CGSHARE1-teammate');
+    await user.click(await screen.findByRole('button', { name: 'Add Source' }));
+    const dialog = await screen.findByRole('dialog', { name: ADD });
+    await user.type(await within(dialog).findByLabelText('Workspace name'), 'gcp-billing');
 
     rerender(<Page notes={false} confirm onLink={onLink} />);
     const confirm = screen.getByRole('dialog', { name: 'Switch workspace' });
-    expect(paintsAbove(confirm, importDialog)).toBe(true);
-    await expectTopLayer(confirm, [importDialog, wizard()]);
+    expect(paintsAbove(confirm, addSource())).toBe(true);
+    await expectTopLayer(confirm, [addSource()]);
 
     await user.keyboard('{Escape}');
     expect(queryDialogTitled('Switch workspace')).toBeNull();
-    const kept = screen.getByRole('dialog', { name: IMPORT });
-    expect(within(kept).getByLabelText('Sharing key from a teammate')).toHaveProperty('value', 'CGSHARE1-teammate');
-    expect(wizard()).toBeDefined();
+    expect(within(addSource()).getByLabelText('Workspace name')).toHaveProperty('value', 'gcp-billing');
   });
 });
