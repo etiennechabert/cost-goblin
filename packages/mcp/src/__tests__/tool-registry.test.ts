@@ -7,6 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { asBucketPath, asProviderName, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
+import { PLUGIN_TOOLS } from '../plugins/index.js';
 import { registerTools } from '../tools/index.js';
 import { isRecord } from './helpers/json-result.js';
 
@@ -94,6 +95,17 @@ const TOOL_ARGS: readonly (readonly [name: string, args: Record<string, unknown>
   ['get_baseline_drift', { id: 'b1' }],
   ['list_savings_recommendations', {}],
 ];
+
+describe('plugin tool lists', () => {
+  it('name each tool once across the plugins', () => {
+    const names = PLUGIN_TOOLS.map(tool => tool.name);
+    expect(names.length).toBe(new Set(names).size);
+  });
+
+  it('declare the requirement of the tools that need one, and of no other', () => {
+    expect(PLUGIN_TOOLS.filter(tool => tool.requires !== undefined).map(tool => tool.name)).toEqual(['list_savings_recommendations']);
+  });
+});
 
 describe('registerTools error handling', () => {
   it('registers exactly the tools the error cases cover', async () => {
