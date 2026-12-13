@@ -116,7 +116,7 @@ export type {
 } from './gcp-identity.js';
 
 export { isChartPalette } from './api.js';
-export type { Dimension, CostApi, ColumnValuesPreview, StripPatternIssues, DataInventoryResult, DataTier, ExportFileVersioning, FocusFolderCheck, GcloudLoginMode, GcpProject, GcsBrowseResult, GcsDownloadCheckParams, GcsDownloadCheckResult, PruneResult, ProviderSyncError, AccountMappingStatus, AccountMappingEntry, PreferredCommitment, SavingsPreferences, SavingsPreferencesUpdate, UIPreferences, UIPreferencesUpdate, ChartPalette, PerformanceSettings, PerformanceInfo, AutoSyncStatus, OrgAccount, OrgSyncResult, OrgSyncProgress, UpdateInfo, UpdateLogEntry, UpdateStage, UpdateStatus, UpdateSnapshot, UpdateApi, RollupStatus, RollupApi, RollupStats, QueryEngineState, QueryEngineStatus, QueryEngineApi, BaselinesApi, WorkspaceSummary, WorkspacesInfo, CreateWorkspaceSource } from './api.js';
+export type { Dimension, CostApi, ColumnValuesPreview, StripPatternIssues, DataInventoryResult, DataTier, ExportFileVersioning, FocusFolderCheck, GcloudLoginMode, GcpProject, GcsBrowseResult, GcsDownloadCheckParams, GcsDownloadCheckResult, PruneResult, ProviderSyncError, AccountMappingStatus, AccountMappingEntry, PreferredCommitment, SavingsPreferences, SavingsPreferencesUpdate, UIPreferences, UIPreferencesUpdate, ChartPalette, PerformanceSettings, PerformanceInfo, AutoSyncStatus, OrgAccount, OrgSyncResult, OrgSyncProgress, UpdateInfo, UpdateLogEntry, UpdateStage, UpdateStatus, UpdateSnapshot, UpdateApi, RollupStatus, RollupApi, RollupStats, QueryEngineState, QueryEngineStatus, QueryEngineApi, BaselinesApi, WorkspaceSummary, WorkspacesInfo, WorkspaceSplitSummary, CreateWorkspaceSource } from './api.js';
 
 export type {
   WidgetSize,

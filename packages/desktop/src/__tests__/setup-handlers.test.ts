@@ -293,13 +293,22 @@ describe('setup:write-config', () => {
     expect((await h.app.getConfig()).providers[0]?.name).toBe('team-aws');
   });
 
-  it('leaves curated dimensions alone on a re-run that skipped the tag step, and keeps other providers', async () => {
+  it('leaves curated dimensions alone on a re-run that skipped the tag step', async () => {
     const h = await setupApp('single');
     const dimensionsBefore = await readFile(h.ws.dimensionsPath, 'utf-8');
-    await h.ipc.invoke('setup:write-config', awsWizard);
+    await h.ipc.invoke('setup:write-config', { ...awsWizard, providerName: 'aws-main' });
     expect(await readFile(h.ws.dimensionsPath, 'utf-8')).toBe(dimensionsBefore);
     const config: unknown = parse(await readFile(h.ws.configPath, 'utf-8'));
-    expect(list(at(config, 'providers')).map(p => at(p, 'name'))).toEqual(['aws-main', 'team-aws']);
+    expect(list(at(config, 'providers'))).toEqual([expect.objectContaining({ name: 'aws-main', credentialsProfile: 'billing-sso' })]);
+  });
+
+  it('refuses a second source and writes neither file', async () => {
+    const h = await setupApp('single');
+    const configBefore = await readFile(h.ws.configPath, 'utf-8');
+    const dimensionsBefore = await readFile(h.ws.dimensionsPath, 'utf-8');
+    await expect(h.ipc.invoke('setup:write-config', { ...awsWizard, tags: [] })).rejects.toThrow('Each workspace holds one billing source');
+    expect(await readFile(h.ws.configPath, 'utf-8')).toBe(configBefore);
+    expect(await readFile(h.ws.dimensionsPath, 'utf-8')).toBe(dimensionsBefore);
   });
 
   it('omits the dimensions a GCP export lacks, and stores the reader the wizard browsed as', async () => {

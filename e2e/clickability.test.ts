@@ -728,12 +728,12 @@ test.describe('Clickability (workspace mode)', () => {
     expect(opened).toEqual([]);
   });
 
-  test('the Add Provider wizard is reachable at the minimum window size', async () => {
+  test('the Configure wizard is reachable at the minimum window size', async () => {
     const { page: p } = launched();
     await setViewport(p, 900, 600);
     await clickNavButton(p, 'Sync');
-    await p.getByRole('button', { name: 'Add Provider', exact: true }).click();
-    const wizard = p.getByRole('dialog', { name: 'Add provider' });
+    await p.getByRole('button', { name: 'Configure daily', exact: true }).first().click();
+    const wizard = p.getByRole('dialog', { name: /^Configure daily data source for / });
     const close = wizard.getByRole('button', { name: 'Close', exact: true });
     await expect(wizard).toBeVisible();
     // Hosted in the modal, the wizard is just its card: no drag region
@@ -743,33 +743,13 @@ test.describe('Clickability (workspace mode)', () => {
     expect(await backdrop.evaluate(dragRegionsWithin)).toEqual([]);
     await expectClickable(p, close);
 
-    // The tallest first step: the Google Cloud intro.
-    await wizard.getByLabel('Set up from Google Cloud').click();
-    await expect(wizard.getByLabel('Google Cloud project')).toBeVisible();
-    expect(await backdrop.evaluate(dragRegionsWithin)).toEqual([]);
-    await expectClickable(p, close);
-    await expectClickable(p, wizard.getByRole('button', { name: 'Back to start' }));
-
-    // Continue is pointer-events-none until there is a project to check.
-    await wizard.getByLabel('Google Cloud project').fill('my-billing-project');
-    const next = wizard.getByRole('button', { name: 'Continue', exact: true });
-    await expect(next).toBeEnabled();
-
     // A card taller than the window scrolls in the overlay, by wheel.
-    const back = wizard.getByRole('button', { name: '← Back' });
     await p.mouse.move(450, 300);
     await p.mouse.wheel(0, 2_000);
     const overflows = await backdrop.evaluate(e => e.scrollHeight > e.clientHeight);
     if (overflows) await expect.poll(() => backdrop.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
-    await expect.poll(() => back.evaluate(e => {
-      const box = e.getBoundingClientRect();
-      return box.top >= 0 && box.bottom <= globalThis.innerHeight;
-    })).toBe(true);
-    await expectClickable(p, back);
-    await expectClickable(p, next);
+    expect(await backdrop.evaluate(dragRegionsWithin)).toEqual([]);
 
-    await back.click();
-    await expect(wizard.getByText('Which cloud are you billing on?')).toBeVisible();
     await close.click();
     await expect(wizard).toHaveCount(0);
   });

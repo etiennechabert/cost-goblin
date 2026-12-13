@@ -93,6 +93,7 @@ import {
   type TelemetryOutboxEntry,
   type CreateWorkspaceSource,
   type WorkspacesInfo,
+  type WorkspaceSplitSummary,
   type ExplorerPreferences,
   type ExplorerPreferencesUpdate,
   type UIPreferences,
@@ -1079,6 +1080,8 @@ export class MockCostApi implements CostApi {
     () => Promise.resolve();
   completeSetup: (workspaceName: string | null) => Promise<void> =
     () => Promise.resolve();
+  splitWorkspace: () => Promise<WorkspaceSplitSummary> =
+    () => Promise.resolve({ kept: 'aws-main', created: [{ provider: 'gcp-main', workspace: 'gcp-main' }] });
 }
 
 export const MOCK_SHARED_SOURCE: SharedSourceInfo = {

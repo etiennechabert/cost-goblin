@@ -1,7 +1,7 @@
 import { app as electronApp, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { isStringRecord, logger, parseWorkspaceName } from '@costgoblin/core';
-import type { CreateWorkspaceSource, WorkspaceName, WorkspacesInfo, WorkspaceSummary } from '@costgoblin/core';
+import type { CreateWorkspaceSource, WorkspaceName, WorkspaceSplitSummary, WorkspacesInfo, WorkspaceSummary } from '@costgoblin/core';
 import {
   assertRenameTargetFree,
   createWorkspaceDirs,
@@ -13,7 +13,8 @@ import {
   workspacePaths,
   workspaceSizeBytes,
 } from '../workspace-env.js';
-import type { WorkspaceEnv } from '../workspace-env.js';
+import type { PendingProviderMove, WorkspaceEnv } from '../workspace-env.js';
+import { splitWorkspace } from '../workspace-split.js';
 import { applyBundleSectionsToDisk } from './bundle-io.js';
 import type { ConfigFilePaths } from './bundle-io.js';
 import type { AppContext } from './context.js';
@@ -159,6 +160,28 @@ export function registerWorkspacesHandlers(app: AppContext): void {
     await relaunchInto(ws.appStatePath, name, false);
   });
 
+  // "Split into one workspace per source". The new workspaces' config is
+  // written now; the providers' synced data moves on the next launch, before
+  // anything opens it (see workspace-split.ts), which is why this relaunches.
+  ipcMain.handle('workspaces:split', async (): Promise<WorkspaceSplitSummary> => {
+    const ws = requireWorkspaceMode();
+    // Nothing reads the old layout once the config below is rewritten.
+    ctx.db.cancelAllQueries();
+    const result = await splitWorkspace({
+      workspacesRoot: ws.workspacesRoot,
+      active: ws.name,
+      paths: { configPath: ctx.configPath, dimensionsPath: ctx.dimensionsPath },
+      stateDir: ctx.stateDir,
+    });
+    await updatePrefsFile(ws.appStatePath, (current) => withPendingProviderMoves(current, result.pendingMoves));
+    logger.info(`Workspace ${ws.name} split: ${result.moves.map(m => `${String(m.provider)} -> ${m.workspace}`).join(', ')}`);
+    await relaunchInto(ws.appStatePath, ws.name, false);
+    return {
+      kept: String(result.keep),
+      created: result.moves.map(m => ({ provider: String(m.provider), workspace: String(m.workspace) })),
+    };
+  });
+
   // Setup-wizard completion. Optionally claims a user-chosen name for the
   // initial workspace (directory renamed during the restart the wizard already
   // performs — see deferRenameAndRelaunch), then relaunches with the
@@ -210,6 +233,16 @@ async function deferRenameAndRelaunch(
     return { ...moved, lastWorkspace: to, lastUsed, pendingRename: { from, to } };
   });
   relaunch(postSetup);
+}
+
+/** app-state.json with `moves` queued after any already pending. */
+function withPendingProviderMoves(
+  current: Readonly<Record<string, unknown>>,
+  moves: readonly PendingProviderMove[],
+): Record<string, unknown> {
+  const existing: unknown = current['pendingProviderMoves'];
+  const queued: readonly unknown[] = Array.isArray(existing) ? existing : [];
+  return { ...current, schemaVersion: 1, pendingProviderMoves: [...queued, ...moves] };
 }
 
 /** Persist `name` as last-used (stamping lastUsed) then restart into it. */

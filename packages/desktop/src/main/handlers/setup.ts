@@ -377,10 +377,11 @@ export function registerSetupHandlers(app: AppContext): void {
       // no existing config
     }
 
-    // UPSERT by provider name: replace the matching entry in place, append a
-    // new one otherwise; other providers and unknown top-level keys are
-    // preserved verbatim. Throws ProviderNameError (friendly message,
-    // surfaced to the wizard) on an invalid name.
+    // UPSERT by provider name: replace the matching entry in place, add it to
+    // a config that lists none, refuse a second source (a workspace holds
+    // one); other providers and unknown top-level keys are preserved verbatim.
+    // Throws ProviderNameError (friendly message, surfaced to the wizard) on
+    // an invalid name.
     const impersonateServiceAccount = wizardWriteReader(wizardConfig.impersonateServiceAccount);
     const costgoblinYaml = upsertWizardProvider(existing, { ...wizardConfig, impersonateServiceAccount });
 
@@ -388,7 +389,7 @@ export function registerSetupHandlers(app: AppContext): void {
 
     // Only (re)write dimensions.yaml when the wizard actually collected tag
     // choices or no file exists yet (true first run). A re-run that skipped
-    // the tag step — per-tier Configure, Add Provider — must not wipe the
+    // the tag step (per-tier Configure) must not wipe the
     // user's curated dimensions with the defaults.
     const dimensionsExist = await fs.access(ctx.dimensionsPath).then(() => true, () => false);
     if (!dimensionsExist || wizardConfig.tags !== undefined) {

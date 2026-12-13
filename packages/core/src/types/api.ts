@@ -161,6 +161,13 @@ export interface WorkspacesInfo {
   readonly workspaces: readonly WorkspaceSummary[];
 }
 
+/** What "Split into one workspace per source" did: the provider that stayed
+ *  in the workspace, and the workspace each other provider moved to. */
+export interface WorkspaceSplitSummary {
+  readonly kept: string;
+  readonly created: readonly { readonly provider: string; readonly workspace: string }[];
+}
+
 export type CreateWorkspaceSource =
   | { readonly kind: 'fresh' }
   | { readonly kind: 'copy-config' }
@@ -757,6 +764,11 @@ export interface CostApi {
   deleteWorkspace(name: string): Promise<WorkspacesInfo>;
   /** Persist the workspace as last-used and relaunch into it. */
   switchWorkspace(name: string): Promise<void>;
+  /** Split the active workspace, which reads several billing sources, into
+   *  one workspace per source: the first source stays, each other one moves
+   *  to a new workspace named after it (with its synced data, moved on the
+   *  restart this triggers). Rejects a workspace with one source. */
+  splitWorkspace(): Promise<WorkspaceSplitSummary>;
   /** Finish the setup wizard: optionally claim a name for the initial
    *  'default' workspace (renamed just before restart), then relaunch with
    *  the post-setup flag. Pass null to keep the current name. */

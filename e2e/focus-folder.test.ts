@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
@@ -7,13 +7,15 @@ import {
   finishCoverage,
   clickNavButton,
   assertNoReactCrash,
+  copyOfConfigDir,
   expectCloudSandboxed,
   ROOT,
 } from './helpers.js';
 
 /**
- * Layer 4 for the `focus` provider: a folder of FOCUS 1.2 files added to a
- * running workspace and synced, in a real Electron process.
+ * Layer 4 for the `focus` provider: a workspace reading a folder of FOCUS 1.2
+ * files, set up in the wizard and synced, in a real Electron process. A
+ * workspace reads one source, so this one reads the folder alone.
  *
  * The wizard, the query engine's read of the folder and the sync worker's
  * rewrite all run as they do for a user: a folder needs no cloud, so there is
@@ -24,13 +26,32 @@ import {
 let app: ElectronApplication;
 let page: Page;
 let exportDir = '';
+let configDir = '';
 
 test.beforeAll(async () => {
   exportDir = mkdtempSync(join(tmpdir(), 'cg-e2e-focus-folder-'));
   const runDir = join(exportDir, 'costgoblin', '20260501-20260531', 'run-1');
   mkdirSync(runDir, { recursive: true });
   copyFileSync(join(ROOT, 'packages', 'core', 'src', '__fixtures__', 'focus-1-2', 'samples', 'azure.csv'), join(runDir, 'part_0_0001.csv'));
-  ({ app, page } = await launchAppWithCoverage());
+  // The fixture workspace's config, with the folder as its one source. The
+  // wizard below re-checks and saves it, as it does for a folder just set up.
+  configDir = copyOfConfigDir();
+  writeFileSync(join(configDir, 'costgoblin.yaml'), [
+    'providers:',
+    '  - name: azure-main',
+    '    type: focus',
+    '    sync:',
+    '      daily:',
+    `        bucket: ${JSON.stringify(exportDir)}`,
+    '        retentionDays: 365',
+    '      intervalMinutes: 60',
+    'defaults:',
+    '  periodDays: 30',
+    '  costMetric: unblended_cost',
+    '  lagDays: 1',
+    '',
+  ].join('\n'));
+  ({ app, page } = await launchAppWithCoverage({ configDir }));
 });
 
 test.afterAll(async () => {
@@ -38,6 +59,7 @@ test.afterAll(async () => {
     await finishCoverage(app, page, 'focus-folder');
   } finally {
     if (exportDir !== '') rmSync(exportDir, { recursive: true, force: true });
+    if (configDir !== '') rmSync(configDir, { recursive: true, force: true });
   }
 });
 
@@ -47,18 +69,17 @@ test.describe('a folder of FOCUS files', () => {
     await expectCloudSandboxed(app);
   });
 
-  test('joins as a provider and syncs with no cloud at all', async () => {
+  test('is checked in the wizard and syncs with no cloud at all', async () => {
     await clickNavButton(page, 'Sync');
-    await page.getByRole('button', { name: 'Add Provider' }).click();
-    const wizard = page.getByRole('dialog', { name: 'Add provider' });
-    await wizard.getByLabel('Set up from Azure').click();
-    await wizard.getByLabel('Folder').fill(exportDir);
-    await wizard.getByRole('button', { name: 'Check', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Add Source' })).toBeVisible();
+    await page.getByLabel('Provider azure-main').getByRole('button', { name: 'Configure daily' }).click();
+    const wizard = page.getByRole('dialog', { name: 'Configure daily data source for azure-main' });
+    await expect(wizard.getByLabel('Folder')).toHaveValue(exportDir);
     await expect(wizard.getByText('1 billing period (2026-05), 116 rows in 1 file')).toBeVisible({ timeout: 15_000 });
     // The sample is billed in euros, which a folder's amounts stay in.
     await expect(wizard.getByText(/These files are billed in EUR/)).toBeVisible();
-    await expect(wizard.getByLabel('Provider name')).toHaveValue('azure-main');
     await wizard.getByRole('button', { name: 'Complete Setup' }).click();
+    await expect(wizard).toHaveCount(0);
 
     const section = page.getByLabel('Provider azure-main');
     await expect(section).toBeVisible({ timeout: 15_000 });

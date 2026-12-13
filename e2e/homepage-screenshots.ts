@@ -217,12 +217,6 @@ async function shootViews(session: Session): Promise<void> {
   await settle(page);
   await shoot(page, 'dimensions');
 
-  // --- Sources: the providers a workspace can read ---
-  await openSettingsTab('Data & Sync');
-  await page.getByRole('button', { name: 'Add Provider' }).click();
-  await page.getByRole('dialog', { name: 'Add provider' }).waitFor({ timeout: 5000 });
-  await page.waitForTimeout(400);
-  await shoot(page, 'sources');
 }
 
 async function shootBudgets(session: Session): Promise<void> {

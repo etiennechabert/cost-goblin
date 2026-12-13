@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { DEFAULT_WORKSPACE_NAME, isChartPalette, isStringRecord, isValidWorkspaceName, parseJsonObject, parseWorkspaceName } from '@costgoblin/core';
+import { DEFAULT_WORKSPACE_NAME, isChartPalette, isStringRecord, isValidProviderName, isValidWorkspaceName, parseJsonObject, parseWorkspaceName } from '@costgoblin/core';
 import type { ChartPalette, WorkspaceName } from '@costgoblin/core';
 
 /**
@@ -44,6 +44,17 @@ export interface AppStateFile {
    *  inside the directory), so the handlers persist the request here and
    *  relaunch; `resolveWorkspaceEnv` applies it first thing. */
   pendingRename?: { from: string; to: string };
+  /** Provider data directories to move between workspaces on the next
+   *  launch, queued by "Split this workspace" (workspace-split.ts) for the
+   *  same reason as `pendingRename`: the active workspace's files are open. */
+  pendingProviderMoves?: PendingProviderMove[];
+}
+
+/** `{fromWorkspace}/data/{provider}/` → `{toWorkspace}/data/{provider}/`. */
+export interface PendingProviderMove {
+  readonly provider: string;
+  readonly fromWorkspace: string;
+  readonly toWorkspace: string;
 }
 
 const APP_STATE_SCHEMA_VERSION = 1;
@@ -114,6 +125,18 @@ export function readAppStateSync(appStatePath: string): AppStateFile {
     const from = pendingRename['from'];
     const to = pendingRename['to'];
     if (typeof from === 'string' && typeof to === 'string') state.pendingRename = { from, to };
+  }
+  const pendingMoves = parsed['pendingProviderMoves'];
+  if (Array.isArray(pendingMoves)) {
+    const moves: PendingProviderMove[] = [];
+    for (const move of pendingMoves) {
+      if (!isStringRecord(move)) continue;
+      const { provider, fromWorkspace, toWorkspace } = move;
+      if (typeof provider === 'string' && typeof fromWorkspace === 'string' && typeof toWorkspace === 'string') {
+        moves.push({ provider, fromWorkspace, toWorkspace });
+      }
+    }
+    if (moves.length > 0) state.pendingProviderMoves = moves;
   }
   return state;
 }
@@ -246,6 +269,31 @@ function applyPendingRenameSync(workspacesRoot: string, appState: AppStateFile):
   return rest;
 }
 
+/** Applies the provider data moves a workspace split queued (see
+ *  AppStateFile). Runs with `applyPendingRenameSync`, before anything opens a
+ *  file in a workspace. Tolerant in the same way: a move whose names are not
+ *  valid, whose source is gone (already moved) or whose target exists is
+ *  skipped, and the new workspace then syncs its source again. Never throws. */
+function applyPendingProviderMovesSync(workspacesRoot: string, appState: AppStateFile): AppStateFile {
+  const moves = appState.pendingProviderMoves;
+  if (moves === undefined) return appState;
+  const rest: AppStateFile = { ...appState };
+  delete rest.pendingProviderMoves;
+  for (const move of moves) {
+    if (!isValidWorkspaceName(move.fromWorkspace) || !isValidWorkspaceName(move.toWorkspace) || !isValidProviderName(move.provider)) continue;
+    const from = join(workspacesRoot, move.fromWorkspace, 'data', move.provider);
+    const to = join(workspacesRoot, move.toWorkspace, 'data', move.provider);
+    if (!isDirectorySync(from) || !isDirectorySync(join(workspacesRoot, move.toWorkspace)) || existsSync(to)) continue;
+    try {
+      mkdirSync(dirname(to), { recursive: true });
+      renameSync(from, to);
+    } catch {
+      // Left where it is: the new workspace syncs its source from scratch.
+    }
+  }
+  return rest;
+}
+
 /** Resolves the four working paths for this launch. Pinned mode (either env
  *  override set) reproduces today's behavior byte-for-byte and touches nothing
  *  on disk; workspace mode picks/migrates/creates a workspace and writes
@@ -269,7 +317,10 @@ export function resolveWorkspaceEnv(userDataPath: string, env: NodeJS.ProcessEnv
 
   const workspacesRoot = join(userDataPath, 'workspaces');
   const appStatePath = join(userDataPath, 'app-state.json');
-  const appState = applyPendingRenameSync(workspacesRoot, readAppStateSync(appStatePath));
+  const appState = applyPendingProviderMovesSync(
+    workspacesRoot,
+    applyPendingRenameSync(workspacesRoot, readAppStateSync(appStatePath)),
+  );
 
   let name: WorkspaceName | null = null;
   const last = appState.lastWorkspace;

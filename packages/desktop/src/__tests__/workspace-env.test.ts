@@ -399,6 +399,68 @@ describe('resolveWorkspaceEnv — pendingRename', () => {
   });
 });
 
+describe('resolveWorkspaceEnv — pendingProviderMoves', () => {
+  async function seedProviderData(workspace: string, provider: string): Promise<string> {
+    const dir = join(userData, 'workspaces', workspace, 'data', provider, 'raw', 'daily-2026-01');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'part-0.parquet'), 'parquet-bytes');
+    return dir;
+  }
+
+  it('moves each queued provider tree into its new workspace before resolution, then forgets the queue', async () => {
+    await createWorkspaceDirs(join(userData, 'workspaces'), ws('default'));
+    await createWorkspaceDirs(join(userData, 'workspaces'), ws('gcp-main'));
+    await seedProviderData('default', 'aws-main');
+    await seedProviderData('default', 'gcp-main');
+    writeAppStateSync(join(userData, 'app-state.json'), {
+      schemaVersion: 1,
+      lastWorkspace: 'default',
+      pendingProviderMoves: [{ provider: 'gcp-main', fromWorkspace: 'default', toWorkspace: 'gcp-main' }],
+    });
+    const env = expectWorkspaceMode(resolveWorkspaceEnv(userData, {}));
+    expect(env.name).toBe('default');
+    expect(await readdir(join(userData, 'workspaces', 'default', 'data'))).toEqual(['aws-main']);
+    expect(await readFile(join(userData, 'workspaces', 'gcp-main', 'data', 'gcp-main', 'raw', 'daily-2026-01', 'part-0.parquet'), 'utf-8')).toBe('parquet-bytes');
+    expect(readAppStateSync(env.appStatePath).pendingProviderMoves).toBeUndefined();
+  });
+
+  it('leaves a tree where it is when the target already has one, its workspace is gone, or a name is not safe', async () => {
+    await createWorkspaceDirs(join(userData, 'workspaces'), ws('default'));
+    await createWorkspaceDirs(join(userData, 'workspaces'), ws('taken'));
+    await seedProviderData('default', 'clash');
+    await seedProviderData('taken', 'clash');
+    await seedProviderData('default', 'orphan');
+    writeAppStateSync(join(userData, 'app-state.json'), {
+      schemaVersion: 1,
+      lastWorkspace: 'default',
+      pendingProviderMoves: [
+        { provider: 'clash', fromWorkspace: 'default', toWorkspace: 'taken' },
+        { provider: 'orphan', fromWorkspace: 'default', toWorkspace: 'deleted' },
+        { provider: '../default', fromWorkspace: 'default', toWorkspace: 'taken' },
+        { provider: 'never-synced', fromWorkspace: 'default', toWorkspace: 'taken' },
+      ],
+    });
+    const env = expectWorkspaceMode(resolveWorkspaceEnv(userData, {}));
+    expect((await readdir(join(userData, 'workspaces', 'default', 'data'))).sort()).toEqual(['clash', 'orphan']);
+    expect(existsSync(join(userData, 'workspaces', 'deleted'))).toBe(false);
+    expect(readAppStateSync(env.appStatePath).pendingProviderMoves).toBeUndefined();
+  });
+
+  it('reads only well-formed queued moves', async () => {
+    const path = join(userData, 'app-state.json');
+    await writeFile(path, JSON.stringify({
+      pendingProviderMoves: [
+        { provider: 'gcp-main', fromWorkspace: 'default', toWorkspace: 'gcp-main' },
+        { provider: 7, fromWorkspace: 'default', toWorkspace: 'x' },
+        'nope',
+      ],
+    }));
+    expect(readAppStateSync(path).pendingProviderMoves).toEqual([{ provider: 'gcp-main', fromWorkspace: 'default', toWorkspace: 'gcp-main' }]);
+    await writeFile(path, JSON.stringify({ pendingProviderMoves: [{ provider: 7 }] }));
+    expect(readAppStateSync(path).pendingProviderMoves).toBeUndefined();
+  });
+});
+
 describe('readAppStateSync', () => {
   it('returns {} for a missing file', () => {
     expect(readAppStateSync(join(userData, 'app-state.json'))).toEqual({});

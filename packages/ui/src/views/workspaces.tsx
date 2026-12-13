@@ -70,8 +70,13 @@ function deleteMessage(ws: WorkspaceSummary): string {
 // teammate, or jump back to an existing workspace).
 // ---------------------------------------------------------------------------
 
-function CreateWorkspaceModal({ existing, onClose, onCreated }: Readonly<{
+export function CreateWorkspaceModal({ existing, onClose, onCreated, title = 'New workspace', intro, placeholder = 'e.g. client-acme' }: Readonly<{
   existing: readonly WorkspaceSummary[];
+  /** The dialog's title, which names it. */
+  title?: string | undefined;
+  /** Shown above the name field: why this workspace is being made. */
+  intro?: React.ReactNode;
+  placeholder?: string | undefined;
   onClose: () => void;
   /** Creation relaunches the app into the new workspace, so this only runs
    *  when the promise resolves (e2e mode, or mocked tests). */
@@ -98,7 +103,8 @@ function CreateWorkspaceModal({ existing, onClose, onCreated }: Readonly<{
   }
 
   return (
-    <TitledModal title="New workspace" onClose={onClose}>
+    <TitledModal title={title} onClose={onClose}>
+      {intro}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="new-workspace-name" className="text-xs text-text-muted uppercase tracking-wider">
           Workspace name
@@ -108,7 +114,7 @@ function CreateWorkspaceModal({ existing, onClose, onCreated }: Readonly<{
           type="text"
           value={name}
           onChange={(e) => { setName(e.target.value); }}
-          placeholder="e.g. client-acme"
+          placeholder={placeholder}
           spellCheck={false}
           className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 font-mono text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent/50"
         />
