@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { SAVINGS_REQUIREMENT, type Requirement } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { getCostOverview } from './get-cost-overview.js';
 import { listDimensions } from './list-dimensions.js';
@@ -16,7 +17,7 @@ import { runSql } from './run-sql.js';
 import { listBaselines, getBaselineDrift } from './baselines.js';
 import { listSavingsRecommendations } from './savings.js';
 import { UNTRUSTED_DATA_NOTE } from '../server-instructions.js';
-import { toolError } from './tool-helpers.js';
+import { toolError, unavailableResult } from './tool-helpers.js';
 
 const dateRangeSchema = z.object({
   start: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Must be YYYY-MM-DD').describe('Start date (YYYY-MM-DD)'),
@@ -39,6 +40,20 @@ const formatSchema = z.enum(['markdown', 'json', 'csv']).optional().describe(
 /** Every tool description ends with the untrusted-data note (#602). */
 function describeTool(description: string): string {
   return `${description} ${UNTRUSTED_DATA_NOTE}`;
+}
+
+type ToolText = { content: [{ type: 'text'; text: string }] };
+
+/** Runs a tool that `requires` something of the workspace's billing sources:
+ *  without it the tool answers with its plugin's reason instead of running
+ *  (`unavailableResult`). Anything thrown, the check's own read included, is
+ *  an `Error: …` result, as for every tool. */
+async function runRequiring<R extends ToolText>(ctx: McpContext, requires: Requirement, run: () => Promise<R>): Promise<R | ToolText | ReturnType<typeof toolError>> {
+  try {
+    return (await unavailableResult(ctx, requires)) ?? await run();
+  } catch (err: unknown) {
+    return toolError(err instanceof Error ? err.message : String(err));
+  }
 }
 
 export function registerTools(server: McpServer, ctx: McpContext): void {
@@ -309,13 +324,7 @@ export function registerTools(server: McpServer, ctx: McpContext): void {
         format: formatSchema,
       },
     },
-    async (params) => {
-      try {
-        return await listSavingsRecommendations(ctx, params);
-      } catch (err: unknown) {
-        return toolError(err instanceof Error ? err.message : String(err));
-      }
-    },
+    async params => runRequiring(ctx, SAVINGS_REQUIREMENT, () => listSavingsRecommendations(ctx, params)),
   );
 
   server.registerTool(

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { asBucketPath, asProviderName, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { registerTools } from '../tools/index.js';
 import { isRecord } from './helpers/json-result.js';
@@ -51,15 +52,16 @@ async function callTool(client: Client, name: string, args: Record<string, unkno
 }
 
 /** A context on which every access fails with `reason` — thrown synchronously,
- *  so it escapes the tools' own `.catch()` fallbacks and reaches the registry. */
-function failingCtx(reason: unknown): McpContext {
+ *  so it escapes the tools' own `.catch()` fallbacks and reaches the registry.
+ *  With `config`, `getConfig` answers it. */
+function failingCtx(reason: unknown, config?: CostGoblinConfig): McpContext {
   const fail = (): never => { throw reason; };
   return {
     get dataDir(): string { throw reason; },
     get stateDir(): string { throw reason; },
     runQuery: fail,
     runPreparedQuery: fail,
-    getConfig: fail,
+    getConfig: config === undefined ? fail : () => Promise.resolve(config),
     getDimensions: fail,
     getQueryDimensions: fail,
     getCostScope: fail,
@@ -177,5 +179,44 @@ describe('registerTools baseline tools', () => {
     const outcome = await callTool(conn.client, 'list_baselines', { status: 'acting' });
     expect(outcome.isError).toBe(true);
     expect(outcome.text).toMatch(/status/);
+  });
+});
+
+describe('registerTools source requirements', () => {
+  const tier = { bucket: asBucketPath('s3://bucket/path'), retentionDays: 365 };
+  const GCP: ProviderConfig = { name: asProviderName('gcp-main'), type: 'gcp', sync: { daily: tier, intervalMinutes: 60 } };
+  const AWS: ProviderConfig = { name: asProviderName('aws-main'), type: 'aws', credentialsProfile: 'default', sync: { daily: tier, intervalMinutes: 60 } };
+
+  /** A context whose config holds `providers`, and on which everything else
+   *  fails: a tool that runs reaches the failure, one that answers with its
+   *  reason doesn't. */
+  function sourcesCtx(providers: readonly ProviderConfig[]): McpContext {
+    const config: CostGoblinConfig = { providers, defaults: { periodDays: 30, costMetric: 'unblended', lagDays: 1 } };
+    return failingCtx(new Error('the tool ran'), config);
+  }
+
+  it('list_savings_recommendations answers with the reason on a Google Cloud workspace, without running', async () => {
+    const conn = await connect(sourcesCtx([GCP]));
+    const outcome = await callTool(conn.client, 'list_savings_recommendations', {});
+    expect(outcome).toEqual({
+      text: 'Not available for this workspace\'s billing source. Savings recommendations come from AWS Cost Optimization Hub, and this workspace\'s billing source has no such export.',
+      isError: false,
+    });
+    await conn.close();
+  });
+
+  it('list_savings_recommendations runs on an AWS workspace, and on one that mixes AWS in', async () => {
+    for (const providers of [[AWS], [GCP, AWS]]) {
+      const conn = await connect(sourcesCtx(providers));
+      expect(await callTool(conn.client, 'list_savings_recommendations', {})).toEqual({ text: 'Error: the tool ran', isError: true });
+      await conn.close();
+    }
+  });
+
+  it('lists list_savings_recommendations on a Google Cloud workspace too', async () => {
+    const conn = await connect(sourcesCtx([GCP]));
+    const { tools } = await conn.client.listTools();
+    expect(tools.map(t => t.name)).toContain('list_savings_recommendations');
+    await conn.close();
   });
 });

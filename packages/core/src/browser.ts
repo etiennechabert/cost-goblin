@@ -33,6 +33,13 @@ export { widgetToYaml, viewToYaml, viewsConfigToYaml } from './config/views-seri
 // its spec definition gives, and the UI half of the widget registry covers
 // every type the core half has. No Node imports.
 export { DEFAULT_TOP_N, WIDGET_TYPES } from './dashboards/widget-specs.js';
+// The app shell decides which pages, widgets and MCP tools a workspace's
+// sources can serve, with the requirements each feature declares. No Node
+// imports.
+export { SOURCE_CAPABILITIES, partlyMetRequirement, unmetRequirement, workspaceCapabilities } from './sources/capabilities.js';
+export type { Capability, Requirement, WorkspaceCapabilities } from './sources/capabilities.js';
+export { COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from './commitments/requirement.js';
+export { SAVINGS_REQUIREMENT } from './savings/requirement.js';
 export { ConfigValidationError } from './config/validator.js';
 export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './config/focus-folder-path.js';
 // The wizard seeds its per-tier retention pickers from the same defaults the

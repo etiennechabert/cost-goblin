@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
+import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip, WorkspaceCapabilitiesProvider } from '@costgoblin/ui';
 import type { AnalysisView, NavItem, PageNavContext, SettingsTabId } from '@costgoblin/ui';
 import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn } from '@costgoblin/core/browser';
@@ -1278,6 +1278,10 @@ function AppShell(): React.JSX.Element {
   }
 
   return (
+    // The workspace's sources decide which pages and widgets can show. Read
+    // again on a settings tab change (Data & Sync can change the sources) and
+    // on a data reload.
+    <WorkspaceCapabilitiesProvider revision={`${String(refreshNonce)}-${settingsTab ?? ''}`}>
     <PaletteProvider palette={palette} theme={isDark ? 'dark' : 'light'}>
       <CommandPalette items={paletteItems} onNavigate={handleCommand} />
       <div className="min-h-screen bg-bg-primary text-text-primary">
@@ -1606,5 +1610,6 @@ function AppShell(): React.JSX.Element {
       </Dialog>
       </div>
     </PaletteProvider>
+    </WorkspaceCapabilitiesProvider>
   );
 }

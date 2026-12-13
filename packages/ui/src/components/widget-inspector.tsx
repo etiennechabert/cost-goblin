@@ -1,9 +1,10 @@
 import { createElement, type ReactElement } from 'react';
 import { asDimensionId, type Dimension, type WidgetSize, type WidgetSpec, type WidgetSpecOf, type WidgetType } from '@costgoblin/core/browser';
 import { getDimensionId, getDimensionLabel } from '../lib/dimensions.js';
-import { WIDGET_CATALOG } from '../widgets/registry.js';
+import { availableWidgetCatalog, WIDGET_CATALOG } from '../widgets/registry.js';
 import { isTopNWidget, topNFor } from '../widgets/widget.js';
 import { WIDGETS } from '../plugins/dashboards/widget-registry.js';
+import { useWorkspaceCapabilities } from '../plugins/capabilities.js';
 
 interface WidgetInspectorProps {
   readonly widget: WidgetSpec;
@@ -55,6 +56,12 @@ export function WidgetInspector({
   onMoveRight,
 }: WidgetInspectorProps) {
   const fallbackDim = dimensions[0] === undefined ? 'service' : getDimensionId(dimensions[0]);
+  // The types the workspace's source can serve, and the widget's own type
+  // whatever it is: the picker always shows what the widget is.
+  const available = availableWidgetCatalog(useWorkspaceCapabilities());
+  const typeOptions = available.some(c => c.type === widget.type)
+    ? available
+    : WIDGET_CATALOG.filter(c => c.type === widget.type || available.includes(c));
 
   function setSize(size: WidgetSize) {
     onChange({ ...widget, size });
@@ -91,7 +98,7 @@ export function WidgetInspector({
           onChange={(e) => { setType(e.target.value); }}
           className="bg-transparent border border-border rounded px-2 py-1 text-text-primary text-xs"
         >
-          {WIDGET_CATALOG.map(c => (
+          {typeOptions.map(c => (
             <option key={c.type} value={c.type}>{c.label}</option>
           ))}
         </select>
