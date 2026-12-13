@@ -92,7 +92,7 @@ const api: CostApi = {
   cancelPendingQueries(): Promise<void> {
     void invoke<undefined>(CLEAR_COMPLETED_QUERY_LOG_CHANNEL);
     // Use ipcRenderer directly — cancel calls shouldn't inflate the in-flight badge
-    return (ipcRenderer.invoke(CANCEL_PENDING_QUERIES_CHANNEL) as Promise<undefined>).then(() => undefined);
+    return ipcRenderer.invoke(CANCEL_PENDING_QUERIES_CHANNEL).then(() => undefined);
   },
   subscribeDigest(listener: (event: DigestEvent) => void): () => void {
     const handler = (_event: unknown, event: DigestEvent): void => { listener(event); };

@@ -17,20 +17,16 @@ import type { ChannelMap } from './channel-map.js';
  *  folders, and the starter files. */
 export interface SetupApi {
   ssoLogin(profile: string): Promise<void>;
-  /** Establish GCP Application Default Credentials by spawning
-   *  `gcloud auth application-default login`. Takes no profile: ADC is a
-   *  single machine-wide credential, which is why this is its own method
-   *  rather than an argument on `ssoLogin`. Rejects with a message
-   *  containing `GCLOUD_CLI_NOT_FOUND` when the CLI is not installed. */
   /** Runs a gcloud sign-in. `'adc'` establishes Application Default
    *  Credentials (the listing half); `'cli'` signs the gcloud CLI itself in
    *  (the `gcloud storage rsync` download half). They are NOT interchangeable
    *  — a GCP sync authenticates through both stores, and re-running ADC cannot
-   *  refresh a stale CLI account. Defaults to `'adc'`.
+   *  refresh a stale CLI account. Defaults to `'adc'`. Rejects with a message
+   *  containing `GCLOUD_CLI_NOT_FOUND` when the CLI is not installed.
    *
-   *  ADC is always the user's own login: a provider's
-   *  `impersonateServiceAccount` is applied per client on top of it, so no
-   *  provider needs to be named here. */
+   *  Takes no profile, unlike `ssoLogin`: ADC is always the user's own
+   *  login, and a provider's `impersonateServiceAccount` is applied per
+   *  client on top of it, so no provider needs to be named here. */
   gcloudLogin(mode?: GcloudLoginMode): Promise<void>;
   /** `postSetup` is true only on the launch immediately following the setup
    *  wizard (carried across the wizard's relaunch), so the UI can land the user

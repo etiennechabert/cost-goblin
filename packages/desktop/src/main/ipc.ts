@@ -26,8 +26,10 @@ import { registerWorkspacesHandlers } from './handlers/workspaces.js';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
-/** Every handler module, each registering its plugin's channels (the ones
- *  its slice of `CostApi` maps, in packages/core/src/api/) on `ipcMain`. */
+/** The handler modules an app registers on `ipcMain`: every channel the
+ *  `CostApi` slices map (packages/core/src/api/), and those of the preload's
+ *  other bridges. The updater's (handlers/update.ts) are registered by
+ *  main.ts itself. */
 const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerQueryHandlers,
   registerSyncHandlers,

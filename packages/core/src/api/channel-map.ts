@@ -22,10 +22,11 @@ export type ChannelMap<Api, BridgeOnly extends keyof Api = never> = {
   readonly [K in Exclude<keyof Api, BridgeOnly>]: EntryFor<Api[K]>;
 };
 
-/** The channels a bridge-only method uses, so they are named once and the
- *  test that matches the bridge to the main process's handlers sees them:
- *  `invokes` are handler channels it calls, `events` the ones main pushes
- *  on and it listens to. */
+/** The channels a bridge-only method uses. `invokes` are handler channels it
+ *  calls, which the test that matches the bridge to the main process's
+ *  handlers checks. `events` are the ones main pushes on and it listens to:
+ *  no handler registry lists those, so main sends on the same exported
+ *  constant the preload listens on. */
 export interface BridgeOnlyEntry {
   readonly invokes: readonly string[];
   readonly events: readonly string[];

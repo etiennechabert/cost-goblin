@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import type { SyncLogLevel } from '@costgoblin/core';
+import { SYNC_LOG_APPEND_EVENT } from '@costgoblin/core/api';
 import { snapshotSyncLog, clearSyncLog, onSyncLogAppend, recordSyncLog } from '../sync-log.js';
 
 /** Surface the live sync/S3 activity log to the renderer. Mirrors the
@@ -19,7 +20,7 @@ export function registerSyncLogHandlers(): void {
 
   onSyncLogAppend((line) => {
     for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send('sync-log:append', line);
+      win.webContents.send(SYNC_LOG_APPEND_EVENT, line);
     }
   });
 }
