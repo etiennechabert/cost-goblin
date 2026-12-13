@@ -541,6 +541,9 @@ describe('App shell — analysis pages', () => {
     const api = new AppApi();
     vi.spyOn(api, 'getCostScope').mockRejectedValue(new Error('cost-scope.yaml: unexpected end of stream'));
     const user = await bootApp(api);
+    // The load has failed before any page is opened, so a page without the
+    // error is one that hides it, whatever the registry's order.
+    expect(await screen.findByText('Couldn\'t load your cost scope')).toBeDefined();
     for (const page of ANALYSIS_PAGES) {
       await user.click(pageButton(page.label));
       await waitFor(() => { expect(openPage(page.id)).not.toBeNull(); });

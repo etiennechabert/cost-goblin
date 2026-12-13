@@ -36,5 +36,7 @@ export interface PageDefinition<Id extends string = string, S = never> {
   readonly appliesCostScope?: boolean;
   /** Whether the nav entry carries a dot for news the page holds. */
   readonly hasNews?: (nav: PageNavContext) => boolean;
+  /** The page's content. The shell mounts it as a component (see
+   *  `renderAnalysisPage`), so it may use hooks. */
   readonly render: (props: PageHostProps<S>) => React.JSX.Element;
 }

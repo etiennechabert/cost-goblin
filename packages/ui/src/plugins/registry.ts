@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { baselinesPage } from './baselines/page.js';
 import { budgetsPage } from './budgets/page.js';
 import { commitmentsPage } from './commitments/page.js';
@@ -59,7 +60,10 @@ export function analysisPage(id: PageId): AnalysisPage {
   return REGISTRY[id];
 }
 
-/** The open page, given the shell's props and the state it was opened with. */
+/** The open page, given the shell's props and the state it was opened with.
+ *  Its `render` is mounted as a component, not called: a hook it uses stays
+ *  its own, where a call would add it to the shell's hooks, whose count would
+ *  then change with the open page. */
 export function renderAnalysisPage<K extends PageId>(view: AnalysisViewOf<K>, shell: PageShellProps): React.JSX.Element {
-  return REGISTRY[view.id].render({ ...shell, state: view.state });
+  return createElement(REGISTRY[view.id].render, { ...shell, state: view.state });
 }
