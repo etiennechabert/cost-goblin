@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from '../commitments/requirement.js';
 import { SAVINGS_REQUIREMENT } from '../savings/requirement.js';
-import { partlyMetRequirement, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../sources/capabilities.js';
+import { partlyMetRequirement, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities, type Requirement } from '../sources/capabilities.js';
 
 describe('SOURCE_CAPABILITIES', () => {
   it('gives AWS commitment lines and the Cost Optimization Hub export', () => {
@@ -53,6 +53,16 @@ describe('unmetRequirement', () => {
   it('gives the plugin\'s reason when a capability is missing', () => {
     expect(unmetRequirement(SAVINGS_REQUIREMENT, workspaceCapabilities(['focus']))).toMatch(/Cost Optimization Hub/);
     expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities([]))).toMatch(/no commitments to count/);
+  });
+});
+
+describe('a requirement of several capabilities', () => {
+  const both: Requirement = { capabilities: ['commitmentLines', 'recommendationsExport'], reason: () => 'needs both' };
+
+  it('is met only by a source that provides them all, not by two that split them', () => {
+    expect(unmetRequirement(both, workspaceCapabilities(['aws']))).toBeNull();
+    expect(unmetRequirement(both, workspaceCapabilities(['focus', 'gcp']))).toBe('needs both');
+    expect(partlyMetRequirement(both, workspaceCapabilities(['aws', 'focus']))).toBe('needs both');
   });
 });
 

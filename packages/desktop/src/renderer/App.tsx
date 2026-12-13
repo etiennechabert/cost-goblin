@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip, WorkspaceCapabilitiesProvider } from '@costgoblin/ui';
+import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip, WorkspaceCapabilitiesProvider, useRequirement } from '@costgoblin/ui';
 import type { AnalysisView, NavItem, PageNavContext, SettingsTabId } from '@costgoblin/ui';
-import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
+import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, Requirement, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn } from '@costgoblin/core/browser';
 import { Download, RefreshCw, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
 import { DebugPanel, useDebugBadge } from './debug-panel.js';
@@ -281,6 +281,13 @@ function ReleaseNotesModal({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** `children`, unless the workspace's source can't serve a page that
+ *  `requires` this: that page shows the "not available" panel, and nothing on
+ *  it reads what `children` is about (the cost scope's load error). */
+function UnlessUnavailable({ requires, children }: Readonly<{ requires: Requirement | undefined; children: React.ReactNode }>): React.JSX.Element | null {
+  return useRequirement(requires).status === 'unmet' ? null : <>{children}</>;
 }
 
 /** Top-level app shell — just establishes the context providers. All the
@@ -1508,9 +1515,11 @@ function AppShell(): React.JSX.Element {
           <>
             {/* A page whose data no cost scope applies to says nothing of it. */}
             {costScopeState.status === 'failed' && (view.page !== 'plugin' || analysisPage(view.id).appliesCostScope !== false) && (
-              <div className="px-6 pt-6">
-                <CostScopeLoadError message={costScopeState.message} onRetry={retryCostScope} showOpenFolder />
-              </div>
+              <UnlessUnavailable requires={view.page === 'plugin' ? analysisPage(view.id).requires : undefined}>
+                <div className="px-6 pt-6">
+                  <CostScopeLoadError message={costScopeState.message} onRetry={retryCostScope} showOpenFolder />
+                </div>
+              </UnlessUnavailable>
             )}
             {view.page === 'custom' && viewsReady && (() => {
               // shownViewId: a dashboard that no longer exists shows the user's

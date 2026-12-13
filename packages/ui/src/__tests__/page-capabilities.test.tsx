@@ -87,9 +87,9 @@ describe('a page the workspace\'s source cannot serve', () => {
     expect(screen.queryByText('Not available for this source')).toBeNull();
   });
 
-  it('keeps Commitments, with its own Google Cloud notice, on a workspace that mixes AWS and Google Cloud', async () => {
+  // The page's own Google Cloud notice there is pinned in commitments.test.tsx.
+  it('keeps Commitments on a workspace that mixes AWS and Google Cloud', async () => {
     renderPage('commitments', withSources(MOCK_MIXED_PROVIDER_CONFIG.providers));
-    expect(await screen.findByText(GCP_NOTE)).toBeDefined();
     await waitFor(() => { expect(screen.getByRole('group', { name: 'Effective savings rate' })).toBeDefined(); });
     expect(screen.queryByText('Not available for this source')).toBeNull();
   });

@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { LazyWidgetSlot, WidgetSchedulerProvider, useWidgetSlot } from '../hooks/widget-load-scheduler.js';
 import { useQuery } from '../hooks/use-query.js';
+import { WidgetUnavailableNotice } from '../components/source-unavailable.js';
 import { fireIntersections, setAutoIntersect } from './setup.js';
 
 // A test widget that renders its label once mounted and frees its scheduler
@@ -39,6 +40,18 @@ describe('WidgetSchedulerProvider + LazyWidgetSlot', () => {
     // b settles → c mounts
     await user.click(screen.getByText('b'));
     expect(await screen.findByText('c')).toBeDefined();
+  });
+
+  it('frees the slot of a widget its source can\'t serve as soon as the notice shows', async () => {
+    render(
+      <WidgetSchedulerProvider maxConcurrent={1}>
+        <LazyWidgetSlot id="a" priority={0} minHeight={10}><WidgetUnavailableNotice title="Unavailable" reason="No such export." /></LazyWidgetSlot>
+        <LazyWidgetSlot id="b" priority={1} minHeight={10}><Child label="b" /></LazyWidgetSlot>
+      </WidgetSchedulerProvider>,
+    );
+    expect(await screen.findByText('Unavailable')).toBeDefined();
+    // Well inside the slot's 5 s fallback.
+    expect(await screen.findByText('b', {}, { timeout: 1000 })).toBeDefined();
   });
 
   it('mounts multiple concurrently up to the cap', async () => {

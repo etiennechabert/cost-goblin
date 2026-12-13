@@ -33,7 +33,8 @@ export const SOURCE_CAPABILITIES: Readonly<Record<ProviderType, ReadonlySet<Capa
 export interface WorkspaceCapabilities {
   /** The source types configured, each once, in config order. */
   readonly sources: readonly ProviderType[];
-  /** What at least one source provides. */
+  /** What at least one source provides. A feature is served by a source that
+   *  provides all it needs (`unmetRequirement`), not by this union. */
   readonly provided: ReadonlySet<Capability>;
 }
 
@@ -53,15 +54,19 @@ export interface Requirement {
   readonly reason: (sources: readonly ProviderType[]) => string;
 }
 
-/** The reason the feature isn't available, or null when every capability it
- *  needs is provided. A feature with no requirement is always shown. */
-export function unmetRequirement(requirement: Requirement | undefined, workspace: WorkspaceCapabilities): string | null {
-  if (requirement === undefined) return null;
-  return requirement.capabilities.every(c => workspace.provided.has(c)) ? null : requirement.reason(workspace.sources);
-}
-
+/** Whether `type` lacks a capability the feature needs. A feature's figures
+ *  come from the sources that serve it whole: two sources that each provide
+ *  half of what it needs serve it no more than one providing neither. */
 function lacks(type: ProviderType, requirement: Requirement): boolean {
   return requirement.capabilities.some(c => !SOURCE_CAPABILITIES[type].has(c));
+}
+
+/** The reason the feature isn't available, or null when one of the
+ *  workspace's sources provides every capability it needs. A feature with no
+ *  requirement is always shown. */
+export function unmetRequirement(requirement: Requirement | undefined, workspace: WorkspaceCapabilities): string | null {
+  if (requirement === undefined) return null;
+  return workspace.sources.some(type => !lacks(type, requirement)) ? null : requirement.reason(workspace.sources);
 }
 
 /** In a legacy workspace that mixes sources, the reason for the sources that

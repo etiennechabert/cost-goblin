@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { PlugZap } from 'lucide-react';
+import { useWidgetSlot } from '../hooks/widget-load-scheduler.js';
 
 /** What an analysis page shows in place of its content when the workspace's
  *  billing source doesn't provide what it needs: the page's name, and the
@@ -20,8 +22,12 @@ export function SourceUnavailablePanel({ title, reason }: Readonly<{ title: stri
 }
 
 /** What a dashboard widget shows in place of its chart when the workspace's
- *  billing source doesn't provide what it needs. */
+ *  billing source doesn't provide what it needs. It runs no query, so it
+ *  frees its scheduler slot as it shows: otherwise the dashboard's next
+ *  widgets would wait out the slot's fallback timer behind it. */
 export function WidgetUnavailableNotice({ title, reason }: Readonly<{ title: string; reason: string }>) {
+  const slot = useWidgetSlot();
+  useEffect(() => { slot?.onSettled(); }, [slot]);
   return (
     <div className="flex h-full flex-col gap-1 rounded-xl border border-border bg-bg-secondary/50 p-4">
       <p className="text-xs font-medium text-text-secondary">{title}</p>

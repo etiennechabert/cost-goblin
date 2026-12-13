@@ -388,7 +388,8 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
               {row.widgets.map((w, colIdx) => {
                 const Renderer = WIDGET_REGISTRY[w.type];
                 // A widget the workspace's source can't serve fires no query:
-                // its place says why instead.
+                // its place says why instead. One that requires something
+                // waits, empty, until the sources are known.
                 const check = checkRequirement(capabilities, WIDGETS[w.type].requires);
                 return (
                   <LazyWidgetSlot
@@ -400,9 +401,9 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
                     style={widgetFlex(w.size, row.widgets.map(rw => rw.size))}
                   >
                     {reRolling && <UpdatingBadge />}
-                    {check.status === 'unmet' ? (
-                      <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} reason={check.reason} />
-                    ) : (
+                    {check.status === 'loading' && <div aria-hidden="true" style={{ minHeight: placeholderMinHeight(w.type) }} />}
+                    {check.status === 'unmet' && <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} reason={check.reason} />}
+                    {check.status === 'met' && (
                       <Renderer
                         spec={w}
                         dateRange={dateRange}
