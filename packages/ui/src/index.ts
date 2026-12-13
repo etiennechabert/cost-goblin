@@ -96,6 +96,10 @@ export type { NavItem } from './components/command-palette.js';
 export { SettingsShell } from './components/settings-shell.js';
 export { SETTINGS_TABS, isSettingsTabId } from './settings/registry.js';
 export type { SettingsTabId, SettingsTabMeta } from './settings/registry.js';
+export { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage } from './plugins/registry.js';
+export type { AnalysisPage, AnalysisView, AnalysisViewOf, PageId } from './plugins/registry.js';
+export type { PageDefinition, PageHostProps, PageNavContext, PageShellProps } from './plugins/page.js';
+export type { DigestPageState } from './plugins/digest/page.js';
 export { useKeyboardShortcuts, matchesShortcut, formatShortcutLabel } from './hooks/use-keyboard-shortcuts.js';
 export type { Shortcut } from './hooks/use-keyboard-shortcuts.js';
 

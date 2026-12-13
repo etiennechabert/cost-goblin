@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { CostTrends, WhatChanged, MissingTags, Savings, Commitments, Baselines, Budgets, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, ExplorerView, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
-import type { DigestTarget, NavItem, SettingsTabId } from '@costgoblin/ui';
+import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip } from '@costgoblin/ui';
+import type { AnalysisView, NavItem, PageNavContext, SettingsTabId } from '@costgoblin/ui';
 import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn } from '@costgoblin/core/browser';
-import { Activity, Download, RefreshCw, TrendingUp, Lightbulb, BadgePercent, Tag, Search, Gauge, Wallet, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
+import { Download, RefreshCw, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
 import { DebugPanel, useDebugBadge } from './debug-panel.js';
 import { DashboardsSidebar, resolveLastDashboard } from './dashboards-sidebar.js';
 import { SyncStatusButton, type SyncActivity, type SyncTier } from './top-menu/sync-status-button.js';
@@ -68,38 +68,12 @@ function getApi(): CostApi {
 // live here: they're "setting mode" (a SettingsTabId rendered in SettingsShell),
 // so the compiler makes it impossible to render a config editor in the analysis
 // canvas, and a reserved id like 'sync' can never hijack the custom-view path.
+// The analysis pages are declared in @costgoblin/ui's page registry
+// (ANALYSIS_PAGES): this shell lists none of them by hand.
 type View =
   | { page: 'setup' }
   | { page: 'custom'; viewId: string; initialFilter?: FilterMap }
-  | { page: 'trends' }
-  // `opened` re-keys the page when a clicked notification names a period
-  // while it is already open, so it moves there.
-  | { page: 'digest'; target?: DigestTarget; opened?: number }
-  | { page: 'missing-tags' }
-  | { page: 'savings' }
-  | { page: 'commitments' }
-  | { page: 'baselines' }
-  | { page: 'budgets' }
-  | { page: 'explorer' };
-
-interface AnalyticalNavItem {
-  readonly id: string;
-  readonly label: string;
-  /** The header tooltip's one-line explanation. */
-  readonly description: string;
-  readonly Icon: React.ComponentType<{ size?: number | string }>;
-}
-
-const ANALYTICAL_NAV: readonly AnalyticalNavItem[] = [
-  { id: 'digest', label: 'Digest', description: 'Unusual days and the biggest moves', Icon: Activity },
-  { id: 'trends', label: 'Trends', description: 'Period-over-period changes', Icon: TrendingUp },
-  { id: 'savings', label: 'Findings', description: 'Savings recommendations', Icon: Lightbulb },
-  { id: 'commitments', label: 'Commitments', description: 'Reservation and savings plan coverage', Icon: BadgePercent },
-  { id: 'baselines', label: 'Baselines', description: 'Track drift against a baseline', Icon: Gauge },
-  { id: 'budgets', label: 'Budgets', description: 'Monthly budgets against the forecast', Icon: Wallet },
-  { id: 'missing-tags', label: 'Tags', description: 'Find untagged spend', Icon: Tag },
-  { id: 'explorer', label: 'Explorer', description: 'Inspect the raw billing data', Icon: Search },
-];
+  | AnalysisView;
 
 type SetupCheck =
   | { status: 'checking' }
@@ -702,7 +676,7 @@ function AppShell(): React.JSX.Element {
       confirmLeave(() => {
         api.cancelPendingQueries().catch(() => undefined);
         setSettingsTab(null);
-        setView({ page: 'digest', target: { granularity: event.granularity, day: event.day }, opened: Date.now() });
+        setView({ page: 'plugin', id: 'digest', state: { target: { granularity: event.granularity, day: event.day }, opened: Date.now() } });
       });
     });
   }, [api, confirmLeave]);
@@ -1028,25 +1002,13 @@ function AppShell(): React.JSX.Element {
 
   function handleNavClick(id: string) {
     const inSettings = settingsTab !== null;
-    const alreadyActive = !inSettings && (view.page === 'custom' ? view.viewId === id : view.page === id);
+    const alreadyActive = !inSettings && (view.page === 'custom' ? view.viewId === id : view.page === 'plugin' && view.id === id);
     if (alreadyActive) return;
     confirmLeave(() => {
       api.cancelPendingQueries().catch(() => undefined);
       setSettingsTab(null);
-      switch (id) {
-        case 'trends': setView({ page: 'trends' }); break;
-        case 'digest': setView({ page: 'digest' }); break;
-        case 'missing-tags': setView({ page: 'missing-tags' }); break;
-        case 'savings': setView({ page: 'savings' }); break;
-        case 'commitments': setView({ page: 'commitments' }); break;
-        case 'baselines': setView({ page: 'baselines' }); break;
-        case 'budgets': setView({ page: 'budgets' }); break;
-        case 'explorer': setView({ page: 'explorer' }); break;
-        default:
-          // Anything else is a custom view id (every left-nav entry that
-          // isn't one of the well-known static analysis pages above).
-          setView({ page: 'custom', viewId: id });
-      }
+      // Anything that isn't an analysis page's id is a custom view id.
+      setView(isPageId(id) ? { page: 'plugin', id } : { page: 'custom', viewId: id });
     });
   }
 
@@ -1150,7 +1112,7 @@ function AppShell(): React.JSX.Element {
 
   const paletteItems: NavItem[] = useMemo(() => [
     ...customNav.map(n => ({ id: n.id, label: n.name, group: 'Dashboards' })),
-    ...ANALYTICAL_NAV.map(n => ({ id: n.id, label: n.label, group: 'Analysis' })),
+    ...ANALYSIS_PAGES.map(p => ({ id: p.id, label: p.label, group: 'Analysis' })),
     ...SETTINGS_TABS.map(t => ({ id: `settings:${t.id}`, label: t.label, group: 'Settings', keywords: [...t.keywords] })),
     { id: 'action:reload', label: 'Reload data', group: 'Actions', keywords: ['refresh', 'clear cache'] },
     ...(workspacesInfo?.mode === 'workspace'
@@ -1205,17 +1167,11 @@ function AppShell(): React.JSX.Element {
   function activeNavId(): string | null {
     if (settingsTab !== null) return null;
     if (view.page === 'custom') return shownViewId(view.viewId);
-    if (view.page === 'trends') return 'trends';
-    if (view.page === 'digest') return 'digest';
-    if (view.page === 'missing-tags') return 'missing-tags';
-    if (view.page === 'savings') return 'savings';
-    if (view.page === 'commitments') return 'commitments';
-    if (view.page === 'baselines') return 'baselines';
-    if (view.page === 'budgets') return 'budgets';
-    if (view.page === 'explorer') return 'explorer';
+    if (view.page === 'plugin') return view.id;
     return null;
   }
   const active = activeNavId();
+  const navContext: PageNavContext = { digestUnseen };
 
   function findViewSpec(id: string): ViewSpec | null {
     return views.views.find(v => v.id === id) ?? null;
@@ -1398,11 +1354,11 @@ function AppShell(): React.JSX.Element {
                 </ButtonTooltip>
               );
             })()}
-            {ANALYTICAL_NAV.map((item) => {
+            {ANALYSIS_PAGES.map((item) => {
               const Icon = item.Icon;
               const isActive = active === item.id;
-              // New findings wait on the page until it is opened.
-              const hasNews = item.id === 'digest' && digestUnseen > 0 && !isActive;
+              // A page's news waits on it until it is opened.
+              const hasNews = item.hasNews?.(navContext) === true && !isActive;
               const inactiveLabel = hasNews ? `${item.label}, new findings` : item.label;
               return (
                 <ButtonTooltip key={item.id} name={item.label} description={item.description}>
@@ -1415,7 +1371,7 @@ function AppShell(): React.JSX.Element {
                   >
                     <Icon size={isActive ? 14 : 18} />
                     {isActive && item.label}
-                    {hasNews && <span data-testid="digest-news" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-accent" />}
+                    {hasNews && <span data-testid={`${item.id}-news`} className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-accent" />}
                   </button>
                 </ButtonTooltip>
               );
@@ -1546,8 +1502,8 @@ function AppShell(): React.JSX.Element {
       <div key={`refresh-${String(refreshNonce)}-${currencyDisplayKey(currency)}`}>
         {settingsTab === null ? (
           <>
-            {/* Savings reads recommendations, which no cost scope applies to. */}
-            {costScopeState.status === 'failed' && view.page !== 'savings' && (
+            {/* A page whose data no cost scope applies to says nothing of it. */}
+            {costScopeState.status === 'failed' && (view.page !== 'plugin' || analysisPage(view.id).appliesCostScope !== false) && (
               <div className="px-6 pt-6">
                 <CostScopeLoadError message={costScopeState.message} onRetry={retryCostScope} showOpenFolder />
               </div>
@@ -1585,44 +1541,12 @@ function AppShell(): React.JSX.Element {
                 </div>
               );
             })()}
-            {view.page === 'trends' && (
-              <Profiler id="trends" onRender={onPerfRender}>
-                <CostTrends onEntityClick={handleEntityClick} rollupStatus={rollupStatus} />
-              </Profiler>
-            )}
-            {view.page === 'digest' && (
-              <Profiler id="digest" onRender={onPerfRender}>
-                <WhatChanged key={view.opened ?? 0} target={view.target} onEntityClick={handleEntityClick} rollupStatus={rollupStatus} />
-              </Profiler>
-            )}
-            {view.page === 'missing-tags' && (
-              <Profiler id="missing-tags" onRender={onPerfRender}>
-                <MissingTags onEntityClick={handleEntityClick} />
-              </Profiler>
-            )}
-            {view.page === 'savings' && (
-              <Profiler id="savings" onRender={onPerfRender}>
-                <Savings />
-              </Profiler>
-            )}
-            {view.page === 'commitments' && (
-              <Profiler id="commitments" onRender={onPerfRender}>
-                <Commitments />
-              </Profiler>
-            )}
-            {view.page === 'baselines' && (
-              <Profiler id="baselines" onRender={onPerfRender}>
-                <Baselines baselineStatus={baselineStatus} />
-              </Profiler>
-            )}
-            {view.page === 'budgets' && (
-              <Profiler id="budgets" onRender={onPerfRender}>
-                <Budgets />
-              </Profiler>
-            )}
-            {view.page === 'explorer' && (
-              <Profiler id="explorer" onRender={onPerfRender}>
-                <ExplorerView />
+            {view.page === 'plugin' && (
+              <Profiler key={view.id} id={view.id} onRender={onPerfRender}>
+                {/* Lays out nothing: names the open page for tests. */}
+                <div className="contents" data-page={view.id}>
+                  {renderAnalysisPage(view, { onEntityClick: handleEntityClick, rollupStatus, baselineStatus })}
+                </div>
               </Profiler>
             )}
           </>
