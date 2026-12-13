@@ -1,15 +1,13 @@
-import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseWorkspaceName, serializeConfigBundle } from '@costgoblin/core';
-import type { WorkspaceName } from '@costgoblin/core';
 import { buildCurrentBundle } from '../main/handlers/bundle-io.js';
 import { POST_SETUP_FLAG } from '../main/handlers/setup.js';
-import { registerQueryHandlers } from '../main/handlers/query.js';
 import { registerWorkspacesHandlers } from '../main/handlers/workspaces.js';
-import { createWorkspaceDirs, readAppStateSync, resolveWorkspaceEnv, workspacePaths } from '../main/workspace-env.js';
+import { createWorkspaceDirs, workspacePaths } from '../main/workspace-env.js';
 import { app as electronApp, resetElectronFakes } from './helpers/electron-fake.js';
-import { at, createHarness, list, num, seedMixedWorkspaceConfig, str, SYNTHETIC_DIR, type Harness, type TestWorkspace } from './helpers/ipc-harness.js';
+import { at, createHarness, list, type Harness, type TestWorkspace } from './helpers/ipc-harness.js';
 import type { IpcContext } from '../main/handlers/context.js';
 
 /** Workspace management over IPC: listing, create (fresh / copy / bundle,
@@ -43,11 +41,8 @@ afterEach(async () => {
 });
 
 function workspaceContext(ws: TestWorkspace): Partial<IpcContext> {
-  return workspaceContextAt(join(ws.root, 'workspaces'), ACTIVE, join(ws.root, 'app-state.json'));
-}
-
-function workspaceContextAt(workspacesRoot: string, active: WorkspaceName, appStatePath: string): Partial<IpcContext> {
-  const paths = workspacePaths(workspacesRoot, active);
+  const workspacesRoot = join(ws.root, 'workspaces');
+  const paths = workspacePaths(workspacesRoot, ACTIVE);
   return {
     configPath: join(paths.configBase, 'costgoblin.yaml'),
     dimensionsPath: join(paths.configBase, 'dimensions.yaml'),
@@ -56,7 +51,7 @@ function workspaceContextAt(workspacesRoot: string, active: WorkspaceName, appSt
     costScopePath: join(paths.configBase, 'cost-scope.yaml'),
     dataDir: paths.dataDir,
     stateDir: paths.stateDir,
-    workspaceEnv: { mode: 'workspace', name: active, workspacesRoot, appStatePath, ...paths },
+    workspaceEnv: { mode: 'workspace', name: ACTIVE, workspacesRoot, appStatePath: join(ws.root, 'app-state.json'), ...paths },
   };
 }
 
@@ -279,92 +274,5 @@ describe('workspaces:complete-setup', () => {
     await expect(w.h.ipc.invoke('workspaces:complete-setup', 'Finance')).rejects.toThrow('A workspace named "finance" already exists.');
     await expect(w.h.ipc.invoke('workspaces:complete-setup', 17)).rejects.toThrow('Workspace name cannot be empty.');
     expect(electronApp.relaunch).not.toHaveBeenCalled();
-  });
-});
-
-describe('workspaces:split', () => {
-  const FEBRUARY = { start: '2026-02-01', end: '2026-02-28' };
-
-  /** Workspace mode whose active workspace reads the mixed AWS + GCP fixture
-   *  config over a copy of the synthetic tree, as a workspace made before
-   *  workspaces held one source does. */
-  async function mixedWorkspaceApp(): Promise<WorkspaceApp> {
-    const h = await createHarness({ config: 'none', overrides: workspaceContext });
-    harnesses.push(h);
-    const root = join(h.ws.root, 'workspaces');
-    await createWorkspaceDirs(root, ACTIVE);
-    const paths = workspacePaths(root, ACTIVE);
-    await seedMixedWorkspaceConfig(paths.configBase);
-    await cp(SYNTHETIC_DIR, paths.dataDir, { recursive: true });
-    // The generator's freshness marker, which no workspace has.
-    await rm(join(paths.dataDir, '.tree-version'), { force: true });
-    registerWorkspacesHandlers(h.app);
-    registerQueryHandlers(h.app);
-    return { h, root, appStatePath: join(h.ws.root, 'app-state.json') };
-  }
-
-  /** The app over one workspace of `w`'s root, with the query handlers. */
-  async function queryAppIn(w: WorkspaceApp, name: string): Promise<Harness> {
-    const h = await createHarness({ config: 'none', overrides: () => workspaceContextAt(w.root, parseWorkspaceName(name), w.appStatePath) });
-    harnesses.push(h);
-    registerQueryHandlers(h.app);
-    return h;
-  }
-
-  async function costs(h: Harness, groupBy: string): Promise<unknown> {
-    return h.ipc.invoke('query:costs', { groupBy, dateRange: FEBRUARY, filters: {} });
-  }
-
-  it('gives each other source a workspace, queues its data for the next launch, and relaunches', async () => {
-    const w = await mixedWorkspaceApp();
-    // Cached before the split, as a running app has it.
-    expect((await w.h.app.getConfig()).providers).toHaveLength(2);
-    const summary = await w.h.ipc.invoke('workspaces:split');
-    expect(summary).toEqual({ kept: 'aws-main', created: [{ provider: 'gcp-main', workspace: 'gcp-main' }] });
-    expect(w.h.db.cancelAllQueries).toHaveBeenCalled();
-    expect((await readdir(w.root)).sort()).toEqual(['default', 'gcp-main']);
-    expect((await w.h.app.getConfig()).providers.map(p => String(p.name))).toEqual(['aws-main']);
-    expect(await appState(w)).toMatchObject({
-      lastWorkspace: 'default',
-      pendingProviderMoves: [{ provider: 'gcp-main', fromWorkspace: 'default', toWorkspace: 'gcp-main' }],
-    });
-    expect(electronApp.relaunch).toHaveBeenCalledTimes(1);
-    // Nothing is moved before the restart.
-    expect((await readdir(join(w.root, 'default', 'data'))).sort()).toEqual(['aws-main', 'gcp-main']);
-  });
-
-  it('refuses in pinned mode and for a workspace that reads one source', async () => {
-    const pinned = await createHarness({ config: 'multi' });
-    harnesses.push(pinned);
-    registerWorkspacesHandlers(pinned.app);
-    await expect(pinned.ipc.invoke('workspaces:split')).rejects.toThrow('Workspaces are unavailable while data/config paths are pinned');
-
-    const w = await workspaceApp();
-    await expect(w.h.ipc.invoke('workspaces:split')).rejects.toThrow('nothing to split');
-    expect(await readdir(w.root)).toEqual(['default']);
-    expect(electronApp.relaunch).not.toHaveBeenCalled();
-    // A refused split stops nothing: a cancelled rollup build is not retried.
-    expect(w.h.db.cancelAllQueries).not.toHaveBeenCalled();
-  });
-
-  it('leaves each source with the same totals in its own workspace as it had in the mixed one', async () => {
-    const w = await mixedWorkspaceApp();
-    const before = new Map(list(at(await costs(w.h, 'provider'), 'rows')).map(r => [str(at(r, 'entity')), num(at(r, 'totalCost'))]));
-    expect([...before.keys()].sort()).toEqual(['aws-main', 'gcp-main']);
-    for (const total of before.values()) expect(total).toBeGreaterThan(0);
-
-    await w.h.ipc.invoke('workspaces:split');
-    // The restart: the query engine goes, and the next launch moves the data.
-    await w.h.db.terminate();
-    const env = resolveWorkspaceEnv(join(w.root, '..'), {});
-    expect(env.mode === 'workspace' ? env.name : null).toBe('default');
-    expect(readAppStateSync(w.appStatePath).pendingProviderMoves).toBeUndefined();
-    expect(await readdir(join(w.root, 'default', 'data'))).toEqual(['aws-main']);
-
-    const kept = await queryAppIn(w, 'default');
-    const moved = await queryAppIn(w, 'gcp-main');
-    expect((await moved.app.getConfig()).providers.map(p => [String(p.name), p.type])).toEqual([['gcp-main', 'gcp']]);
-    expect(num(at(await costs(kept, 'service'), 'totalCost'))).toBeCloseTo(before.get('aws-main') ?? Number.NaN, 6);
-    expect(num(at(await costs(moved, 'service'), 'totalCost'))).toBeCloseTo(before.get('gcp-main') ?? Number.NaN, 6);
   });
 });

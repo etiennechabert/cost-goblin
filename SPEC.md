@@ -208,18 +208,9 @@ setup wizard refuses to add a second provider to a workspace that has one
 (`upsertWizardProvider`), and Data & Sync's **Add Source** creates a new
 workspace for the new source instead. The validator still accepts several
 providers, so a workspace made before this rule keeps loading; Data & Sync
-shows it a notice with **Split into one workspace per source**
-(`workspaces:split`, `workspace-split.ts`). The split keeps the first provider
-in the workspace, with its baselines, digest history and other state, and
-gives each other provider a new workspace named after it (suffixed when the
-name is taken) holding a `costgoblin.yaml` with that provider alone, copies of
-`cost-scope.yaml`, `views.yaml`, `org-tree.yaml` and `budgets.yaml`, a
-`dimensions.yaml` without the built-ins its source type cannot fill, and its
-org sidecar. Its `{dataDir}/{providerName}/` tree moves on the restart the
-split triggers (`pendingProviderMoves` in app-state.json, applied by
-`resolveWorkspaceEnv` before anything opens a file), as a rename of the active
-workspace does. The multi-provider machinery below still serves those older
-workspaces until it is removed.
+shows it a notice asking the user to recreate it as one workspace per source.
+There is no automatic split. The multi-provider machinery below still serves
+those older workspaces until it is removed.
 
 **Providers are first-class (#516).** A workspace configures N provider
 *instances* — including N of the same type, e.g. two AWS payer accounts. Each

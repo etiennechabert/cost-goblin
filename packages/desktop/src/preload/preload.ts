@@ -595,9 +595,6 @@ const api: CostApi = {
   switchWorkspace(name) {
     return invoke<undefined>('workspaces:switch', name).then(() => undefined);
   },
-  splitWorkspace() {
-    return invoke('workspaces:split');
-  },
   completeSetup(workspaceName) {
     return invoke<undefined>('workspaces:complete-setup', workspaceName).then(() => undefined);
   },

@@ -1,5 +1,5 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
-import type { DataInventoryResult, DataTier, CostGoblinConfig, ProviderConfig, SyncStatus, WorkspaceSplitSummary } from '@costgoblin/core/browser';
+import type { DataInventoryResult, DataTier, CostGoblinConfig, ProviderConfig, SyncStatus } from '@costgoblin/core/browser';
 import { GCLOUD_ADC_LOGIN_COMMAND, GCLOUD_CLI_LOGIN_COMMAND, splitGcsLocation } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { useQuery } from '../hooks/use-query.js';
@@ -384,7 +384,7 @@ export function DataManagement() {
         <SchedulerControls />
       </div>
 
-      {providers.length > 1 && <SplitWorkspaceNotice providers={providers} />}
+      {providers.length > 1 && <MultipleSourcesNotice providers={providers} />}
 
       {/* One section per configured provider. */}
       {providers.map(provider => (
@@ -490,33 +490,10 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
-type SplitState =
-  | { readonly status: 'idle' }
-  | { readonly status: 'confirming' }
-  | { readonly status: 'splitting' }
-  | { readonly status: 'done'; readonly summary: WorkspaceSplitSummary }
-  | { readonly status: 'error'; readonly message: string };
-
 /** A workspace made before workspaces held one source, and still reading
- *  several: says why that changed and offers the split. */
-function SplitWorkspaceNotice({ providers }: Readonly<{ providers: readonly ProviderConfig[] }>): React.JSX.Element {
-  const api = useCostApi();
-  const workspaces = useQuery(() => api.getWorkspaces(), []);
-  const [split, setSplit] = useState<SplitState>({ status: 'idle' });
+ *  several: says why that changed and how to move to one source each. */
+function MultipleSourcesNotice({ providers }: Readonly<{ providers: readonly ProviderConfig[] }>): React.JSX.Element {
   const names = providers.map(p => String(p.name));
-  const kept = names[0] ?? '';
-  const moving = joinNames(names.slice(1));
-  const movingVerb = names.length > 2 ? 'move to new workspaces, each named after its source' : 'moves to a new workspace named after it';
-  const pinned = workspaces.status === 'success' && workspaces.data.mode === 'pinned';
-
-  function handleSplit(): void {
-    setSplit({ status: 'splitting' });
-    // Success restarts the app; the promise settles only where it doesn't.
-    api.splitWorkspace()
-      .then(summary => { setSplit({ status: 'done', summary }); })
-      .catch((err: unknown) => { setSplit({ status: 'error', message: err instanceof Error ? err.message : String(err) }); });
-  }
-
   return (
     <section aria-label="One source per workspace" className="flex flex-col gap-2 rounded-xl border border-accent/40 bg-accent/5 px-4 py-3">
       <h3 className="text-sm font-semibold text-text-primary">This workspace reads {String(names.length)} billing sources</h3>
@@ -524,37 +501,8 @@ function SplitWorkspaceNotice({ providers }: Readonly<{ providers: readonly Prov
         Workspaces now hold one source each. With several, dashboards can&apos;t use the summaries that make them fast, and some pages read only the first source.
       </p>
       <p className="text-xs text-text-secondary">
-        Splitting keeps <span className="font-mono">{kept}</span> here, with its baselines and digest history. <span className="font-mono">{moving}</span> {movingVerb}, with a copy of your dimensions, views, cost scope and budgets. CostGoblin then restarts to move the synced data, so nothing is downloaded again.
+        Recreate it as one workspace per source: use Add Source above for each of <span className="font-mono">{joinNames(names)}</span>, then delete this workspace from Settings → Workspaces.
       </p>
-      {pinned && <p className="text-xs text-text-muted">{WORKSPACES_PINNED_TEXT}</p>}
-      {workspaces.status === 'error' && <p className="text-xs text-negative">Could not read the workspaces: {workspaces.error.message}</p>}
-      {split.status === 'error' && <p className="text-xs text-negative">{split.message}</p>}
-      {split.status === 'done' && (
-        <p className="text-xs text-text-secondary">
-          Split: {split.summary.created.map(c => `${c.provider} is in workspace ${c.workspace}`).join(', ')}.
-        </p>
-      )}
-      {!pinned && (
-        <div>
-          <button
-            type="button"
-            onClick={() => { setSplit({ status: 'confirming' }); }}
-            disabled={split.status === 'splitting' || split.status === 'done' || workspaces.status !== 'success'}
-            className="rounded-md border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {split.status === 'splitting' ? 'Splitting…' : 'Split into one workspace per source'}
-          </button>
-        </div>
-      )}
-      {split.status === 'confirming' && (
-        <ConfirmModal
-          title="Split this workspace"
-          message={`${kept} stays in this workspace, with its baselines and digest history. ${moving} ${movingVerb}. CostGoblin will restart to move the synced data.`}
-          confirmLabel="Split & Restart"
-          onConfirm={handleSplit}
-          onCancel={() => { setSplit({ status: 'idle' }); }}
-        />
-      )}
     </section>
   );
 }

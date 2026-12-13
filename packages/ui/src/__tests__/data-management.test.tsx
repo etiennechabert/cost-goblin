@@ -593,58 +593,16 @@ describe('DataManagement — one source per workspace', () => {
     await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Add a source' })).toBeNull(); });
   });
 
-  it('explains a workspace with several sources and splits it once confirmed', async () => {
+  it('asks a workspace with several sources to be recreated as one workspace per source', async () => {
     const api = new MockCostApi();
     vi.spyOn(api, 'getConfig').mockResolvedValue(MOCK_MIXED_PROVIDER_CONFIG);
-    const split = vi.spyOn(api, 'splitWorkspace');
-    const { user } = renderDataManagement(api);
+    renderDataManagement(api);
     const notice = await screen.findByRole('region', { name: 'One source per workspace' });
-    const [kept, moved] = MOCK_MIXED_PROVIDER_CONFIG.providers.map(p => String(p.name));
-    expect(within(notice).getByText(`This workspace reads ${String(MOCK_MIXED_PROVIDER_CONFIG.providers.length)} billing sources`)).toBeDefined();
-    expect(notice.textContent).toContain(`Splitting keeps ${kept ?? ''} here, with its baselines and digest history. ${moved ?? ''} moves to a new workspace named after it`);
-
-    const button = await within(notice).findByRole('button', { name: 'Split into one workspace per source' });
-    await waitFor(() => { expect(button).toHaveProperty('disabled', false); });
-    await user.click(button);
-    const confirm = await screen.findByRole('dialog', { name: 'Split this workspace' });
-    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
-    expect(split).not.toHaveBeenCalled();
-
-    await user.click(button);
-    await user.click(within(await screen.findByRole('dialog', { name: 'Split this workspace' })).getByRole('button', { name: 'Split & Restart' }));
-    await waitFor(() => { expect(split).toHaveBeenCalledTimes(1); });
-    expect(await within(notice).findByText('Split: gcp-main is in workspace gcp-main.')).toBeDefined();
-  });
-
-  it('shows why a split fails, and offers none where workspaces are unavailable', async () => {
-    const api = new MockCostApi();
-    vi.spyOn(api, 'getConfig').mockResolvedValue(MOCK_MULTI_PROVIDER_CONFIG);
-    vi.spyOn(api, 'splitWorkspace').mockRejectedValue(new Error("Error invoking remote method 'workspaces:split': Error: disk full"));
-    const { user } = renderDataManagement(api);
-    const notice = await screen.findByRole('region', { name: 'One source per workspace' });
-    const button = await within(notice).findByRole('button', { name: 'Split into one workspace per source' });
-    await waitFor(() => { expect(button).toHaveProperty('disabled', false); });
-    await user.click(button);
-    await user.click(within(await screen.findByRole('dialog', { name: 'Split this workspace' })).getByRole('button', { name: 'Split & Restart' }));
-    expect(await within(notice).findByText(/disk full/)).toBeDefined();
-    cleanup();
-
-    const pinned = new MockCostApi();
-    vi.spyOn(pinned, 'getConfig').mockResolvedValue(MOCK_MULTI_PROVIDER_CONFIG);
-    vi.spyOn(pinned, 'getWorkspaces').mockResolvedValue({ mode: 'pinned', active: null, workspaces: [] });
-    renderDataManagement(pinned);
-    const pinnedNotice = await screen.findByRole('region', { name: 'One source per workspace' });
-    expect(await within(pinnedNotice).findByText(/Workspaces are unavailable in this session/)).toBeDefined();
-    expect(within(pinnedNotice).queryByRole('button')).toBeNull();
-    cleanup();
-
-    // The button waits for the workspaces, so a failed read says why it stays off.
-    const unreadable = new MockCostApi();
-    vi.spyOn(unreadable, 'getConfig').mockResolvedValue(MOCK_MULTI_PROVIDER_CONFIG);
-    vi.spyOn(unreadable, 'getWorkspaces').mockRejectedValue(new Error("Error invoking remote method 'workspaces:list': Error: EACCES"));
-    renderDataManagement(unreadable);
-    const unreadableNotice = await screen.findByRole('region', { name: 'One source per workspace' });
-    expect(await within(unreadableNotice).findByText(/Could not read the workspaces: .*EACCES/)).toBeDefined();
-    expect(within(unreadableNotice).getByRole('button', { name: 'Split into one workspace per source' })).toHaveProperty('disabled', true);
+    const names = MOCK_MIXED_PROVIDER_CONFIG.providers.map(p => String(p.name));
+    expect(within(notice).getByText(`This workspace reads ${String(names.length)} billing sources`)).toBeDefined();
+    expect(notice.textContent).toContain(`use Add Source above for each of ${names.join(' and ')}, then delete this workspace`);
+    expect(within(notice).queryByRole('button')).toBeNull();
+    // Each source still has its section and keeps working.
+    for (const name of names) expect(screen.getByRole('region', { name: `Provider ${name}` })).toBeDefined();
   });
 });
