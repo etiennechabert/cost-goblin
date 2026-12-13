@@ -2,6 +2,7 @@ import { createGcsHandle, parseGcsPath } from './gcs-client.js';
 import { createS3Handle, parseS3Path } from './s3-client.js';
 import type { ManifestFileEntry } from './manifest.js';
 import type { ProviderConfig } from '../types/config.js';
+import { withSource } from '../sources/registry.js';
 
 export interface DownloadOptions {
   onBytes?: ((bytesReceived: number) => void) | undefined;
@@ -39,15 +40,7 @@ export type ProviderAuth =
   | { readonly kind: 'focus-folder' };
 
 export function providerAuth(provider: ProviderConfig): ProviderAuth {
-  if (provider.type === 'focus') return { kind: 'focus-folder' };
-  if (provider.type === 'gcp') {
-    return {
-      kind: 'gcp',
-      ...(provider.keyFile === undefined ? {} : { keyFile: provider.keyFile }),
-      ...(provider.impersonateServiceAccount === undefined ? {} : { impersonateServiceAccount: provider.impersonateServiceAccount }),
-    };
-  }
-  return { kind: 'aws-profile', profile: provider.credentialsProfile };
+  return withSource(provider, (source, config) => source.auth(config));
 }
 
 /** Open a read handle against the store the given auth belongs to. Importing

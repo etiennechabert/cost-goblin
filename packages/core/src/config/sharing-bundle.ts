@@ -37,6 +37,7 @@ import { validateViews } from './views-validator.js';
 import { viewsConfigToYaml } from './views-serialize.js';
 import { validateBaselines } from './baselines-validator.js';
 import { baselinesToYaml } from './baselines-serialize.js';
+import { withSharedSource, withSource } from '../sources/registry.js';
 
 // ---------------------------------------------------------------------------
 // YAML-object serialization — stable key order so fingerprints are
@@ -72,32 +73,14 @@ function sharedConfigToYaml(config: SharedCostGoblinConfig): Record<string, unkn
 }
 
 /** On-disk YAML shape for one provider, credentials included. The
- *  credential field is arm-specific, so this dispatches on `type` — a new
- *  provider arm breaks the build here until it gets its own serialization.
- *  A `gcp` provider with no `keyFile` omits the key entirely (Application
- *  Default Credentials), rather than writing an explicit `null`. */
+ *  credential fields are the type's own (`bundle.credentialYaml` of its
+ *  source definition), written between `type` and `sync` so the key order
+ *  stays stable. */
 function providerToYaml(p: ProviderConfig): Record<string, unknown> {
-  if (p.type === 'gcp') {
-    return {
-      name: String(p.name),
-      type: 'gcp',
-      ...(p.keyFile === undefined ? {} : { keyFile: p.keyFile }),
-      // Both GCP credential fields, not just keyFile. Omitting
-      // `impersonateServiceAccount` meant any write-back through this function
-      // stripped it, after which `gcloud storage rsync` ran as the signed-in
-      // user and 403'd on a bucket granted only to the service account — the
-      // least-privilege path the setup guide recommends.
-      ...(p.impersonateServiceAccount === undefined ? {} : { impersonateServiceAccount: p.impersonateServiceAccount }),
-      sync: syncToYaml(p.sync),
-    };
-  }
-  if (p.type === 'focus') {
-    return { name: String(p.name), type: 'focus', sync: syncToYaml(p.sync) };
-  }
   return {
     name: String(p.name),
-    type: 'aws',
-    credentialsProfile: p.credentialsProfile,
+    type: p.type,
+    ...withSource(p, (source, config) => source.bundle.credentialYaml(config)),
     sync: syncToYaml(p.sync),
   };
 }
@@ -163,16 +146,11 @@ export interface BuildConfigBundleInput {
 }
 
 /** The credential-less form of a provider for embedding in a bundle. Each
- *  provider arm decides which of its fields are shareable — credentials can
- *  never leak by construction. Single `aws` arm today; new arms (#517) stop
- *  type-checking here until they get their own mapping. */
+ *  provider type decides which of its fields are shareable
+ *  (`bundle.toShared` of its source definition) — credentials can never leak
+ *  by construction. */
 function toSharedProvider(p: ProviderConfig): SharedProviderConfig {
-  // Dispatched rather than spread: TypeScript can't correlate the `type`
-  // discriminant with the arm-specific `sync` type across a single object
-  // literal, so each arm is built explicitly.
-  if (p.type === 'gcp') return { name: p.name, type: 'gcp', sync: p.sync };
-  if (p.type === 'focus') return { name: p.name, type: 'focus', sync: p.sync };
-  return { name: p.name, type: 'aws', sync: p.sync };
+  return withSource<SharedProviderConfig>(p, (source, config) => source.bundle.toShared(config));
 }
 
 /** Assemble a shareable bundle from the local configuration. The AWS
@@ -370,33 +348,12 @@ export function bundleConfigWithProfile(
    *  the zero-configuration default (plain ADC). */
   existing: readonly ProviderConfig[] = [],
 ): CostGoblinConfig {
-  const localGcp = new Map(
-    existing.filter((p): p is Extract<ProviderConfig, { type: 'gcp' }> => p.type === 'gcp')
-      .map(p => [String(p.name), p]),
-  );
-  const localFocus = new Map(
-    existing.filter((p): p is Extract<ProviderConfig, { type: 'focus' }> => p.type === 'focus')
-      .map(p => [String(p.name), p]),
-  );
+  // Each type puts its own credential back (`bundle.fromShared` of its
+  // source definition): the profile picked on import for AWS, the provider
+  // on disk under the same name for GCP and a FOCUS folder.
   return {
-    providers: shared.providers.map((p): ProviderConfig => {
-      if (p.type === 'focus') {
-        // The bundle's folder is a path on the sender's computer. A provider
-        // of the same name already here keeps its own folder and window; one
-        // that is new arrives with the sender's path, for the receiver to
-        // point at their copy of the files.
-        return localFocus.get(String(p.name)) ?? { name: p.name, type: 'focus', sync: p.sync };
-      }
-      if (p.type !== 'gcp') return { name: p.name, type: 'aws', credentialsProfile, sync: p.sync };
-      const prior = localGcp.get(String(p.name));
-      return {
-        name: p.name,
-        type: 'gcp',
-        ...(prior?.keyFile === undefined ? {} : { keyFile: prior.keyFile }),
-        ...(prior?.impersonateServiceAccount === undefined ? {} : { impersonateServiceAccount: prior.impersonateServiceAccount }),
-        sync: p.sync,
-      };
-    }),
+    providers: shared.providers.map(p =>
+      withSharedSource<ProviderConfig>(p, (source, sharedProvider) => source.bundle.fromShared(sharedProvider, { credentialsProfile, existing }))),
     defaults: shared.defaults,
   };
 }

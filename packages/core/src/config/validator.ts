@@ -1,12 +1,9 @@
-import { asBucketPath, asDimensionId, describeTagSource, findTagIdCollisions, tagSourceKey, tagSqlColumn } from '../types/branded.js';
-import type { BucketPath } from '../types/branded.js';
+import { asDimensionId, describeTagSource, findTagIdCollisions, tagSourceKey, tagSqlColumn } from '../types/branded.js';
 import { isSafeColumnIdentifier } from '../query/identifier-validator.js';
 import { hasControlChar } from './control-chars.js';
-import { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './focus-folder-path.js';
 import { parseProviderName } from './provider-name.js';
-import { SERVICE_ACCOUNT_EMAIL_RULE, isServiceAccountEmail } from './service-account.js';
-import { gcsTiersOverlap } from '../sync/gcs-export-layout.js';
-import { GCS_BUCKET_NAME_RULES, isValidGcsBucketName, splitGcsLocation } from '../sync/gcs-bucket-name.js';
+import { isProviderType, providerTypesSentence, sourceDefinition } from '../sources/registry.js';
+import { ConfigValidationError, assertArray, assertNumber, assertObject, assertString } from './validation-primitives.js';
 import { logger } from '../logger/logger.js';
 import { MAX_NAME_STRIP_PATTERN_LENGTH, MAX_NAME_STRIP_PATTERNS, nameStripPatternViolations } from './strip-pattern-limits.js';
 import { parseShortDescriptionLength } from './short-description-length.js';
@@ -15,227 +12,17 @@ import type {
   CostGoblinConfig,
   DefaultsConfig,
   DimensionsConfig,
-  FocusSyncConfig,
-  GcpSyncConfig,
   NormalizationRule,
   OrgNode,
   OrgTreeConfig,
   ProviderConfig,
-  SyncConfig,
-  SyncTierConfig,
 } from '../types/config.js';
 
 export { hasControlChar };
-
-export class ConfigValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ConfigValidationError';
-  }
-}
-
-export function assertObject(value: unknown, context: string): asserts value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new ConfigValidationError(`${context} must be an object`);
-  }
-}
-
-export function assertArray(value: unknown, context: string): asserts value is unknown[] {
-  if (!Array.isArray(value)) {
-    throw new ConfigValidationError(`${context} must be an array`);
-  }
-}
-
-export function assertString(value: unknown, context: string): asserts value is string {
-  if (typeof value !== 'string') {
-    throw new ConfigValidationError(`${context} must be a string`);
-  }
-}
-
-export function assertNumber(value: unknown, context: string): asserts value is number {
-  if (typeof value !== 'number') {
-    throw new ConfigValidationError(`${context} must be a number`);
-  }
-}
+export { ConfigValidationError, assertArray, assertNumber, assertObject, assertString };
 
 function isValidNormalizationRule(value: string): value is NormalizationRule {
   return value === 'lowercase' || value === 'uppercase' || value === 'lowercase-kebab' || value === 'lowercase-underscore' || value === 'camelCase';
-}
-
-/** The sync bucket is interpolated into an `aws s3 sync` source argument
- *  (`s3://<bucket>/<prefix>`), spawned via an argv array (no shell) and always
- *  carrying the `s3://` scheme — so the value can't act as a shell injection or
- *  a leading-dash flag. We therefore reject only genuinely malformed input: an
- *  empty value, a leading dash, `..` traversal, or control characters (which
- *  would corrupt logs / the argument). S3 keys legitimately contain `=`, `+`,
- *  `:`, spaces, etc. (e.g. Hive partition dirs like `billing_period=…`), so
- *  the key charset is intentionally left unrestricted — over-restricting it
- *  would reject valid existing configs on load.
- *
- *  A GCS location gets these rules plus one more. Its object prefix keeps the
- *  same permissive charset (GCS object names allow it too), but its BUCKET
- *  half is not a harmless API parameter: the Storage SDK puts it in the
- *  request URL unencoded, and on Windows it is also the `gcloud storage
- *  rsync` source on a cmd.exe command line (gcloud.cmd needs a shell). So
- *  `validateGcsSyncTier` additionally checks the bucket against the GCS
- *  naming rules (`isValidGcsBucketName`). `store` only selects the wording of
- *  the rejection message. */
-function validateBucketPath(raw: unknown, context: string, store: 'S3' | 'GCS' = 'S3'): BucketPath {
-  assertString(raw, context);
-  if (raw.length === 0 || raw.startsWith('-') || raw.includes('..') || hasControlChar(raw)) {
-    throw new ConfigValidationError(`${context} is not a valid ${store} bucket location`);
-  }
-  return asBucketPath(raw);
-}
-
-function validateSyncTier(raw: unknown, context: string): SyncTierConfig {
-  assertObject(raw, context);
-  const bucket = validateBucketPath(raw['bucket'], `${context}.bucket`);
-  assertNumber(raw['retentionDays'], `${context}.retentionDays`);
-  return {
-    bucket,
-    retentionDays: raw['retentionDays'],
-  };
-}
-
-/** A `gcp` provider's daily tier. The bucket is a `gs://bucket/prefix`
- *  location (the scheme is optional, matching how the AWS arm tolerates a
- *  bare `bucket/prefix`), but an `s3://` URL is rejected outright: it is a
- *  copy-paste mistake that would otherwise surface much later as an empty
- *  listing with no explanation. */
-function validateGcsSyncTier(raw: unknown, context: string): SyncTierConfig {
-  assertObject(raw, context);
-  const bucketRaw: unknown = raw['bucket'];
-  if (typeof bucketRaw === 'string' && bucketRaw.startsWith('s3://')) {
-    throw new ConfigValidationError(`${context}.bucket is an S3 URL — a 'gcp' provider needs a gs:// bucket location`);
-  }
-  const bucket = validateBucketPath(bucketRaw, `${context}.bucket`, 'GCS');
-  // The bucket half reaches the Storage SDK's request URL unencoded and, on
-  // Windows, the `gcloud storage rsync` source on a cmd.exe line — so it must
-  // meet the GCS naming rules, which admit no URL or shell metacharacter. The
-  // value is stored unchanged: `gcsTiersOverlap` compares the raw strings.
-  if (!isValidGcsBucketName(splitGcsLocation(String(bucket)).bucket)) {
-    throw new ConfigValidationError(`${context}.bucket has an invalid GCS bucket name — ${GCS_BUCKET_NAME_RULES}`);
-  }
-  assertNumber(raw['retentionDays'], `${context}.retentionDays`);
-  return {
-    bucket,
-    retentionDays: raw['retentionDays'],
-  };
-}
-
-/** GCP syncs `daily` and, optionally, `hourly` — both published by
- *  `scripts/gcp-focus-exporter` from the one upstream table.
- *
- *  `costOptimization` is rejected rather than ignored: there is no GCP
- *  delivery behind that name, and silently dropping a tier the user configured
- *  would look like a sync bug. */
-function validateGcpSync(raw: unknown): GcpSyncConfig {
-  assertObject(raw, 'sync');
-  const daily = validateGcsSyncTier(raw['daily'], 'sync.daily');
-  const hourly = raw['hourly'] === undefined ? undefined : validateGcsSyncTier(raw['hourly'], 'sync.hourly');
-  if (raw['costOptimization'] !== undefined) {
-    throw new ConfigValidationError(`sync.costOptimization is not supported for a 'gcp' provider — it has no Cost Optimization Hub analogue`);
-  }
-  if (hourly !== undefined && gcsTiersOverlap(String(daily.bucket), String(hourly.bucket))) {
-    // Both tiers reading one folder would sync the same rows into
-    // `raw/daily-*` AND `raw/hourly-*`, so the intraday views would show the
-    // daily grain and the two tiers would fight over retention.
-    //
-    // CONTAINMENT, not just equality: the exporter writes `<prefix>/daily/` and
-    // `<prefix>/hourly/`, so `daily: gs://b/focus` + `hourly: gs://b/focus/hourly`
-    // — which is what following the deploy script's closing line produces —
-    // makes the daily listing match every hourly shard too.
-    throw new ConfigValidationError(`sync.hourly.bucket must not overlap sync.daily.bucket — the exporter publishes each tier to its own folder`);
-  }
-  assertNumber(raw['intervalMinutes'], 'sync.intervalMinutes');
-  return {
-    daily,
-    ...(hourly === undefined ? {} : { hourly }),
-    intervalMinutes: raw['intervalMinutes'],
-  };
-}
-
-/** A `focus` provider's sync block: one tier, whose `bucket` is the folder
- *  holding the FOCUS files. The other tiers are rejected rather than ignored,
- *  as `validateGcpSync` rejects `costOptimization`: silently dropping a tier
- *  the user configured would look like a sync bug. */
-function validateFocusSync(raw: unknown): FocusSyncConfig {
-  assertObject(raw, 'sync');
-  assertObject(raw['daily'], 'sync.daily');
-  const daily = raw['daily'];
-  assertString(daily['bucket'], 'sync.daily.bucket');
-  if (!isFocusFolderPath(daily['bucket'])) {
-    throw new ConfigValidationError(`sync.daily.bucket of a 'focus' provider must be ${FOCUS_FOLDER_PATH_RULE}`);
-  }
-  assertNumber(daily['retentionDays'], 'sync.daily.retentionDays');
-  for (const tier of ['hourly', 'costOptimization']) {
-    if (raw[tier] !== undefined) {
-      throw new ConfigValidationError(`sync.${tier} is not supported for a 'focus' provider — a folder of FOCUS files has a daily tier only`);
-    }
-  }
-  assertNumber(raw['intervalMinutes'], 'sync.intervalMinutes');
-  return {
-    daily: { bucket: asBucketPath(daily['bucket']), retentionDays: daily['retentionDays'] },
-    intervalMinutes: raw['intervalMinutes'],
-  };
-}
-
-/** Optional path to a service-account JSON key. Absent means Application
- *  Default Credentials — the documented default — so an explicitly empty
- *  string is rejected rather than silently treated as "use ADC": it almost
- *  always means a UI field was left blank by accident. */
-function validateGcpKeyFile(raw: unknown, ctx: string): string | undefined {
-  if (raw === undefined || raw === null) return undefined;
-  assertString(raw, `${ctx}.keyFile`);
-  if (raw.length === 0 || hasControlChar(raw)) {
-    throw new ConfigValidationError(`${ctx}.keyFile must be a path to a service-account JSON key, or omitted to use Application Default Credentials`);
-  }
-  return raw;
-}
-
-function validateSync(raw: unknown): SyncConfig {
-  assertObject(raw, 'sync');
-  const daily = validateSyncTier(raw['daily'], 'sync.daily');
-  const hourly = raw['hourly'] === undefined ? undefined : validateSyncTier(raw['hourly'], 'sync.hourly');
-  const costOptimization = raw['costOptimization'] === undefined ? undefined : validateSyncTier(raw['costOptimization'], 'sync.costOptimization');
-  assertNumber(raw['intervalMinutes'], 'sync.intervalMinutes');
-  return {
-    daily,
-    ...(hourly === undefined ? {} : { hourly }),
-    ...(costOptimization === undefined ? {} : { costOptimization }),
-    intervalMinutes: raw['intervalMinutes'],
-  };
-}
-
-/** The AWS credentials profile, from the current flattened field or the
- *  legacy nested `credentials: { profile }` shape (pre-#516 configs and
- *  bundles still on disk) — read both, emit only `credentialsProfile`. */
-function resolveCredentialsProfile(raw: Record<string, unknown>, ctx: string): string {
-  if (raw['credentialsProfile'] !== undefined) {
-    assertString(raw['credentialsProfile'], `${ctx}.credentialsProfile`);
-    return raw['credentialsProfile'];
-  }
-  assertObject(raw['credentials'], `${ctx}.credentialsProfile`);
-  const credentials = raw['credentials'];
-  assertString(credentials['profile'], `${ctx}.credentials.profile`);
-  return credentials['profile'];
-}
-
-/** A service-account email to impersonate. The value is passed to the gcloud
- *  CLI as `--impersonate-service-account=<value>`, so it is checked against the
- *  documented service-account address grammar rather than accepted verbatim —
- *  a config file can arrive from a shared bundle, and an unvalidated value
- *  would land straight in an argv array. */
-function validateServiceAccountEmail(raw: unknown, ctx: string): string | undefined {
-  if (raw === undefined || raw === null) return undefined;
-  assertString(raw, `${ctx}.impersonateServiceAccount`);
-  if (!isServiceAccountEmail(raw)) {
-    throw new ConfigValidationError(
-      `${ctx}.impersonateServiceAccount must be ${SERVICE_ACCOUNT_EMAIL_RULE}`,
-    );
-  }
-  return raw;
 }
 
 function validateProvider(raw: unknown, index: number): ProviderConfig {
@@ -250,42 +37,12 @@ function validateProvider(raw: unknown, index: number): ProviderConfig {
     throw new ConfigValidationError(`${ctx}.name: ${message}`);
   }
   assertString(raw['type'], `${ctx}.type`);
-  if (raw['type'] === 'gcp') {
-    const keyFile = validateGcpKeyFile(raw['keyFile'], ctx);
-    const impersonate = validateServiceAccountEmail(raw['impersonateServiceAccount'], ctx);
-    // Rejected rather than silently half-applied: they are two answers to the
-    // same question. Impersonation mints the reader's token from the user's
-    // own credentials (ADC for the listing, gcloud's account for the
-    // download), so it needs no key file — and a key file is already the
-    // reader's identity, with nothing left to impersonate.
-    if (keyFile !== undefined && impersonate !== undefined) {
-      throw new ConfigValidationError(
-        `${ctx} sets both keyFile and impersonateServiceAccount — pick one. Impersonation reads as the service account from your own 'gcloud auth application-default login' and needs no key file.`,
-      );
-    }
-    const sync = validateGcpSync(raw['sync']);
-    return {
-      name,
-      type: 'gcp',
-      ...(keyFile === undefined ? {} : { keyFile }),
-      ...(impersonate === undefined ? {} : { impersonateServiceAccount: impersonate }),
-      sync,
-    };
+  const type = raw['type'];
+  if (!isProviderType(type)) {
+    throw new ConfigValidationError(`${ctx}.type must be ${providerTypesSentence()}`);
   }
-  if (raw['type'] === 'focus') {
-    return { name, type: 'focus', sync: validateFocusSync(raw['sync']) };
-  }
-  if (raw['type'] !== 'aws') {
-    throw new ConfigValidationError(`${ctx}.type must be 'aws', 'gcp' or 'focus'`);
-  }
-  const credentialsProfile = resolveCredentialsProfile(raw, ctx);
-  const sync = validateSync(raw['sync']);
-  return {
-    name,
-    type: 'aws',
-    credentialsProfile,
-    sync,
-  };
+  // Each type checks the rest of its entry (`sources/<type>/config.ts`).
+  return sourceDefinition(type).validate(raw, name, ctx);
 }
 
 function validateDefaults(raw: unknown): DefaultsConfig {

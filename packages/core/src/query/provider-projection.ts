@@ -1,62 +1,36 @@
 import type { ProviderType } from '../types/config.js';
+import type { ProviderColumnExprs } from '../sources/definition.js';
+import { mapSources, sourceDefinition } from '../sources/registry.js';
+
+export type { ProviderColumnExprs } from '../sources/definition.js';
 
 /** How `buildSource` reads each provider's raw files where the providers'
  *  FOCUS exports disagree. The quirks are fixed at read time, once, so every
  *  query path, the rollup and the MCP tools see one value per meaning, and a
- *  mixed workspace groups the two providers' rows together. */
+ *  mixed workspace groups the two providers' rows together.
+ *
+ *  Each type's reading is declared with the rest of what is particular to
+ *  it, in its source definition (`sources/<type>/index.ts`, `projection`).
+ *  The tables below are lookups into those. */
 
-/** Bump a provider's entry when its projection below changes a value a rollup
- *  partition stores. The rollup shape signature records it, so that
- *  provider's rollups rebuild and no other provider's do. 0 adds nothing to
- *  the signature: a provider still at 0 keeps the one it had before revisions
- *  existed. The rules that rewrite a type's description into
- *  `short_description` (short-description.ts) are part of its projection.
- *  gcp 1: region falls back to x_Location; pricing_category takes FOCUS's
- *  casing. */
-export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> = {
-  aws: 0,
-  gcp: 1,
-  focus: 0,
-};
+/** Bump a provider's `projection.revision` when its projection changes a
+ *  value a rollup partition stores. The rollup shape signature records it,
+ *  so that provider's rollups rebuild and no other provider's do. 0 adds
+ *  nothing to the signature: a provider still at 0 keeps the one it had
+ *  before revisions existed. The rules that rewrite a type's description into
+ *  `short_description` (short-description.ts) are part of its projection. */
+export const SOURCE_PROJECTION_REVISION: Readonly<Record<ProviderType, number>> = mapSources(s => s.projection.revision);
 
 /** Whether a provider type's `short_description` is its ChargeDescription
- *  rewritten (short-description.ts) or the description as it is. AWS writes a
- *  sentence per price, region and reservation; Google's is the SKU's name,
- *  with nothing to remove. A folder of FOCUS files is read as it is. */
+ *  rewritten (short-description.ts) or the description as it is. */
 export function rewritesChargeDescription(type: ProviderType): boolean {
-  switch (type) {
-    case 'aws': return true;
-    case 'gcp': return false;
-    // Any vendor's files: the rewrite's rules are read off AWS's sentences,
-    // and would cut into a description written another way.
-    case 'focus': return false;
-  }
+  return sourceDefinition(type).projection.rewritesChargeDescription;
 }
-
-/** Columns the projection reads that a provider's files may lack. A column
- *  absent from every file of a glob is a binder error, not a NULL fill, and
- *  the GCP canonicalizer guarantees only the FOCUS contract columns:
- *  x_Location reaches the files because it passes every export column
- *  through, so an export without one has none. */
-const OPTIONAL_SOURCE_COLUMNS: Readonly<Record<ProviderType, readonly string[]>> = {
-  aws: [],
-  gcp: ['x_Location'],
-  focus: [],
-};
 
 /** The column of a provider's export that holds the exchange rate from the
  *  US dollar to the row's billing currency, so that cost / rate is the cost
- *  in dollars; null where the export carries none. Google writes one rate per
- *  invoice month in `currency_conversion_rate`, and bills with it. AWS's
- *  export has no rate: an AWS account billed in another currency cannot be
- *  converted. Keyed on the type union, so a new provider type has to say. */
-export const USD_RATE_COLUMN: Readonly<Record<ProviderType, string | null>> = {
-  aws: null,
-  gcp: 'x_CurrencyConversionRate',
-  // FOCUS defines no exchange-rate column, and a folder's files can be any
-  // vendor's: its amounts stay as billed.
-  focus: null,
-};
+ *  in dollars; null where the export carries none. */
+export const USD_RATE_COLUMN: Readonly<Record<ProviderType, string | null>> = mapSources(s => s.projection.usdRateColumn);
 
 /** `amount` (a SQL expression in the row's billing currency) in US dollars,
  *  by the rate in `rateColumn`. A row without a usable rate keeps its amount:
@@ -97,7 +71,9 @@ export function withNullableColumns(read: string, columns: readonly NullableColu
   return `(SELECT * FROM ${read} UNION ALL BY NAME SELECT ${nulls} WHERE FALSE)`;
 }
 
-/** `read` widened with the provider's optional columns, with `rateColumn`
+/** `read` widened with the provider's optional columns (columns the
+ *  projection reads that its files may lack: one absent from every file of a
+ *  glob is a binder error, not a NULL fill), with `rateColumn`
  *  when the read converts its amounts, and with the `extra` columns one kind
  *  of query reads and the ingest contract does not ask for. */
 export function withOptionalSourceColumns(
@@ -106,52 +82,13 @@ export function withOptionalSourceColumns(
   rateColumn: string | null = null,
   extra: readonly NullableColumn[] = [],
 ): string {
-  const columns = OPTIONAL_SOURCE_COLUMNS[type].map((name): NullableColumn => ({ name, type: 'VARCHAR' }));
+  const columns = sourceDefinition(type).projection.optionalColumns.map((name): NullableColumn => ({ name, type: 'VARCHAR' }));
   const rate: readonly NullableColumn[] = rateColumn === null ? [] : [{ name: rateColumn, type: 'DOUBLE' }];
   return withNullableColumns(read, [...columns, ...rate, ...extra]);
 }
 
-/** FOCUS's PricingCategory values, in the spec's casing. */
-const FOCUS_PRICING_CATEGORIES: readonly string[] = ['Standard', 'Dynamic', 'Committed', 'Other'];
-
-/** PricingCategory read case-insensitively and written in FOCUS's casing.
- *  Google's export writes 'standard' where its documentation and the spec say
- *  'Standard', which AWS writes: one category would show as two values. A
- *  value FOCUS doesn't define passes through. */
-function specCasedPricingCategory(prefix: string): string {
-  const arms = FOCUS_PRICING_CATEGORIES.map(v => `WHEN '${v.toLowerCase()}' THEN '${v}'`).join(' ');
-  return `CASE lower(${prefix}PricingCategory) ${arms} ELSE COALESCE(${prefix}PricingCategory, '') END`;
-}
-
 /** The SQL behind the source columns whose raw column differs by provider.
  *  `prefix` qualifies the raw columns ('src.' under the org-accounts join). */
-export interface ProviderColumnExprs {
-  readonly region: string;
-  readonly pricingCategory: string;
-}
-
 export function providerColumnExprs(type: ProviderType, prefix: string): ProviderColumnExprs {
-  switch (type) {
-    case 'aws':
-      return {
-        region: `COALESCE(${prefix}RegionId, '')`,
-        pricingCategory: `COALESCE(${prefix}PricingCategory, '')`,
-      };
-    case 'gcp':
-      return {
-        // Google leaves RegionId empty on multi-region and global charges
-        // (BigQuery's US multi-region, Vertex AI's global endpoint) and names
-        // the location in x_Location: 'us', 'europe', 'global'. Marketplace
-        // rows have neither and stay ''.
-        region: `COALESCE(NULLIF(${prefix}RegionId, ''), ${prefix}x_Location, '')`,
-        pricingCategory: specCasedPricingCategory(prefix),
-      };
-    case 'focus':
-      return {
-        region: `COALESCE(${prefix}RegionId, '')`,
-        // Any vendor's files: none is known to write FOCUS's casing, and
-        // reading it case-insensitively costs a vendor that does nothing.
-        pricingCategory: specCasedPricingCategory(prefix),
-      };
-  }
+  return sourceDefinition(type).projection.columnExprs(prefix);
 }

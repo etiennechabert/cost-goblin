@@ -64,9 +64,10 @@ export interface FocusProviderConfig {
  *  `keyFile` only on the `gcp` one; the `focus` arm has no credential. */
 export type ProviderConfig = AwsProviderConfig | GcpProviderConfig | FocusProviderConfig;
 
-/** The `type` discriminant of a provider. Query code keys provider-specific
- *  column projections on it (`buildSource`), so a new provider type fails to
- *  compile until its projection is decided. */
+/** The `type` discriminant of a provider. Everything particular to a type
+ *  is in its source definition (`sources/<type>/`), listed in `SOURCES`
+ *  (`sources/registry.ts`) keyed on this union, so a new provider type fails
+ *  to compile there until its definition exists. */
 export type ProviderType = ProviderConfig['type'];
 
 export interface SyncConfig {
