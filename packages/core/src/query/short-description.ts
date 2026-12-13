@@ -49,8 +49,8 @@ const AWS_REGION_AREAS = [
  *
  *  The values are what filters, saved views and cost-scope rules name, and
  *  what a rollup partition stores once the dimension is on: a change here
- *  changes them, so it bumps `SOURCE_PROJECTION_REVISION.aws`
- *  (provider-projection.ts), which re-rolls the AWS rollups. */
+ *  changes them, so it bumps the AWS `projection.revision`
+ *  (`sources/aws/index.ts`), which re-rolls the AWS rollups. */
 const AWS_REWRITES: readonly Rewrite[] = [
   // "AWS Marketplace software usage|eu-west-1|Cache Read Tokens": the product's
   // own name for the charge is the last part.

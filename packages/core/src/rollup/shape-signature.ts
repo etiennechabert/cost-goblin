@@ -10,7 +10,8 @@ import { canonicalJson, sha256Hex } from './digest.js';
 /** Bump to invalidate every persisted rollup partition (e.g. when the stored
  *  partition schema or build semantics change in a backwards-incompatible way).
  *  A change to how one provider type's columns are read bumps that type's
- *  SOURCE_PROJECTION_REVISION instead, so other providers' rollups stay.
+ *  `projection.revision` (`sources/<type>/index.ts`, read here through
+ *  SOURCE_PROJECTION_REVISION) instead, so other providers' rollups stay.
  *  v2: FOCUS 1.2 migration (#515) — canonical columns and cost metrics changed,
  *  so every CUR-era partition is invalid.
  *  v3: tag columns are stored under `tagSqlColumn` instead of the `tag_<key>`

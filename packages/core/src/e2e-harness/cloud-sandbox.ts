@@ -15,9 +15,10 @@
  * `cloudSandboxEnv` builds the launch env instead: it drops every inherited
  * variable a provider's SDK or CLI reads credentials, profiles, projects or
  * endpoints from, then pins each discovery location inside a throwaway sandbox
- * directory that holds no credentials. The rules live in `PROVIDER_SANDBOXES`,
- * keyed on the provider type union: adding a provider to `ProviderConfig`
- * fails core's type-check here until its SDK's discovery is covered.
+ * directory that holds no credentials. The rules are each provider type's
+ * `sandbox` (`sources/<type>/index.ts`), keyed on the provider type union in
+ * `SOURCES`: adding a provider to `ProviderConfig` fails core's type-check
+ * there until its SDK's discovery is covered.
  *
  * Scope is AMBIENT discovery — environment variables, the default credential
  * file locations, metadata services. Credentials a config under test names
@@ -72,75 +73,10 @@
  */
 
 import { join } from 'node:path';
-import type { ProviderConfig } from '../types/config.js';
+import { PROVIDER_TYPES, sourceDefinition } from '../sources/registry.js';
 
-interface ProviderSandbox {
-  /** Inherited variables starting with any of these are dropped, matched
-   *  case-insensitively: google-auth-library also reads the lowercase
-   *  `google_application_credentials` / `gcloud_project`, and Windows env
-   *  names are case-insensitive anyway. Whole prefixes rather than a list of
-   *  names, because one missed name is a credential leak. */
-  readonly prefixes: readonly string[];
-  /** Exact names outside those prefixes, dropped the same way. */
-  readonly names: readonly string[];
-  /** The only values of this provider's variables a sandboxed launch carries.
-   *  Every path names a location inside the sandbox that holds nothing. */
-  readonly pins: (sandboxDir: string) => Readonly<Record<string, string>>;
-}
-
-const AWS_DIR = 'aws';
-const GCLOUD_DIR = 'gcloud';
-
-function gcloudConfigDir(sandboxDir: string): string {
-  return join(sandboxDir, GCLOUD_DIR);
-}
-
-const PROVIDER_SANDBOXES: Readonly<Record<ProviderConfig['type'], ProviderSandbox>> = {
-  aws: {
-    // AWS_PROFILE, AWS_ACCESS_KEY_ID, AWS_WEB_IDENTITY_TOKEN_FILE,
-    // AWS_CONTAINER_*, AWS_ENDPOINT_URL*, AWS_REGION, …
-    prefixes: ['AWS_'],
-    names: [],
-    pins: sandboxDir => ({
-      AWS_CONFIG_FILE: join(sandboxDir, AWS_DIR, 'config'),
-      AWS_SHARED_CREDENTIALS_FILE: join(sandboxDir, AWS_DIR, 'credentials'),
-      AWS_LOGIN_CACHE_DIRECTORY: join(sandboxDir, AWS_DIR, 'login', 'cache'),
-      AWS_EC2_METADATA_DISABLED: 'true',
-    }),
-  },
-  gcp: {
-    // GOOGLE_CLOUD_PROJECT, CLOUDSDK_CORE_ACCOUNT,
-    // CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE, GCE_METADATA_HOST, …, plus the
-    // Cloud Storage SDK's endpoint redirect.
-    prefixes: ['GOOGLE_', 'GCLOUD_', 'CLOUDSDK_', 'GCE_METADATA_'],
-    names: ['STORAGE_EMULATOR_HOST', 'METADATA_SERVER_DETECTION'],
-    pins: sandboxDir => ({
-      // Where `gcloud auth application-default login` would write ADC for this
-      // config dir — so the sandbox stays self-consistent — and never does.
-      GOOGLE_APPLICATION_CREDENTIALS: join(gcloudConfigDir(sandboxDir), 'application_default_credentials.json'),
-      METADATA_SERVER_DETECTION: 'none',
-      CLOUDSDK_CONFIG: gcloudConfigDir(sandboxDir),
-      CLOUDSDK_AUTH_ACCESS_TOKEN_FILE: join(gcloudConfigDir(sandboxDir), 'access_token'),
-      // An installation-scope `auth/disable_credentials` would otherwise turn
-      // the token-file failure into unauthenticated API calls.
-      CLOUDSDK_AUTH_DISABLE_CREDENTIALS: 'false',
-      CLOUDSDK_CORE_CHECK_GCE_METADATA: 'false',
-      // Without it the User-Agent build probes the metadata server.
-      CLOUDSDK_METRICS_ENVIRONMENT: 'costgoblin-e2e',
-      CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: 'true',
-      // Installation-scope `disable_usage_reporting = False` (an opted-in
-      // install) is outside CLOUDSDK_CONFIG's reach; without this every gcloud
-      // the run spawns — the "Signed in as" panel reads `gcloud config list`
-      // on each Data & Sync visit — reports usage to Google.
-      CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true',
-    }),
-  },
-  // A folder of files on this computer: no SDK, no CLI, no credential lookup
-  // to block.
-  focus: { prefixes: [], names: [], pins: () => ({}) },
-};
-
-const PROVIDERS = Object.values(PROVIDER_SANDBOXES);
+/** Every type's sandbox rule, in registry order. */
+const PROVIDERS = PROVIDER_TYPES.map(type => sourceDefinition(type).sandbox);
 
 /** Whether a provider's SDK or CLI reads this variable for credentials,
  *  profiles, projects or endpoints — i.e. whether it must never be inherited. */
@@ -155,14 +91,14 @@ export function isCloudEnvVar(name: string): boolean {
  *  carries, and their values. */
 export function cloudSandboxPins(sandboxDir: string): Readonly<Record<string, string>> {
   const pins: Record<string, string> = {};
-  for (const provider of PROVIDERS) Object.assign(pins, provider.pins(sandboxDir));
+  for (const provider of PROVIDERS) Object.assign(pins, provider.pins((...segments) => join(sandboxDir, ...segments)));
   return pins;
 }
 
 /** Directories to create (empty) before a launch: gcloud expects its config
  *  dir to exist. Every other pinned location must stay absent. */
 export function cloudSandboxDirs(sandboxDir: string): string[] {
-  return [gcloudConfigDir(sandboxDir)];
+  return PROVIDERS.flatMap(provider => provider.dirs.map(segments => join(sandboxDir, ...segments)));
 }
 
 /** `inherited` minus every cloud variable, plus the sandbox pins. Unset
@@ -205,23 +141,14 @@ export function cloudSandboxViolations(
   return violations;
 }
 
-/** Names gcloud keeps credentials under in its config dir, besides the ADC
- *  and token files the pins point at. */
-const GCLOUD_CREDENTIAL_STORES = new Set([
-  'application_default_credentials.json',
-  'access_token',
-  'credentials.db',
-  'access_tokens.db',
-  'legacy_credentials',
-]);
-
 /** Of the sandbox's entries (paths relative to it, either separator), those
- *  holding credentials: anything under `aws/` — every AWS pin lives there and
- *  must stay absent — and any gcloud credential store, which is where a
- *  sign-in completed during a run would land. */
+ *  holding credentials, as each type's rule recognizes them: anything under
+ *  `aws/` — every AWS pin lives there and must stay absent — and any gcloud
+ *  credential store, which is where a sign-in completed during a run would
+ *  land. */
 export function cloudSandboxCredentialStores(entries: readonly string[]): string[] {
   return entries.filter(entry => {
-    const [top, ...rest] = entry.split(/[\\/]/);
-    return top === AWS_DIR || (top === GCLOUD_DIR && rest.some(part => GCLOUD_CREDENTIAL_STORES.has(part)));
+    const segments = entry.split(/[\\/]/);
+    return PROVIDERS.some(provider => provider.holdsCredentials(segments));
   });
 }

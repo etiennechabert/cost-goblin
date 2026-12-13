@@ -10,49 +10,17 @@ import type { ManifestFileEntry } from './manifest.js';
 import { providerEtagPath, providerRawDir } from './provider-paths.js';
 import type { ExpectedDataType } from './tiers.js';
 import { getRawDirPrefix } from './tiers.js';
+import { withSource } from '../sources/registry.js';
 
 /**
  * Bucket location for one provider's tier. Shared by manual and background
- * sync so both resolve buckets identically.
- *
- * The `gcp` arm is checked first and deliberately does NOT take the AWS
- * fallback below (`hourly ?? daily`). An unconfigured GCP hourly tier means
- * the exporter is not publishing that grain at all, so falling back would sync
- * rolled-up daily rows into `raw/hourly-*` — the intraday views would then
- * render one flat 24-hour block per day and look like a data bug rather than a
- * missing configuration.
+ * sync so both resolve buckets identically. Each type decides
+ * (`tierBucket` of its source definition): an AWS hourly tier left out falls
+ * back to the daily bucket, a GCP one does not, and a FOCUS folder has the
+ * daily tier only.
  */
 export function resolveBucketPath(provider: ProviderConfig, tier: ExpectedDataType): string {
-  if (provider.type === 'focus') {
-    // One tier, and its "bucket" is the folder: rows of any grain are read
-    // into `raw/daily-*`.
-    if (tier !== 'daily') {
-      throw new Error(`Provider "${provider.name}" is a folder of FOCUS files, which has a daily tier only`);
-    }
-    return provider.sync.daily.bucket;
-  }
-  if (provider.type === 'gcp') {
-    if (tier === 'cost-optimization') {
-      throw new Error(`Provider "${provider.name}" is a GCP billing export, which has no Cost Optimization Hub analogue`);
-    }
-    if (tier === 'hourly') {
-      const hourlyBucket = provider.sync.hourly?.bucket;
-      if (hourlyBucket === undefined) {
-        throw new Error(`Provider "${provider.name}" has no sync.hourly bucket — set TIERS=daily,hourly on the exporter and add sync.hourly to the provider`);
-      }
-      return hourlyBucket;
-    }
-    return provider.sync.daily.bucket;
-  }
-  if (tier === 'hourly') {
-    return provider.sync.hourly?.bucket ?? provider.sync.daily.bucket;
-  }
-  if (tier === 'cost-optimization') {
-    const costOptBucket = provider.sync.costOptimization?.bucket;
-    if (costOptBucket === undefined) throw new Error('Cost optimization not configured');
-    return costOptBucket;
-  }
-  return provider.sync.daily.bucket;
+  return withSource(provider, (source, config) => source.tierBucket(config, tier));
 }
 
 /**

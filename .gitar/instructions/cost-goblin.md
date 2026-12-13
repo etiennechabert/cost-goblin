@@ -13,7 +13,7 @@ You also load `CLAUDE.md`. It is written for the maintainer's local Claude Code 
 
 CLAUDE.md's "Monorepo Structure" has the top level. Inside it:
 
-- `packages/core/src/`: `config/` (YAML loading, validation, serialization), `query/` and `normalize/` (SQL building), `rollup/`, `baseline/`, `sync/` (S3 and GCS), `peer/` (the sharing protocol), `telemetry/`, and the e2e tooling in `e2e-coverage/` and `e2e-harness/`.
+- `packages/core/src/`: `config/` (YAML loading, validation, serialization), `query/` and `normalize/` (SQL building), `rollup/`, `sources/`, `baseline/`, `sync/` (S3 and GCS), `peer/` (the sharing protocol), `telemetry/`, and the e2e tooling in `e2e-coverage/` and `e2e-harness/`.
 - `packages/desktop/src/main/`: the IPC handlers (`handlers/`), the DuckDB worker pool, sync orchestration, the aws and gcloud CLI integration, the MCP host, the sharing listener and the updater.
 - `packages/ui` reaches the app only through `CostApi` (`packages/ui/src/api/CostApi.ts`).
 - `packages/mcp` serves tools to AI assistants, including `run_sql` over the user's billing data.

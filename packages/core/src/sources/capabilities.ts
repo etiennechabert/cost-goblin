@@ -1,31 +1,12 @@
 import type { ProviderType } from '../types/config.js';
+import type { Capability } from './definition.js';
+import { mapSources, sourceDefinition } from './registry.js';
 
-/** Something a billing source provides that a feature may need. Only the
- *  capabilities a feature checks are listed: add one with its first reader.
- *
- *  - `commitmentLines`: the files carry the commitment of each usage row
- *    (`CommitmentDiscountStatus` Used / Unused, `CommitmentDiscountId`), which
- *    the commitment queries (`commitments/query.ts`) count.
- *  - `recommendationsExport`: the source has a savings recommendations export
- *    the app downloads (AWS Cost Optimization Hub, `sync.costOptimization`). */
-export type Capability = 'commitmentLines' | 'recommendationsExport';
+export type { Capability } from './definition.js';
 
-/** What each source type provides, keyed on the provider type union so a new
- *  type fails to compile until its capabilities are decided.
- *
- *  - aws: commitment lines (reservations and savings plans) and the Cost
- *    Optimization Hub export.
- *  - gcp: no commitment lines: Google reports committed use discounts as
- *    credits. The validator rejects `sync.costOptimization` on it.
- *  - focus: commitment lines, since `CommitmentDiscount*` are FOCUS columns a
- *    vendor (an Azure export) writes and the canonicalizer keeps. Where the
- *    files carry no `x_Operation`, the coverage split matches usage on
- *    service and pricing unit alone. No recommendations export. */
-export const SOURCE_CAPABILITIES: Readonly<Record<ProviderType, ReadonlySet<Capability>>> = {
-  aws: new Set<Capability>(['commitmentLines', 'recommendationsExport']),
-  gcp: new Set<Capability>(),
-  focus: new Set<Capability>(['commitmentLines']),
-};
+/** What each source type provides, read off its definition
+ *  (`sources/<type>/index.ts`, which says why). */
+export const SOURCE_CAPABILITIES: Readonly<Record<ProviderType, ReadonlySet<Capability>>> = mapSources(s => s.capabilities);
 
 /** What a workspace's sources provide. One source after the split of mixed
  *  workspaces, but a legacy workspace may still hold several, so it is the
@@ -58,7 +39,7 @@ export interface Requirement {
  *  come from the sources that serve it whole: two sources that each provide
  *  half of what it needs serve it no more than one providing neither. */
 function lacks(type: ProviderType, requirement: Requirement): boolean {
-  return requirement.capabilities.some(c => !SOURCE_CAPABILITIES[type].has(c));
+  return requirement.capabilities.some(c => !sourceDefinition(type).capabilities.has(c));
 }
 
 /** The reason the feature isn't available, or null when one of the
