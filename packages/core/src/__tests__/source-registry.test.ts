@@ -7,6 +7,7 @@ import {
   mapSources,
   PROVIDER_TYPES,
   sourceDefinition,
+  sourceTypeOfAuth,
   SOURCES,
   withSource,
 } from '../sources/registry.js';
@@ -37,6 +38,15 @@ describe('SOURCES', () => {
       { name: asProviderName('f'), type: 'focus', sync: { daily: { bucket: asBucketPath('/data/f'), retentionDays: 1 }, intervalMinutes: 60 } },
     ];
     expect(providers.map(p => withSource(p, (source, config) => `${source.type}:${config.name}`))).toEqual(['aws:a', 'gcp:g', 'focus:f']);
+    // `authKind` is how the sync worker, which holds only an auth, finds the
+    // type: it must be the kind each type's `auth` returns.
+    for (const p of providers) {
+      const auth = withSource(p, (source, config) => source.auth(config));
+      expect(sourceTypeOfAuth(auth)).toBe(p.type);
+    }
+    // And no two types may share one: `sourceTypeOfAuth` takes the first
+    // match, so the second type's downloads would run as the first's.
+    expect(new Set(PROVIDER_TYPES.map(t => SOURCES[t].authKind)).size).toBe(PROVIDER_TYPES.length);
   });
 });
 

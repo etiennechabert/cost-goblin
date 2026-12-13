@@ -1,5 +1,6 @@
 import type { CostApi } from '@costgoblin/core';
-import { DEFAULT_RETENTION_DAYS, isStringRecord, parseProviderName, validateConfig } from '@costgoblin/core';
+import { isStringRecord, parseProviderName, validateConfig } from '@costgoblin/core';
+import { desktopSourceNamed } from './sources/registry.js';
 
 /** Pure YAML-object transforms behind the two config-writing IPC handlers
  *  (`setup:write-config`, `config:update-aws-profile`). They operate on the
@@ -17,32 +18,6 @@ function providerEntryName(entry: unknown): string | undefined {
   if (!isStringRecord(entry)) return undefined;
   const name = entry['name'];
   return typeof name === 'string' ? name : undefined;
-}
-
-/** The retentionDays already configured for a tier on the entry being
- *  replaced, if any — so a wizard re-run that doesn't re-pick a tier's
- *  retention preserves it instead of resetting it to the default. */
-function existingTierRetention(existingSync: Readonly<Record<string, unknown>>, tier: string): number | undefined {
-  const t: unknown = existingSync[tier];
-  if (isStringRecord(t) && typeof t['retentionDays'] === 'number') return t['retentionDays'];
-  return undefined;
-}
-
-/** The credential fields of a gcp entry. The payload's own credential wins.
- *  `impersonateServiceAccount` is authoritative whenever present — '' is the
- *  wizard saying it browsed as the ADC login — so the entry reads as the
- *  identity the wizard browsed with. Absent (a caller that knows nothing of
- *  it), the replaced entry's credentials are carried: rebuilding from the
- *  payload alone silently deleted a hand-written one, and the sync fell back
- *  to plain ADC, 403ing on a bucket granted only to the service account.
- *  Never both: the validator rejects `keyFile` + `impersonateServiceAccount`. */
-function gcpCredentialFields(wizard: WizardProviderConfig, target: unknown): Record<string, unknown> {
-  const carried = (key: string): Record<string, unknown> =>
-    isStringRecord(target) && typeof target[key] === 'string' ? { [key]: target[key] } : {};
-  if (wizard.keyFile !== undefined && wizard.keyFile.length > 0) return { keyFile: wizard.keyFile };
-  const reader = wizard.impersonateServiceAccount;
-  if (reader === undefined) return { ...carried('keyFile'), ...carried('impersonateServiceAccount') };
-  return reader.length > 0 ? { impersonateServiceAccount: reader } : carried('keyFile');
 }
 
 /** Upsert the wizard's provider into the parsed config by exact name match:
@@ -68,6 +43,10 @@ export function upsertWizardProvider(
   const rawSync: unknown = isStringRecord(target) ? target['sync'] : undefined;
   const existingSync: Readonly<Record<string, unknown>> = isStringRecord(rawSync) ? rawSync : {};
   const type = wizard.type ?? 'aws';
+  // The payload arrives over IPC: a type no source defines is refused before
+  // anything is written.
+  const source = desktopSourceNamed(type);
+  if (source === undefined) throw new Error(`Unknown provider type "${type}"`);
 
   // Defence in depth behind the UI gate. `type` defaults to 'aws' because the
   // wizard's payload has never carried one, so an upsert that lands on an
@@ -97,61 +76,8 @@ export function upsertWizardProvider(
     );
   }
 
-  if (type === 'focus') {
-    // One tier, whose "bucket" is the folder. Nothing else of the replaced
-    // entry's sync block is carried: the validator rejects every other tier.
-    const retentionDays = wizard.retentionDays ?? existingTierRetention(existingSync, 'daily') ?? DEFAULT_RETENTION_DAYS.daily;
-    const intervalMinutes = typeof existingSync['intervalMinutes'] === 'number' ? existingSync['intervalMinutes'] : 60;
-    return withProviderEntry(existing, providersRaw, targetIndex, {
-      name: wizard.providerName,
-      type: 'focus',
-      sync: { daily: { bucket: wizard.dailyBucket, retentionDays }, intervalMinutes },
-    });
-  }
-
-  // Both arms inherit the previous entry's sync block, so a wizard run that
-  // didn't mention a tier keeps it — hourly is optional in both wizards, and
-  // a GCP re-run that picked only daily used to delete the hourly tier.
-  // `validateGcpSync` rejects `costOptimization` outright, so a stale one is
-  // the one key never carried onto a gcp entry.
-  const sync: Record<string, unknown> = type === 'gcp'
-    ? { ...Object.fromEntries(Object.entries(existingSync).filter(([key]) => key !== 'costOptimization')), intervalMinutes: 60 }
-    : { ...existingSync, intervalMinutes: 60 };
-
-  // Retention per tier: honour the wizard's picked value, else preserve what the
-  // entry already had, else the shared DEFAULT_RETENTION_DAYS (single source of
-  // truth — the prune paths use the same constant, so a re-config can't drift a
-  // tier's cutoff).
-  if (wizard.dailyBucket.length > 0) {
-    const retentionDays = wizard.retentionDays ?? existingTierRetention(existingSync, 'daily') ?? DEFAULT_RETENTION_DAYS.daily;
-    sync['daily'] = { bucket: wizard.dailyBucket, retentionDays };
-  }
-  // Both arms carry an hourly tier: GCP's FOCUS export is delivered hourly and
-  // the exporter publishes that grain to its own folder.
-  if (wizard.hourlyBucket !== undefined && wizard.hourlyBucket.length > 0) {
-    const retentionDays = wizard.hourlyRetentionDays ?? existingTierRetention(existingSync, 'hourly') ?? DEFAULT_RETENTION_DAYS.hourly;
-    sync['hourly'] = { bucket: wizard.hourlyBucket, retentionDays };
-  }
-  if (type === 'aws' && wizard.costOptBucket !== undefined && wizard.costOptBucket.length > 0) {
-    const retentionDays = wizard.costOptRetentionDays ?? existingTierRetention(existingSync, 'costOptimization') ?? DEFAULT_RETENTION_DAYS.costOptimization;
-    sync['costOptimization'] = { bucket: wizard.costOptBucket, retentionDays };
-  }
-
-  const entry: Record<string, unknown> = type === 'gcp'
-    ? {
-        name: wizard.providerName,
-        type: 'gcp',
-        // Omitted rather than null when blank: absent means Application
-        // Default Credentials, which is the documented default.
-        ...gcpCredentialFields(wizard, target),
-        sync,
-      }
-    : {
-        name: wizard.providerName,
-        type: 'aws',
-        credentialsProfile: wizard.profile,
-        sync,
-      };
+  // Each type builds its own entry (`wizardEntry` of its desktop source).
+  const entry = source.wizardEntry({ wizard, existingSync, target });
 
   return withProviderEntry(existing, providersRaw, targetIndex, entry);
 }

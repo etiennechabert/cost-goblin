@@ -1,5 +1,6 @@
 import type { ProviderConfig, ProviderType } from '../types/config.js';
 import type { SharedProviderConfig } from '../types/sharing.js';
+import type { ProviderAuth } from '../sync/object-store.js';
 import { awsSource } from './aws/index.js';
 import type { ProviderConfigOf, SharedProviderConfigOf, SourceDefinition } from './definition.js';
 import { focusSource } from './focus/index.js';
@@ -40,6 +41,13 @@ export function providerTypesSentence(): string {
 
 export function sourceDefinition(type: ProviderType): AnySourceDefinition {
   return SOURCES[type];
+}
+
+/** The type whose definition authenticates with `auth`'s kind. */
+export function sourceTypeOfAuth(auth: ProviderAuth): ProviderType {
+  const type = PROVIDER_TYPES.find(t => SOURCES[t].authKind === auth.kind);
+  if (type === undefined) throw new Error(`No provider type authenticates as "${auth.kind}"`);
+  return type;
 }
 
 /** A table with one entry per provider type, read off each definition: how

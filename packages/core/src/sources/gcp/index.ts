@@ -135,4 +135,5 @@ export const gcpSource = {
     ...(provider.keyFile === undefined ? {} : { keyFile: provider.keyFile }),
     ...(provider.impersonateServiceAccount === undefined ? {} : { impersonateServiceAccount: provider.impersonateServiceAccount }),
   }),
+  authKind: 'gcp',
 } satisfies SourceDefinition<'gcp'>;
