@@ -18,6 +18,7 @@ import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
 import { awsProfileNames } from '../aws-profiles.js';
 import { upsertWizardProvider } from '../config-upsert.js';
 import { buildConfigTemplate, buildDimensionsTemplate, PROVIDER_ABSENT_DIMENSIONS } from '../config-templates.js';
+import { desktopSourceNamed } from '../sources/registry.js';
 import { runGcloudCapture } from '../gcloud-capture.js';
 import { createGcpIdentityResolver, defaultIdentityDeps, gcpIdentitiesFor } from '../gcp-identity.js';
 import type { GcpIdentityResolver } from '../gcp-identity.js';
@@ -326,12 +327,15 @@ export function registerSetupHandlers(app: AppContext): void {
     const path = await import('node:path');
     const { stringify, parse: parseYaml } = await import('yaml');
 
-    const forGcp = wizardConfig.type === 'gcp';
+    // The payload arrives over IPC: a type no source defines is refused
+    // before anything is written.
+    const source = desktopSourceNamed(wizardConfig.type ?? 'aws');
+    if (source === undefined) throw new Error(`Unknown provider type "${String(wizardConfig.type)}"`);
     const builtInDimensions = [
       {
         name: 'account',
         // A GCP sub-account is a project, as in the scaffolded template.
-        label: forGcp ? 'Project' : 'Account',
+        label: source.accountLabel,
         field: 'account_id',
         displayField: 'account_name',
         ...defaultDescription('account'),
@@ -352,7 +356,7 @@ export function registerSetupHandlers(app: AppContext): void {
     // default-dimension merge (dimensions-merge.ts) drops them on load; all
     // three read the same PROVIDER_ABSENT_DIMENSIONS map so the routes cannot
     // disagree.
-    const absentDims = PROVIDER_ABSENT_DIMENSIONS[wizardConfig.type ?? 'aws'];
+    const absentDims = PROVIDER_ABSENT_DIMENSIONS[source.type];
     // `tags` comes from the renderer: validated with the built-ins before
     // either file is written, like every other dimensions config about to be
     // persisted, so an entry the next load would reject (a quote or NUL in a

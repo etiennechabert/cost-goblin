@@ -35,23 +35,16 @@ import {
   listLocalMonths,
   logger,
   isStringRecord,
-  GCLOUD_ADC_LOGIN_COMMAND,
-  GCLOUD_CLI_LOGIN_COMMAND,
   isCredentialError,
-  readFocusAccountNames,
-  describeGcpImpersonationFailure,
-  isGcloudDownloadFailure,
-  isGcloudCliAccountError,
   isGcpCredentialError,
   isGcpImpersonationError,
   isGcpKeyFileError,
-  isGcpNetworkError,
-  isS3SyncDownloadFailure,
   currencyConversionPlan,
   currencyCodes,
   withCurrencyConversion,
 } from '@costgoblin/core';
 import { buildAccountReverseMap } from './query-utils.js';
+import { desktopSource, desktopSourceOfAuth } from '../sources/registry.js';
 import { applyAccountNameTransforms } from './account-name-transforms.js';
 import { CostScopeLoadError, costScopeForQueries } from './cost-scope-load.js';
 import { mergeDefaultBuiltIns } from './dimensions-merge.js';
@@ -376,12 +369,14 @@ export function createAppContext(ctx: IpcContext): AppContext {
     logger.warn(`${step}: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  /** The names each `focus` provider's last syncs read from its files. A
-   *  config that doesn't load has none: the queries report that themselves. */
+  /** The names the providers' last syncs read from their files: a `focus`
+   *  provider's folder names its accounts, the other types' exports carry
+   *  none (`accountNames` of each desktop source). A config that doesn't load
+   *  has none: the queries report that themselves. */
   async function focusAccountNames(): Promise<Map<string, string>> {
     const config = await getConfig().catch(() => null);
-    const folders = (config?.providers ?? []).filter(provider => provider.type === 'focus');
-    const perProvider = await Promise.all(folders.map(provider => readFocusAccountNames(ctx.dataDir, provider.name)));
+    const providers = config?.providers ?? [];
+    const perProvider = await Promise.all(providers.map(provider => desktopSource(provider.type).accountNames(ctx.dataDir, provider.name)));
     // In config order: a later provider's name for an id wins.
     return new Map(perProvider.flatMap(names => [...names]));
   }
@@ -1033,7 +1028,7 @@ export { isCredentialError };
 
 /** Rewrite a raw sync/listing failure into a message the UI can act on.
  *
- *  Both provider arms produce a message ending in a `Run: <command>` clause —
+ *  Each type's sign-in messages end in a `Run: <command>` clause —
  *  `error-boundary.tsx` splits on that literal separator to render the
  *  command — and each carries a provider-identifying marker the toolbar
  *  sniffs to decide which sign-in button to offer (`AWS credentials` /
@@ -1043,52 +1038,8 @@ export { isCredentialError };
  *  Anything that isn't a credential or session failure is returned unchanged:
  *  an IAM permission error must not be dressed up as "log in again". */
 export function toUserFriendlyError(err: unknown, auth: ProviderAuth): Error {
-  if (auth.kind === 'gcp') return gcpUserFriendlyError(err, auth);
-  // A folder on this computer: nothing to sign in to, so the failure (a
-  // missing folder, a file that can't be read) is already the message.
-  if (auth.kind === 'focus-folder') return err instanceof Error ? err : new Error(String(err));
-  return awsUserFriendlyError(err, auth.profile);
-}
-
-/** The GCP arm of `toUserFriendlyError`. */
-function gcpUserFriendlyError(err: unknown, auth: Extract<ProviderAuth, { kind: 'gcp' }>): Error {
-  // First: gcloud wraps an unreachable token endpoint in "Please run:
-  // gcloud auth login", and a dropped connection is no sign-in problem.
-  if (isGcpNetworkError(err)) {
-    return new Error('Couldn\'t reach Google Cloud — this machine has no network route to googleapis.com. Check your connection or VPN, then retry.');
-  }
-  // BEFORE the ADC check, whose markers this shares. A GCP sync spans two
-  // credential stores — the listing SDK reads ADC, `gcloud storage rsync`
-  // runs as gcloud's active account — and only re-running the matching one
-  // helps. Observed live: with a work account active in gcloud but personal
-  // ADC, listing succeeded and the download failed, and the ADC advice would
-  // have looped forever.
-  if (isGcloudCliAccountError(err)) {
-    return new Error(`The gcloud CLI is signed in as a different account than CostGoblin's credentials, or its session expired. Run: ${GCLOUD_CLI_LOGIN_COMMAND}`);
-  }
-  // An impersonation the IAM side refuses is a missing grant or a wrong
-  // reader; the text carries no sign-in marker, since signing in would loop.
-  if (isGcpImpersonationError(err) && err instanceof Error) {
-    return new Error(describeGcpImpersonationFailure(auth.impersonateServiceAccount, err.message));
-  }
-  if (isGcpCredentialError(err)) {
-    return new Error(`GCP credentials are missing or expired. Run: ${GCLOUD_ADC_LOGIN_COMMAND}`);
-  }
-  if (isGcloudDownloadFailure(err)) {
-    return new Error(`Download from Cloud Storage failed — your GCP session may have expired. Run: ${GCLOUD_ADC_LOGIN_COMMAND} and retry. If it persists, check your network/VPN connection.`);
-  }
-  return err instanceof Error ? err : new Error(String(err));
-}
-
-/** The AWS arm of `toUserFriendlyError`. */
-function awsUserFriendlyError(err: unknown, profile: string): Error {
-  if (isCredentialError(err)) {
-    return new Error(`AWS credentials expired for profile "${profile}". Run: aws sso login --profile ${profile}`);
-  }
-  if (isS3SyncDownloadFailure(err)) {
-    return new Error(`Download from S3 failed — your AWS session may have expired. Run: aws sso login --profile ${profile} and retry. If it persists, check your network/VPN connection.`);
-  }
-  return err instanceof Error ? err : new Error(String(err));
+  // Each type maps its own failures (`friendlyError` of its desktop source).
+  return desktopSourceOfAuth(auth).friendlyError(err, auth);
 }
 
 /** Whether an error from either provider is an authentication failure the

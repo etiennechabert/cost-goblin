@@ -1,5 +1,5 @@
-import { createFocusFolderStore, isQueryCancelled } from '@costgoblin/core';
-import type { FocusRowReader, ObjectStoreHandle, ProviderConfig } from '@costgoblin/core';
+import { isQueryCancelled } from '@costgoblin/core';
+import type { FocusRowReader } from '@costgoblin/core';
 import type { DuckDBClient } from './duckdb-client.js';
 import { FOCUS_PROBE_CONCURRENCY } from './duckdb-tuning.js';
 import { isQueryEngineUnavailable } from './query-engine-errors.js';
@@ -27,16 +27,4 @@ export function focusFolderReadOptions(db: Pick<DuckDBClient, 'runBuildQuery'>):
   readonly probeConcurrency: number;
 } {
   return { readRows: focusRowReader(db), isEngineFailure: isFocusEngineFailure, probeConcurrency: FOCUS_PROBE_CONCURRENCY };
-}
-
-/** The store `getDataInventory` lists for `provider`, when it is not one
- *  `createObjectStoreHandle` can open from the provider's auth alone: a
- *  `focus` provider's folder. Undefined for every other type. */
-export function providerInventoryStore(
-  db: Pick<DuckDBClient, 'runBuildQuery'>,
-  dataDir: string,
-  provider: ProviderConfig,
-): ObjectStoreHandle | undefined {
-  if (provider.type !== 'focus') return undefined;
-  return createFocusFolderStore({ dataDir, providerName: provider.name, ...focusFolderReadOptions(db) });
 }
