@@ -12,7 +12,8 @@ import type { DataSource, GcpReaderCheck, WizardStep } from './setup-wizard-shar
  *  the Confirm step shows. The shell (`setup-wizard.tsx`) holds the state and
  *  moves between them. */
 
-
+/** Google Cloud's mark, as published: see `AwsMark` (`setup-aws.tsx`) for
+ *  where the three marks come from and why the icon form. */
 export function GcpMark(): React.JSX.Element {
   return (
     <svg viewBox="0 0 34 30" className="h-8 w-8" aria-hidden="true">
@@ -24,13 +25,13 @@ export function GcpMark(): React.JSX.Element {
   );
 }
 
-export const GCP_EXPORTER_DOCS = 'https://github.com/etiennechabert/cost-goblin/tree/main/scripts/gcp-focus-exporter';
+const GCP_EXPORTER_DOCS = 'https://github.com/etiennechabert/cost-goblin/tree/main/scripts/gcp-focus-exporter';
 
 /** The website's Google Cloud onboarding guide; the hash opens its modal. */
-export const GCP_SETUP_GUIDE = 'https://costgoblin.com/#get-started-gcp';
+const GCP_SETUP_GUIDE = 'https://costgoblin.com/#get-started-gcp';
 
 /** The reader field's help line for what was typed. */
-export function readerHelp(input: ReturnType<typeof resolveReaderInput>): string {
+function readerHelp(input: ReturnType<typeof resolveReaderInput>): string {
   switch (input.kind) {
     case 'invalid':
       return `Use an account name like ${DEFAULT_READER_ACCOUNT_ID}, or ${SERVICE_ACCOUNT_EMAIL_RULE}.`;
@@ -45,7 +46,7 @@ export function readerHelp(input: ReturnType<typeof resolveReaderInput>): string
 /** The collapsed reader line: who the browse and the sync will read as, for
  *  what is typed so far. Undefined for an invalid reader, whose field is open
  *  with its error instead. */
-export function readerSummary(input: ReturnType<typeof resolveReaderInput>): string | undefined {
+function readerSummary(input: ReturnType<typeof resolveReaderInput>): string | undefined {
   switch (input.kind) {
     case 'invalid':
       return undefined;
@@ -268,7 +269,7 @@ export function accountName(address: string): string {
 
 /** The intro's reader refusal, while the field and project still say what it
  *  was checked against — an edit to either makes it stale. */
-export function readerDenialFor(
+function readerDenialFor(
   check: GcpReaderCheck | undefined,
   input: ReturnType<typeof resolveReaderInput>,
   project: string,
@@ -281,7 +282,7 @@ export function readerDenialFor(
  *  missing Token Creator grant identically, so the line names both; the
  *  rewritten message — the grant command and the raw denial — is one click
  *  away. */
-export function GcpReaderDenied({ reader, project, listingAccount, message, onRetry }: Readonly<{
+function GcpReaderDenied({ reader, project, listingAccount, message, onRetry }: Readonly<{
   reader: string;
   project: string | undefined;
   /** The account the reader is minted from — bucket access (ADC) — when the
@@ -322,7 +323,7 @@ export function GcpReaderDenied({ reader, project, listingAccount, message, onRe
  *  `GCLOUD_CLI_NOT_FOUND` is excluded: the login button cannot run a CLI that
  *  is not installed. So is `GCLOUD_PROJECTS_TIMEOUT`: across thousands of
  *  projects the listing is simply slow, and a sign-in cannot make it faster. */
-export function isGcpAuthError(message: string): boolean {
+function isGcpAuthError(message: string): boolean {
   if (message.length === 0 || message.includes('GCLOUD_CLI_NOT_FOUND') || message.includes(GCLOUD_PROJECTS_TIMEOUT)) return false;
   // gcloud tells an offline user to `gcloud auth login`; a sign-in can't fix it.
   if (isGcpNetworkError(new Error(message))) return false;
@@ -467,7 +468,7 @@ export function GcpBucketListDenied({ reader, listingAccount, project, message, 
  *  one, which holds only Token Creator on the read-only reader and so is never
  *  shown its project by `gcloud projects list`; and one in an organisation
  *  with thousands of projects, where that listing is slow or times out. */
-export function GcpProjectIdEntry({ id, label, prominent, onSubmit }: Readonly<{
+function GcpProjectIdEntry({ id, label, prominent, onSubmit }: Readonly<{
   id: string;
   label: string;
   prominent?: boolean | undefined;
@@ -773,6 +774,9 @@ export function GcpBrowseStep({ state, conflictsWith, onNavigate, onRetry, onCon
     && conflictsWith.length > 0
     && gcsTiersOverlap(`gs://${state.bucket}/${state.prefix}`, conflictsWith);
   const selectable = isExport && state.hasParquet && !overlaps;
+  // The tier whose folder this one would overlap: `conflictsWith` is the
+  // hourly path while browsing for daily.
+  const otherTier = state.source === 'hourly' ? 'daily' : 'hourly';
 
   return (
     <div className="flex flex-col gap-5">
@@ -834,11 +838,11 @@ export function GcpBrowseStep({ state, conflictsWith, onNavigate, onRetry, onCon
 
       {overlaps && (
         <div className="rounded-lg border border-negative/50 bg-negative-muted px-4 py-3">
-          <p className="text-sm font-medium text-negative">Already used by the daily tier</p>
+          <p className="text-sm font-medium text-negative">Already used by the {otherTier} tier</p>
           <p className="text-xs text-text-secondary mt-0.5">
             Each tier needs its own folder — reading one folder as both would sync the same rows
             twice and make the intraday views show daily grain. Pick the exporter&apos;s{' '}
-            <code className="text-text-primary">hourly/</code> folder, or skip this tier.
+            <code className="text-text-primary">{state.source}/</code> folder{onSkip === undefined ? '.' : ', or skip this tier.'}
           </p>
         </div>
       )}

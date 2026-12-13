@@ -301,6 +301,8 @@ export function FocusFolderStep({ vendor, initialFolder, fixedName, checkTaken, 
   );
 }
 
+/** Azure's mark, as published: see `AwsMark` (`setup-aws.tsx`) for where the
+ *  three marks come from and why the icon form. */
 export function AzureMark(): React.JSX.Element {
   return (
     <svg viewBox="0 0 96 96" className="h-8 w-8" aria-hidden="true">

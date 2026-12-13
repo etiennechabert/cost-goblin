@@ -765,6 +765,12 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
   // would land AFTER the user navigated away and teleport them back.
   // `handleBeaconApply` already guards the same way via a functional update.
   const stepRequestRef = useRef(0);
+  // The create step's two requests, each with a token of its own: a template
+  // save started while a backfill case is being filed (or the other way round)
+  // must not drop the other's answer, which left it on "filing" or "saving"
+  // for good. Leaving the step still drops both, through `stepRequestRef`.
+  const saveRequestRef = useRef(0);
+  const backfillRequestRef = useRef(0);
   const [sourceStarted, setSourceStarted] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
@@ -843,7 +849,10 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
    *  a listing denial, a sign-in) is the bucket step's to show. */
   function startGcpFromTypedProject(projectId: string): void {
     rereadGcpSplit();
+    // A chain start like `goToGcpProjectStep`: without this, the windows
+    // picked on an abandoned run showed, and were written, for this provider.
     setCollectedPaths(EMPTY_PATHS);
+    setRetentionPicks({});
     const project: GcpProjectChoice = { id: projectId, typed: true };
     const reader = gcpReaderFor(project);
     const token = ++stepRequestRef.current;
@@ -1055,7 +1064,7 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
     // A release whose template is hosted gets a prefilled quick-create link.
     // Asked after the step shows: without an answer it simply isn't offered.
     // Not token-guarded: the answer is fixed for the build, so it is right for
-    // this step whenever it lands, even after a Save bumped the token.
+    // this step whenever it lands, even on a later visit to it.
     api.getHostedExportsTemplateUrl().then(hostedTemplateUrl => {
       if (hostedTemplateUrl === null) return;
       setWizard(prev => prev.step === 'aws-create' ? { ...prev, hostedTemplateUrl } : prev);
@@ -1077,11 +1086,12 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
 
   function handleSaveExportsTemplate() {
     if (wizard.step !== 'aws-create') return;
-    const token = ++stepRequestRef.current;
+    const stepToken = stepRequestRef.current;
+    const token = ++saveRequestRef.current;
     const { bucketName, hourly, costOptimization, serviceRoleExists } = wizard;
-    setWizard({ ...wizard, save: { status: 'saving' } });
+    setWizard(prev => prev.step === 'aws-create' ? { ...prev, save: { status: 'saving' } } : prev);
     const settle = (save: TemplateSaveState) => {
-      if (stepRequestRef.current !== token) return;
+      if (stepRequestRef.current !== stepToken || saveRequestRef.current !== token) return;
       setWizard(prev => prev.step === 'aws-create' ? { ...prev, save } : prev);
     };
     api.saveExportsTemplate({ bucketName, hourly, costOptimization, serviceRole: !serviceRoleExists }).then(result => {
@@ -1095,11 +1105,12 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
 
   function handleFileBackfill() {
     if (wizard.step !== 'aws-create') return;
-    const token = ++stepRequestRef.current;
+    const stepToken = stepRequestRef.current;
+    const token = ++backfillRequestRef.current;
     const request = { profile: wizard.profile, tiers: backfillTiers(wizard.hourly) };
-    setWizard({ ...wizard, backfill: { status: 'filing' } });
+    setWizard(prev => prev.step === 'aws-create' ? { ...prev, backfill: { status: 'filing' } } : prev);
     const settle = (backfill: BackfillFilingState) => {
-      if (stepRequestRef.current !== token) return;
+      if (stepRequestRef.current !== stepToken || backfillRequestRef.current !== token) return;
       setWizard(prev => prev.step === 'aws-create' ? { ...prev, backfill } : prev);
     };
     api.fileBackfillCase(request).then(result => {
@@ -1297,6 +1308,10 @@ export function SetupWizard({ onComplete, source: initialSource, profile: initia
         gcpBrowseTo(wizard.project, gcpSourceMode.tier, gcpSourceMode.bucket, gcpSourceMode.prefix);
       } else if (wizard.cloud === 'gcp') {
         startGcpBucketStep(wizard.project, 'hourly');
+      } else if (sourceMode?.kind === 'aws') {
+        // Per-tier Configure: back to the tier it came for, not the Cost
+        // Optimization step the optional tiers end on.
+        startBucketStep(wizard.profile, sourceMode.tier);
       } else {
         startBucketStep(wizard.profile, 'costOptimization');
       }

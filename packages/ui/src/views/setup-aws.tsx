@@ -14,14 +14,16 @@ import type { BackfillFilingState, WizardStep } from './setup-wizard-shared.js';
  *  (`setup-wizard.tsx`) holds the state and moves between them. */
 
 
-/** The vendors' own marks, taken from their published SVGs — AWS's is
- *  Apache-2.0 artwork, Google Cloud's and Azure's are PD-textlogo on Wikimedia
- *  Commons — and used unmodified. Nominative use: they identify whose billing
- *  data CostGoblin reads, not an endorsement.
+/** The vendors' own marks (this one, `GcpMark` in `setup-gcp.tsx` and
+ *  `AzureMark` in `setup-focus-folder.tsx`), taken from their published SVGs —
+ *  AWS's is Apache-2.0 artwork, Google Cloud's and Azure's are PD-textlogo on
+ *  Wikimedia Commons; THIRD-PARTY-NOTICES.md lists each — and used unmodified.
+ *  Nominative use: they identify whose billing data CostGoblin reads, not an
+ *  endorsement.
  *
  *  Icon forms rather than the full wordmark lockups. Those run 1.67:1, 6.5:1
- *  and 1:1 respectively, which cannot be optically balanced in one row, and the
- *  tile already carries the provider's name in text beneath.
+ *  and 1:1 respectively, which cannot be optically balanced in the setup hub's
+ *  one row, and the tile already carries the provider's name in text beneath.
  *
  *  The previous marks were hand-drawn approximations. The AWS one in
  *  particular — a stroked arc beside a "W" that rendered as a bare V — read as
@@ -147,7 +149,7 @@ export function ProfileStep({ state, onSelect, onSkip, onBack }: Readonly<{
  *  failure is never rendered as a silent empty list. `setup:list-buckets` /
  *  `setup:browse-s3` funnel EVERY failure into `error`, hence the sniff rather
  *  than an exhaustive match. */
-export function AwsCredentialErrorPanel({ error, profile, onRetry }: Readonly<{
+function AwsCredentialErrorPanel({ error, profile, onRetry }: Readonly<{
   error: string;
   profile: string;
   onRetry: () => void;
@@ -255,9 +257,9 @@ export function BucketStep({ state, onSelect, onSkip, onBack, onRetry, onCreateE
   );
 }
 
-export const CLOUDFORMATION_CREATE_URL = 'https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create';
-export const SUPPORT_CASE_URL = 'https://support.console.aws.amazon.com/support/home#/case/create';
-export const COST_MANAGEMENT_PREFERENCES_URL = 'https://console.aws.amazon.com/costmanagement/home#/settings';
+const CLOUDFORMATION_CREATE_URL = 'https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create';
+const SUPPORT_CASE_URL = 'https://support.console.aws.amazon.com/support/home#/case/create';
+const COST_MANAGEMENT_PREFERENCES_URL = 'https://console.aws.amazon.com/costmanagement/home#/settings';
 
 /** The FOCUS exports a backfill covers, as chosen on the step. */
 export function backfillTiers(hourly: boolean): BackfillTier[] {
@@ -268,7 +270,7 @@ export function backfillTiers(hourly: boolean): BackfillTier[] {
  *  on request. The case text is always shown, to paste into the Support
  *  Center form on any plan. Filing it through the API is an extra the main
  *  process confirms in a native dialog (confirmAndFileBackfillCase). */
-export function BackfillRequestItem({ profile, hourly, backfill, onFile }: Readonly<{
+function BackfillRequestItem({ profile, hourly, backfill, onFile }: Readonly<{
   profile: string;
   hourly: boolean;
   backfill: BackfillFilingState;
@@ -332,7 +334,7 @@ export function proposedBucketName(): string {
 
 export type CreateExportsAnswers = Pick<Extract<WizardStep, { step: 'aws-create' }>, 'bucketName' | 'hourly' | 'costOptimization' | 'serviceRoleExists'>;
 
-export const CHECKBOX_LABEL = 'grid grid-cols-[auto_1fr] items-start gap-x-2 rounded-lg border border-border bg-bg-tertiary/20 px-3 py-2 cursor-pointer';
+const CHECKBOX_LABEL = 'grid grid-cols-[auto_1fr] items-start gap-x-2 rounded-lg border border-border bg-bg-tertiary/20 px-3 py-2 cursor-pointer';
 
 /** The one-click AWS setup (docs/aws-one-click-setup-design.md): the wizard
  *  saves a CloudFormation template with these answers baked in, someone with
@@ -463,13 +465,13 @@ export function CreateExportsStep({ state, onChange, onSave, onQuickCreateOpened
 
 /** An export whose File versioning is "Create new": sync reads Parquet only
  *  directly in a partition folder, and this layout puts none there. */
-export function createsNewFiles(state: Extract<WizardStep, { step: 'browse' }>): boolean {
+function createsNewFiles(state: Extract<WizardStep, { step: 'browse' }>): boolean {
   return state.isBillingExport && state.fileVersioning === 'create-new';
 }
 
 /** Why the browse step can't use this folder even though it is an export,
  *  shown as the confirm button's label; undefined when it can. */
-export function unusableExportReason(state: Extract<WizardStep, { step: 'browse' }>): string | undefined {
+function unusableExportReason(state: Extract<WizardStep, { step: 'browse' }>): string | undefined {
   if (state.detectedType === 'cur-legacy') return 'CUR 2.0 not supported';
   if (createsNewFiles(state)) return 'Export must overwrite its files';
   return undefined;

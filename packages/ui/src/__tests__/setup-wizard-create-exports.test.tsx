@@ -208,6 +208,23 @@ describe('SetupWizard — create the AWS exports with CloudFormation', () => {
       await waitFor(() => { expect(screen.getByText(/support plan doesn.t include API access/)).toBeDefined(); });
     });
 
+    it('shows the filed case when the template was saved while it was being filed', async () => {
+      // Both shared the step's request token, so the one started second dropped
+      // the other's answer: the case stayed on "filing", its button disabled.
+      const { api, user } = renderWizard();
+      await openCreateStep(user);
+      let fileCase: (result: Awaited<ReturnType<MockCostApi['fileBackfillCase']>>) => void = () => undefined;
+      vi.spyOn(api, 'fileBackfillCase').mockReturnValueOnce(new Promise(resolve => { fileCase = resolve; }));
+
+      await user.click(screen.getByRole('button', { name: 'File it for me…' }));
+      await user.click(screen.getByRole('button', { name: 'Save the template…' }));
+      await waitFor(() => { expect(screen.getByText(/Saved to/)).toBeDefined(); });
+      fileCase({ status: 'filed', caseId: 'case-42' });
+
+      await waitFor(() => { expect(screen.getByText(/Case filed: case-42/)).toBeDefined(); });
+      expect(screen.getByText(/Saved to/)).toBeDefined();
+    });
+
     it('says so when the request cannot be copied', async () => {
       const { user } = renderWizard();
       await openCreateStep(user);
