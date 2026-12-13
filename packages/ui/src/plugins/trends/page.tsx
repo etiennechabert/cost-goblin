@@ -1,0 +1,11 @@
+import { TrendingUp } from 'lucide-react';
+import { CostTrends } from '../../views/cost-trends.js';
+import type { PageDefinition } from '../page.js';
+
+export const trendsPage: PageDefinition<'trends'> = {
+  id: 'trends',
+  label: 'Trends',
+  description: 'Period-over-period changes',
+  Icon: TrendingUp,
+  render: ({ onEntityClick, rollupStatus }) => <CostTrends onEntityClick={onEntityClick} rollupStatus={rollupStatus} />,
+};

@@ -16,7 +16,7 @@ import type {
   WorkspacesInfo,
 } from '@costgoblin/core/browser';
 import { asDateString, asProviderName, GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
-import { MockCostApi, setDisplayCurrency } from '@costgoblin/ui';
+import { ANALYSIS_PAGES, MockCostApi, setDisplayCurrency } from '@costgoblin/ui';
 import { App } from '../renderer/App.js';
 import { fakeDebug, fakeEngine, fakeUpdate } from './helpers/renderer-bridges.js';
 
@@ -484,6 +484,75 @@ describe('App shell — header actions', () => {
     expect(save).toHaveBeenLastCalledWith({ dashboardsSidebarPinned: true });
     expect(dashboardsSidebar()).not.toBeNull();
     expect(headerButton('Dashboards').getAttribute('aria-expanded')).toBeNull();
+  });
+});
+
+describe('App shell — analysis pages', () => {
+  function analysisNav(): HTMLElement {
+    return screen.getByRole('navigation', { name: 'Dashboards and analysis' });
+  }
+
+  /** A page's header button: named by its label, which it spells out while
+   *  its page is open. */
+  function pageButton(label: string): HTMLElement {
+    return within(analysisNav()).getByRole('button', { name: label });
+  }
+
+  function openPage(id: string): Element | null {
+    return document.querySelector(`[data-page="${id}"]`);
+  }
+
+  it('puts every registered page in the header and the command palette, in the registry\'s order', async () => {
+    const user = await bootApp();
+    const labels = ANALYSIS_PAGES.map(p => p.label);
+    // Home and Dashboards come first.
+    const header = within(analysisNav()).getAllByRole('button').slice(2).map(b => b.getAttribute('aria-label'));
+    expect(header).toEqual(labels);
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    await screen.findByPlaceholderText('Type to search...');
+    const group = screen.getByRole('group', { name: 'Analysis' });
+    expect(within(group).getAllByRole('option').map(o => o.textContent)).toEqual(labels);
+  });
+
+  it('opens every registered page from its header button, and marks it open', async () => {
+    const user = await bootApp();
+    for (const page of ANALYSIS_PAGES) {
+      await user.click(pageButton(page.label));
+      await waitFor(() => { expect(openPage(page.id)).not.toBeNull(); });
+      expect(pageButton(page.label).getAttribute('aria-current')).toBe('page');
+      expect(document.querySelectorAll('[data-page]')).toHaveLength(1);
+    }
+  });
+
+  it('opens every registered page from the command palette', async () => {
+    const user = await bootApp();
+    for (const page of ANALYSIS_PAGES) {
+      await runCommand(user, page.label);
+      await waitFor(() => { expect(openPage(page.id)).not.toBeNull(); });
+    }
+    // Back to a dashboard: a dashboard id is no page.
+    await runCommand(user, 'Team costs');
+    expect(await screen.findByRole('heading', { name: 'Team costs' })).toBeDefined();
+    expect(document.querySelector('[data-page]')).toBeNull();
+  });
+
+  it('says why costs are missing while cost-scope.yaml fails to load, on every page whose data the scope applies to', async () => {
+    const api = new AppApi();
+    vi.spyOn(api, 'getCostScope').mockRejectedValue(new Error('cost-scope.yaml: unexpected end of stream'));
+    const user = await bootApp(api);
+    // The load has failed before any page is opened, so a page without the
+    // error is one that hides it, whatever the registry's order.
+    expect(await screen.findByText('Couldn\'t load your cost scope')).toBeDefined();
+    for (const page of ANALYSIS_PAGES) {
+      await user.click(pageButton(page.label));
+      await waitFor(() => { expect(openPage(page.id)).not.toBeNull(); });
+      if (page.appliesCostScope === false) {
+        expect(screen.queryByText('Couldn\'t load your cost scope')).toBeNull();
+      } else {
+        expect(await screen.findByText('Couldn\'t load your cost scope')).toBeDefined();
+      }
+    }
   });
 });
 
