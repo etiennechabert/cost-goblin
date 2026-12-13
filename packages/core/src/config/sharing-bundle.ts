@@ -333,9 +333,12 @@ export function summarizeConfigBundle(parsed: ParsedConfigBundle): ConfigBundleS
 /** Recombine a bundle's shared config with a locally-chosen AWS
  *  credentials profile. The same profile is applied to every `aws`
  *  provider — multi-provider bundles with distinct credentials per provider
- *  can adjust afterwards in the app. `gcp` providers get no credential at
- *  all: they land on Application Default Credentials, which is the
- *  zero-configuration path and the one the setup guide recommends. */
+ *  can adjust afterwards in the app. A `gcp` provider keeps the key file or
+ *  reader of the provider of the same name on disk, and one that is new lands
+ *  on Application Default Credentials, which is the zero-configuration path
+ *  and the one the setup guide recommends. A `focus` provider of the same name
+ *  on disk is kept whole (its own folder); a new one arrives with the
+ *  sender's folder. */
 export function bundleConfigWithProfile(
   shared: SharedCostGoblinConfig,
   credentialsProfile: string,

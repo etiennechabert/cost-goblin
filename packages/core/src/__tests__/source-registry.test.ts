@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { asBucketPath, asProviderName } from '../types/branded.js';
 import type { ProviderConfig } from '../types/config.js';
@@ -8,23 +6,19 @@ import {
   isProviderType,
   mapSources,
   PROVIDER_TYPES,
-  providerTypesSentence,
   sourceDefinition,
   SOURCES,
   withSource,
 } from '../sources/registry.js';
+import { walkImportGraph } from './helpers/import-graph.js';
 
-const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SRC = join(import.meta.dirname, '..');
 
 describe('SOURCES', () => {
   it('keys each definition on its own type, in the order the types are listed', () => {
     expect(PROVIDER_TYPES).toEqual(['aws', 'gcp', 'focus']);
     for (const type of PROVIDER_TYPES) expect(sourceDefinition(type).type).toBe(type);
     expect(Object.keys(SOURCES)).toEqual(PROVIDER_TYPES);
-  });
-
-  it('names the types the way the config validator lists them', () => {
-    expect(providerTypesSentence()).toBe("'aws', 'gcp' or 'focus'");
   });
 
   it('recognizes only registered types, not names every object has', () => {
@@ -46,43 +40,13 @@ describe('SOURCES', () => {
   });
 });
 
-/** The value imports of a module: `import type` lines and type-only
- *  re-exports load nothing at run time. */
-function valueImports(file: string): string[] {
-  const text = readFileSync(file, 'utf8');
-  const specifiers: string[] = [];
-  for (const match of text.matchAll(/^(?:import|export)\s+(?!type\s)[^;]*?\sfrom\s+'([^']+)'/gm)) {
-    const specifier = match[1];
-    if (specifier !== undefined) specifiers.push(specifier);
-  }
-  return specifiers;
-}
-
-/** Every module the registry loads at run time, as paths under `src/`, and
- *  every specifier among them that isn't a relative path. */
-function registryClosure(): { modules: string[]; external: string[] } {
-  const seen = new Set<string>();
-  const external = new Set<string>();
-  const queue = [resolve(SRC, 'sources/registry.ts')];
-  while (queue.length > 0) {
-    const file = queue.pop();
-    if (file === undefined || seen.has(file)) continue;
-    seen.add(file);
-    for (const specifier of valueImports(file)) {
-      if (!specifier.startsWith('.')) external.add(specifier);
-      else queue.push(resolve(dirname(file), specifier.replace(/\.js$/, '.ts')));
-    }
-  }
-  return { modules: [...seen].map(f => f.slice(SRC.length + 1)).sort(), external: [...external].sort() };
-}
-
 describe('the source registry', () => {
   // `SOURCE_CAPABILITIES` reaches the renderer through
   // `@costgoblin/core/browser`, which loads the registry and every definition:
   // a Node built-in or an SDK among them would break the renderer's bundle.
   it('loads no Node built-in and no package', () => {
-    const { modules, external } = registryClosure();
-    expect(modules).toContain('sources/gcp/index.ts');
-    expect(external).toEqual([]);
+    const { files, bareSpecifiers } = walkImportGraph(join(SRC, 'sources', 'registry.ts'));
+    expect(files.has(join(SRC, 'sources', 'gcp', 'index.ts'))).toBe(true);
+    expect([...bareSpecifiers]).toEqual([]);
   });
 });

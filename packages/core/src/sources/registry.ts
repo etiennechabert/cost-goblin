@@ -11,25 +11,25 @@ export type SourceRegistry = { readonly [K in ProviderType]: SourceDefinition<K>
 /** Every provider type's definition. A new member of `ProviderType` fails to
  *  compile here, and only here in core, until its module under `sources/`
  *  exists. The order is the order types are listed in (and their sandbox
- *  pins merged in). */
-export const SOURCES = {
+ *  pins merged in). Typed as the registry, not inferred: each definition's
+ *  sets are the ones `SOURCE_CAPABILITIES` and the other tables hand out, so
+ *  the export must not type them as mutable. */
+export const SOURCES: SourceRegistry = {
   aws: awsSource,
   gcp: gcpSource,
   focus: focusSource,
-} satisfies SourceRegistry;
-
-const REGISTRY: SourceRegistry = SOURCES;
+};
 
 /** Any one type's definition, for the parts that don't depend on the type:
  *  projection, capabilities, sandbox, absent dimensions. */
 export type AnySourceDefinition = SourceRegistry[ProviderType];
 
 export function isProviderType(value: string): value is ProviderType {
-  return Object.hasOwn(REGISTRY, value);
+  return Object.hasOwn(SOURCES, value);
 }
 
 /** The provider types, in registry order. */
-export const PROVIDER_TYPES: readonly ProviderType[] = Object.keys(REGISTRY).filter(isProviderType);
+export const PROVIDER_TYPES: readonly ProviderType[] = Object.keys(SOURCES).filter(isProviderType);
 
 /** The types as a sentence, for a message: "'aws', 'gcp' or 'focus'". */
 export function providerTypesSentence(): string {
@@ -39,7 +39,7 @@ export function providerTypesSentence(): string {
 }
 
 export function sourceDefinition(type: ProviderType): AnySourceDefinition {
-  return REGISTRY[type];
+  return SOURCES[type];
 }
 
 /** A table with one entry per provider type, read off each definition: how
@@ -47,7 +47,7 @@ export function sourceDefinition(type: ProviderType): AnySourceDefinition {
  *  `SOURCE_CAPABILITIES`, …) are kept as lookups into it. */
 export function mapSources<V>(pick: (source: AnySourceDefinition) => V): Readonly<Record<ProviderType, V>> {
   const table: Partial<Record<ProviderType, V>> = {};
-  for (const type of PROVIDER_TYPES) table[type] = pick(REGISTRY[type]);
+  for (const type of PROVIDER_TYPES) table[type] = pick(SOURCES[type]);
   if (!isComplete(table)) throw new Error('A provider type has no source definition');
   return table;
 }
@@ -62,7 +62,7 @@ function isComplete<V>(table: Partial<Record<ProviderType, V>>): table is Record
 export type SourceUse<R> = <K extends ProviderType>(source: SourceDefinition<K>, config: ProviderConfigOf<K>) => R;
 
 function bind<K extends ProviderType, R>(type: K, config: ProviderConfigOf<K>, use: SourceUse<R>): R {
-  return use(REGISTRY[type], config);
+  return use(SOURCES[type], config);
 }
 
 export function withSource<R>(config: ProviderConfig, use: SourceUse<R>): R {
@@ -73,7 +73,7 @@ export function withSource<R>(config: ProviderConfig, use: SourceUse<R>): R {
 export type SharedSourceUse<R> = <K extends ProviderType>(source: SourceDefinition<K>, shared: SharedProviderConfigOf<K>) => R;
 
 function bindShared<K extends ProviderType, R>(type: K, shared: SharedProviderConfigOf<K>, use: SharedSourceUse<R>): R {
-  return use(REGISTRY[type], shared);
+  return use(SOURCES[type], shared);
 }
 
 export function withSharedSource<R>(shared: SharedProviderConfig, use: SharedSourceUse<R>): R {

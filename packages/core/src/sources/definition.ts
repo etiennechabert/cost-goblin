@@ -29,9 +29,11 @@ export interface ProviderColumnExprs {
 }
 
 /** How `buildSource` reads a type's raw files where the providers' FOCUS
- *  exports disagree (`query/provider-projection.ts` explains each part). Every
- *  value here reaches what a rollup partition stores: a change to one bumps
- *  `revision`, or the type's rollups go on holding the old reading. */
+ *  exports disagree (`query/provider-projection.ts` explains each part). A
+ *  change to a value a rollup partition stores (the column expressions, the
+ *  optional columns, the description rewrite) bumps `revision`, or the type's
+ *  rollups go on holding the old reading. `usdRateColumn` is not one: a
+ *  rollup holds amounts as billed. */
 export interface SourceProjection {
   /** Recorded in the rollup shape signature, so bumping it rebuilds this
    *  type's rollups and no other type's. 0 adds nothing to the signature. */
