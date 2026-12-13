@@ -10,6 +10,7 @@ import { ModalShell } from '../components/ui/modal-shell.js';
 import { NO_DRAG, cn } from '../lib/utils.js';
 import { ProfilePicker } from '../components/profile-picker.js';
 import { SetupWizard } from './setup-wizard.js';
+import { CredentialsChip, UI_SOURCES } from '../sources/registry.js';
 import type { SetupWizardProps } from './setup-wizard.js';
 import { OrgAccountsSection } from './data-management-org.js';
 import { SsmParameterSection } from './data-management-ssm.js';
@@ -507,13 +508,6 @@ function MultipleSourcesNotice({ providers }: Readonly<{ providers: readonly Pro
   );
 }
 
-/** What a provider's first inventory says while it loads. */
-const INVENTORY_LOADING_LABEL: Readonly<Record<ProviderConfig['type'], string>> = {
-  aws: 'Checking S3 for available data...',
-  gcp: 'Checking Cloud Storage for available data...',
-  focus: 'Reading the folder for available data...',
-};
-
 interface ProviderSectionProps {
   readonly provider: ProviderConfig;
   /** With a single provider the section header stays slim — the page should
@@ -529,22 +523,6 @@ interface ProviderSectionProps {
   readonly onConfigChanged: () => void;
   /** Org sync/clear changed the SHARED merged lookups — refresh siblings. */
   readonly onOrgDataChanged: () => void;
-}
-
-/** What the provider reads with, beside its name: an AWS profile, how a GCP
- *  provider finds its credentials, or that a folder needs none. */
-function CredentialsChip({ provider }: Readonly<{ provider: ProviderConfig }>) {
-  if (provider.type === 'aws') {
-    return <span className="text-xs text-text-muted font-mono" title="AWS credentials profile">{provider.credentialsProfile}</span>;
-  }
-  if (provider.type === 'focus') {
-    return <span className="text-xs text-text-muted font-mono" title="Read from a folder on this computer: no cloud credentials">folder on this computer</span>;
-  }
-  return (
-    <span className="text-xs text-text-muted font-mono" title="GCP credentials">
-      {provider.keyFile === undefined ? 'application default credentials' : 'service account key'}
-    </span>
-  );
 }
 
 function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRefresh, onGcpCredentialsChanged, onCounts, onConfigChanged, onOrgDataChanged }: ProviderSectionProps) {
@@ -851,7 +829,7 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
 
       {inventoryQuery.status === 'loading' && !anySyncing && (
         <div className="rounded-xl border border-border bg-bg-secondary/50 p-12 text-center text-text-secondary">
-          {INVENTORY_LOADING_LABEL[provider.type]}
+          {UI_SOURCES[provider.type].inventoryLoadingLabel}
         </div>
       )}
 
