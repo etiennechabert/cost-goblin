@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { asDimensionId, validateViews, WIDGET_TYPES, type WidgetSpec } from '@costgoblin/core/browser';
+import { asDimensionId, validateViews, WIDGET_TYPES, workspaceCapabilities, type WidgetSpec } from '@costgoblin/core/browser';
+import type { CapabilityState } from '../plugins/capabilities.js';
 import { WIDGET_DEFINITIONS, WIDGETS } from '../plugins/dashboards/widget-registry.js';
-import { WIDGET_CATALOG, WIDGET_REGISTRY } from '../widgets/registry.js';
+import { availableWidgetCatalog, WIDGET_CATALOG, WIDGET_REGISTRY } from '../widgets/registry.js';
 
 // The order the views editor has always listed the types in.
 const CATALOG_ORDER = [
@@ -30,5 +31,17 @@ describe('widget definitions', () => {
     expect('groupBy' in spec).toBe(definition.needsGroupBy);
     const config = validateViews({ views: [{ id: 'v', name: 'V', rows: [{ widgets: [spec] }] }] });
     expect(config.views[0]?.rows[0]?.widgets[0]).toStrictEqual(spec);
+  });
+});
+
+describe('availableWidgetCatalog', () => {
+  const ready = (...types: Parameters<typeof workspaceCapabilities>[0]): CapabilityState =>
+    ({ status: 'ready', capabilities: workspaceCapabilities(types) });
+  const LOADING: CapabilityState = { status: 'loading' };
+
+  it('offers every widget type today, on every source: none requires anything', () => {
+    for (const state of [ready('aws'), ready('gcp'), ready('focus'), LOADING]) {
+      expect(availableWidgetCatalog(state)).toEqual(WIDGET_CATALOG);
+    }
   });
 });

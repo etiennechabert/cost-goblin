@@ -15,7 +15,7 @@ import type {
   WorkspaceSummary,
   WorkspacesInfo,
 } from '@costgoblin/core/browser';
-import { asDateString, asProviderName, GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
+import { asBucketPath, asDateString, asProviderName, GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
 import { ANALYSIS_PAGES, MockCostApi, setDisplayCurrency } from '@costgoblin/ui';
 import { App } from '../renderer/App.js';
 import { fakeDebug, fakeEngine, fakeUpdate } from './helpers/renderer-bridges.js';
@@ -553,6 +553,26 @@ describe('App shell — analysis pages', () => {
         expect(await screen.findByText('Couldn\'t load your cost scope')).toBeDefined();
       }
     }
+  });
+
+  it('keeps a page a Google Cloud workspace can\'t serve in the header, showing why in its place and no cost scope error', async () => {
+    const api = new AppApi();
+    const config = await api.getConfig();
+    vi.spyOn(api, 'getConfig').mockResolvedValue({
+      ...config,
+      providers: [{ name: asProviderName('gcp-main'), type: 'gcp', sync: { daily: { bucket: asBucketPath('gs://bucket/focus'), retentionDays: 365 }, intervalMinutes: 60 } }],
+    });
+    vi.spyOn(api, 'getCostScope').mockRejectedValue(new Error('cost-scope.yaml: unexpected end of stream'));
+    const commitments = vi.spyOn(api, 'queryCommitments');
+    const user = await bootApp(api);
+    await user.click(pageButton('Commitments'));
+    expect(await screen.findByRole('region', { name: 'Commitments is not available' })).toBeDefined();
+    expect(screen.getByText(/Google Cloud reports committed use discounts as credits/)).toBeDefined();
+    expect(screen.queryByText('Couldn\'t load your cost scope')).toBeNull();
+    expect(commitments).not.toHaveBeenCalled();
+    // A page the source serves still says why its costs are missing.
+    await user.click(pageButton('Trends'));
+    expect(await screen.findByText('Couldn\'t load your cost scope')).toBeDefined();
   });
 });
 

@@ -14,6 +14,7 @@ import type {
   SavingsPlanKind,
 } from '@costgoblin/core/browser';
 import {
+  COMMITMENTS_REQUIREMENT,
   EMPTY_COMMITMENT_TOTALS,
   SAVINGS_PLAN_KINDS,
   UNUSED_COST_FLOOR,
@@ -23,6 +24,8 @@ import {
   commitmentMetrics,
   commitmentOptionLabel,
   isQueryCancelled,
+  partlyMetRequirement,
+  workspaceCapabilities,
 } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
 import { useCostApi } from '../hooks/use-cost-api.js';
@@ -897,7 +900,12 @@ export function Commitments() {
   const coverageCount = coverageQuery.status === 'success' && coverageQuery.data !== null ? coverageQuery.data.entityCount : coverageRows.length;
   const renderCommitment = useCallback((row: CommitmentView) => <CommitmentDetails row={row} />, []);
 
-  const hasGcp = configQuery.status === 'success' && configQuery.data.providers.some(p => p.type === 'gcp');
+  // A workspace whose only source has no commitment lines gets the shell's
+  // panel in place of this page; one that mixes such a source with another
+  // gets this page, saying what it leaves out.
+  const partlyCountedNote = configQuery.status === 'success'
+    ? partlyMetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(configQuery.data.providers.map(p => p.type)))
+    : null;
   const rangeTag = `${dateRange.start}-${dateRange.end}`;
   const active = overview !== null && hasActivity(overview.totals);
 
@@ -919,9 +927,9 @@ export function Commitments() {
         </div>
       </div>
 
-      {hasGcp && (
+      {partlyCountedNote !== null && (
         <p className="rounded-lg border border-border bg-bg-secondary/50 px-4 py-2 text-xs text-text-secondary">
-          Google Cloud reports committed use discounts as credits rather than commitment lines, so this page does not count them yet.
+          {partlyCountedNote}
         </p>
       )}
 

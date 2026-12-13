@@ -137,6 +137,16 @@ test.describe('mixed AWS + GCP workspace', () => {
     await screenshot(page, 'gcp-mixed-explorer');
   });
 
+  test('keeps Commitments, saying Google Cloud\'s committed use discounts are not counted, and Findings for the AWS source', async () => {
+    await clickNavButton(page, 'Commitments');
+    await expect(page.getByText(/Google Cloud reports committed use discounts as credits/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Not available for this source')).toHaveCount(0);
+    await clickNavButton(page, 'Findings');
+    await expect(page.getByText('AWS cost optimization recommendations')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Not available for this source')).toHaveCount(0);
+    await assertNoReactCrash(page);
+  });
+
   // Last on purpose: Complete Setup rewrites this launch's costgoblin.yaml.
   test('re-running setup goes straight from daily to Confirm and keeps the tuned hourly retention', async () => {
     // The wizard's GCS discovery and its pre-save download check need

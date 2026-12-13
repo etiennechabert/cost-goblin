@@ -46,6 +46,9 @@ import { ListMetricBanner } from '../components/list-metric-banner.js';
 import { DateRangePicker } from '../components/date-range-picker.js';
 import type { DateRange, Granularity } from '../components/date-range-picker.js';
 import { WIDGET_REGISTRY } from '../widgets/registry.js';
+import { WIDGETS } from '../plugins/dashboards/widget-registry.js';
+import { checkRequirement, useWorkspaceCapabilities } from '../plugins/capabilities.js';
+import { WidgetUnavailableNotice } from '../components/source-unavailable.js';
 import { widgetFlex } from '../widgets/widget.js';
 import { withEnabledGroupBys } from '../widgets/enabled-group-by.js';
 import { LazyWidgetSlot, WidgetSchedulerProvider } from '../hooks/widget-load-scheduler.js';
@@ -115,6 +118,7 @@ function previousRangeFor(dr: DateRange, granularity: Granularity): DateRange {
 
 function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: CustomViewProps) {
   const api = useCostApi();
+  const capabilities = useWorkspaceCapabilities();
   const { lagDays, dateRange, pickedRange, setDateRange } = useViewDateRange();
   const hourlyConfigured = useHourlyConfigured();
 
@@ -383,6 +387,10 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
             <div key={row.widgets.map(w => w.id).join('-')} className="flex flex-wrap gap-4 items-stretch min-w-0">
               {row.widgets.map((w, colIdx) => {
                 const Renderer = WIDGET_REGISTRY[w.type];
+                // A widget the workspace's source can't serve fires no query:
+                // its place says why instead. One that requires something
+                // waits, empty, until the sources are known.
+                const check = checkRequirement(capabilities, WIDGETS[w.type].requires);
                 return (
                   <LazyWidgetSlot
                     key={w.id}
@@ -393,19 +401,23 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
                     style={widgetFlex(w.size, row.widgets.map(rw => rw.size))}
                   >
                     {reRolling && <UpdatingBadge />}
-                    <Renderer
-                      spec={w}
-                      dateRange={dateRange}
-                      previousDateRange={previousDateRange}
-                      compareEnabled={compareEnabled}
-                      calendarPeriod={calendarPeriod}
-                      granularity={granularity}
-                      globalFilters={filters}
-                      dimensions={dimensions}
-                      onSetFilter={handleSetFilter}
-                      onEntityClick={handleEntityClick}
-                      onDateRangeChange={handleDateRangeChange}
-                    />
+                    {check.status === 'loading' && <div aria-hidden="true" style={{ minHeight: placeholderMinHeight(w.type) }} />}
+                    {check.status === 'unmet' && <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} reason={check.reason} />}
+                    {check.status === 'met' && (
+                      <Renderer
+                        spec={w}
+                        dateRange={dateRange}
+                        previousDateRange={previousDateRange}
+                        compareEnabled={compareEnabled}
+                        calendarPeriod={calendarPeriod}
+                        granularity={granularity}
+                        globalFilters={filters}
+                        dimensions={dimensions}
+                        onSetFilter={handleSetFilter}
+                        onEntityClick={handleEntityClick}
+                        onDateRangeChange={handleDateRangeChange}
+                      />
+                    )}
                   </LazyWidgetSlot>
                 );
               })}

@@ -13,7 +13,8 @@ import { CustomView } from './custom-view.js';
 import { WidgetInspector } from '../components/widget-inspector.js';
 import { ViewYamlModal } from '../components/view-yaml-modal.js';
 import { ViewsLoadError } from '../components/views-load-error.js';
-import { WIDGET_CATALOG } from '../widgets/registry.js';
+import { availableWidgetCatalog } from '../widgets/registry.js';
+import { useWorkspaceCapabilities } from '../plugins/capabilities.js';
 import { getDimensionId } from '../lib/dimensions.js';
 
 interface IdGen { count: number }
@@ -71,6 +72,7 @@ interface ViewsEditorProps {
 
 export function ViewsEditor({ onConfigPersisted, onConfigLoaded }: ViewsEditorProps = {}): React.JSX.Element {
   const api = useCostApi();
+  const widgetTypeCount = availableWidgetCatalog(useWorkspaceCapabilities()).length;
   const idGenRef = useRef({ count: 0 });
   const idGen = idGenRef.current;
 
@@ -405,7 +407,7 @@ export function ViewsEditor({ onConfigPersisted, onConfigLoaded }: ViewsEditorPr
                   onChange={(e) => { setViewName(e.target.value); }}
                   className="flex-1 bg-transparent border border-border rounded px-3 py-1.5 text-text-primary"
                 />
-                <span className="text-xs text-text-muted">{WIDGET_CATALOG.length} widget types available</span>
+                <span className="text-xs text-text-muted">{widgetTypeCount} widget types available</span>
               </div>
               <input
                 type="text"

@@ -16,6 +16,8 @@ import {
   tagDimColumn,
   trailingWindow,
   UNKNOWN_WORKSPACE_CURRENCY,
+  unmetRequirement,
+  workspaceCapabilities,
   workspaceCurrencyOf,
 } from '@costgoblin/core';
 import type {
@@ -25,6 +27,7 @@ import type {
   Dollars,
   ProviderSourceSpec,
   QueryContextOptions,
+  Requirement,
   WorkspaceCurrency,
 } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
@@ -191,6 +194,19 @@ export function structuredToolResult(
   format: ResponseFormat,
 ): { content: [{ type: 'text'; text: string }] } {
   return toolResult(formatResult(result, format));
+}
+
+/** What a tool answers in place of running when the workspace's billing
+ *  sources lack what it requires (the reason its plugin gives), or null when
+ *  it can run. The tool stays listed: the sources can change while a client
+ *  is connected, and the answer tells the assistant why there is nothing. */
+export async function unavailableResult(
+  ctx: McpContext,
+  requires: Requirement,
+): Promise<{ content: [{ type: 'text'; text: string }] } | null> {
+  const config = await ctx.getConfig();
+  const reason = unmetRequirement(requires, workspaceCapabilities(config.providers.map(p => p.type)));
+  return reason === null ? null : toolResult(`Not available for this workspace's billing source. ${reason}`);
 }
 
 export async function emptyRangeResult(

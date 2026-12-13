@@ -57,7 +57,7 @@ export { CoinRainLoader } from './components/coin-rain-loader.js';
 export { SchedulerControls } from './components/scheduler-controls.js';
 export { useCostFocus, useCostFocusDispatch, useCostFocusReducer, CostFocusProvider, CostFocusDispatchProvider } from './hooks/use-cost-focus.js';
 
-export { WIDGET_REGISTRY, WIDGET_CATALOG } from './widgets/registry.js';
+export { WIDGET_REGISTRY, WIDGET_CATALOG, availableWidgetCatalog } from './widgets/registry.js';
 export type { WidgetCatalogEntry } from './widgets/registry.js';
 export { widgetFlex } from './widgets/widget.js';
 export type { WidgetCommonProps, WidgetComponent } from './widgets/widget.js';
@@ -100,6 +100,8 @@ export { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage } from './pl
 export type { AnalysisPage, AnalysisView, AnalysisViewOf, PageId } from './plugins/registry.js';
 export type { PageDefinition, PageHostProps, PageNavContext, PageShellProps } from './plugins/page.js';
 export type { DigestPageState } from './plugins/digest/page.js';
+export { WorkspaceCapabilitiesProvider, useRequirement, useWorkspaceCapabilities } from './plugins/capabilities.js';
+export type { CapabilityState } from './plugins/capabilities.js';
 export { useKeyboardShortcuts, matchesShortcut, formatShortcutLabel } from './hooks/use-keyboard-shortcuts.js';
 export type { Shortcut } from './hooks/use-keyboard-shortcuts.js';
 

@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { BaselineRecomputeStatus, RollupStatus } from '@costgoblin/core/browser';
+import type { BaselineRecomputeStatus, Requirement, RollupStatus } from '@costgoblin/core/browser';
 
 /** What the app shell hands every analysis page. Each page takes the parts
  *  it uses. */
@@ -34,6 +34,11 @@ export interface PageDefinition<Id extends string = string, S = never> {
   /** False for a page whose data no cost scope applies to: it shows no
    *  error when cost-scope.yaml fails to load. */
   readonly appliesCostScope?: boolean;
+  /** What the page needs from the workspace's billing source. A workspace
+   *  without it keeps the page in the nav, and the canvas shows the shared
+   *  "not available for this source" panel with the requirement's reason in
+   *  place of the page. */
+  readonly requires?: Requirement;
   /** Whether the nav entry carries a dot for news the page holds. */
   readonly hasNews?: (nav: PageNavContext) => boolean;
   /** The page's content. The shell mounts it as a component (see

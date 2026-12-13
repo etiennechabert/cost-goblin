@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { Dimension, DimensionId, TopNWidgetType, WidgetBase, WidgetSpec, WidgetSpecOf, WidgetType } from '@costgoblin/core/browser';
+import type { Dimension, DimensionId, Requirement, TopNWidgetType, WidgetBase, WidgetSpec, WidgetSpecOf, WidgetType } from '@costgoblin/core/browser';
 import { DEFAULT_TOP_N, isTopNWidget, type WidgetComponent } from '../../widgets/widget.js';
 
 /** What the views editor gives a widget's own settings: the widget, the
@@ -34,6 +34,10 @@ export interface WidgetDefinition<K extends WidgetType> {
    *  has a `groupBy`. */
   readonly needsGroupBy: 'groupBy' extends keyof WidgetSpecOf<K> ? true : false;
   readonly component: WidgetComponent;
+  /** What the widget needs from the workspace's billing source. A workspace
+   *  without it doesn't offer the type in the editor, and a dashboard that
+   *  already holds one shows a small notice with the reason in its place. */
+  readonly requires?: Requirement;
   /** The widget a user gets on picking this type in the editor. A ranked
    *  widget starts at the Top N it had, else at its type's default. */
   readonly defaultSpec: (ctx: DefaultSpecContext) => WidgetSpecOf<K>;

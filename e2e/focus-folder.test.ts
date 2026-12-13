@@ -94,6 +94,19 @@ test.describe('a folder of FOCUS files', () => {
     await assertNoReactCrash(page);
   });
 
+  test('keeps Findings in the nav but shows it as not available for this source, and keeps Commitments', async () => {
+    // A FOCUS folder has no recommendations export (no Cost Optimization Hub)
+    // and does carry commitment lines (CommitmentDiscount* are FOCUS columns).
+    await clickNavButton(page, 'Findings');
+    const panel = page.getByRole('region', { name: 'Findings is not available' });
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(panel.getByText(/AWS Cost Optimization Hub/)).toBeVisible();
+    await clickNavButton(page, 'Commitments');
+    await expect(page.getByText('What your reservations and savings plans cover, what they save, and what goes unused.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Not available for this source')).toHaveCount(0);
+    await assertNoReactCrash(page);
+  });
+
   // Last: it takes the folder away from the provider synced above.
   test('says so when the folder goes missing, and keeps what was synced', async () => {
     rmSync(exportDir, { recursive: true, force: true });

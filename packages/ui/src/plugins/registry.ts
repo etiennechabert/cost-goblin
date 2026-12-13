@@ -5,6 +5,7 @@ import { commitmentsPage } from './commitments/page.js';
 import { digestPage } from './digest/page.js';
 import { explorerPage } from './explorer/page.js';
 import { findingsPage } from './findings/page.js';
+import { PageGate } from './page-gate.js';
 import type { PageDefinition, PageShellProps } from './page.js';
 import { tagsPage } from './tags/page.js';
 import { trendsPage } from './trends/page.js';
@@ -60,10 +61,12 @@ export function analysisPage(id: PageId): AnalysisPage {
   return REGISTRY[id];
 }
 
-/** The open page, given the shell's props and the state it was opened with.
- *  Its `render` is mounted as a component, not called: a hook it uses stays
- *  its own, where a call would add it to the shell's hooks, whose count would
- *  then change with the open page. */
+/** The open page, given the shell's props and the state it was opened with,
+ *  or the shared "not available for this source" panel when the workspace's
+ *  source lacks what the page requires (`PageGate`). Its `render` is mounted
+ *  as a component, not called: a hook it uses stays its own, where a call
+ *  would add it to the shell's hooks, whose count would then change with the
+ *  open page. */
 export function renderAnalysisPage<K extends PageId>(view: AnalysisViewOf<K>, shell: PageShellProps): React.JSX.Element {
-  return createElement(REGISTRY[view.id].render, { ...shell, state: view.state });
+  return createElement(PageGate<PageStates[K]>, { page: REGISTRY[view.id], host: { ...shell, state: view.state } });
 }

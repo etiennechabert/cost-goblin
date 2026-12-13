@@ -1,4 +1,5 @@
-import type { WidgetType } from '@costgoblin/core/browser';
+import type { Requirement, WidgetType } from '@costgoblin/core/browser';
+import { checkRequirement, type CapabilityState } from '../plugins/capabilities.js';
 import { byWidgetType, WIDGET_DEFINITIONS } from '../plugins/dashboards/widget-registry.js';
 import type { WidgetComponent } from './widget.js';
 
@@ -12,6 +13,8 @@ export interface WidgetCatalogEntry {
   /** Widgets that have a `groupBy` field — used by the editor to know whether
    *  to show a dimension picker for this type. */
   readonly needsGroupBy: boolean;
+  /** What the widget needs from the workspace's source (`WidgetDefinition`). */
+  readonly requires?: Requirement | undefined;
 }
 
 /** What the views editor offers, in its order, from the definitions. */
@@ -20,4 +23,12 @@ export const WIDGET_CATALOG: readonly WidgetCatalogEntry[] = WIDGET_DEFINITIONS.
   label: d.label,
   description: d.description,
   needsGroupBy: d.needsGroupBy,
+  requires: d.requires,
 }));
+
+/** The catalog entries the workspace's sources can serve. While the sources
+ *  are being read nothing is held back: the editor lists every type, and the
+ *  dashboard's notice covers a widget that turns out unavailable. */
+export function availableWidgetCatalog(state: CapabilityState): readonly WidgetCatalogEntry[] {
+  return WIDGET_CATALOG.filter(c => checkRequirement(state, c.requires).status !== 'unmet');
+}
