@@ -353,7 +353,8 @@ function matrixRows(): MatrixWidget[][] {
   return rows;
 }
 
-/** The smallest valid spec per type (see views-validator.ts). Tables keep the
+/** The smallest valid spec per type (see each type's definition in
+ *  packages/core/src/dashboards/widget-specs.ts). Tables keep the
  *  default column set — the heaviest realistic table (resource-level rows). */
 function widgetSpec({ id, type, size }: MatrixWidget): Record<string, unknown> {
   const base = { id, type, size };

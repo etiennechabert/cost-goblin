@@ -1,4 +1,4 @@
-import type { WidgetType } from '@costgoblin/core/browser';
+import { WIDGET_TYPES, type WidgetType } from '@costgoblin/core/browser';
 import { baselineWidget } from '../baselines/widget.js';
 import { burndownWidget } from '../forecast/widget.js';
 import type { WidgetDefinition } from './widget-definition.js';
@@ -46,8 +46,11 @@ export const WIDGETS: WidgetDefinitions = {
 /** Every widget definition, in the editor's order. */
 export const WIDGET_DEFINITIONS: readonly AnyWidgetDefinition[] = Object.values(WIDGETS);
 
+/** Whether `record` has a key for every type core knows (its `WIDGET_TYPES`),
+ *  whatever the value: a definition may pick an `undefined` (a widget with no
+ *  inspector fields). */
 function coversEveryType<R>(record: Partial<Record<WidgetType, R>>): record is Record<WidgetType, R> {
-  return WIDGET_DEFINITIONS.every(d => record[d.type] !== undefined);
+  return WIDGET_TYPES.every(t => Object.hasOwn(record, t));
 }
 
 /** A record of one value per widget type, taken from its definition. */

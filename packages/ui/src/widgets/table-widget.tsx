@@ -20,7 +20,10 @@ import type { TableColumn } from '../lib/table-types.js';
 const ROW_LIMIT = 500;
 
 const SEED_TABLE = OVERVIEW_SEED_VIEW.rows.flatMap(r => r.widgets).find(w => w.type === 'table');
-const DEFAULT_ENABLED = SEED_TABLE?.type === 'table' ? (SEED_TABLE.enabledColumns ?? []) : ['cost', 'resource_id', 'description'];
+/** The columns a table shows when its spec sets none: the seed Cost
+ *  Overview's. The views editor starts a new table from them and resets to
+ *  them, so what it shows is what the widget draws. */
+export const DEFAULT_TABLE_COLUMNS: readonly string[] = SEED_TABLE?.type === 'table' ? (SEED_TABLE.enabledColumns ?? []) : ['cost', 'resource_id', 'description'];
 
 function formatSignedDollars(n: number): string {
   if (n < 0) return `-${formatDollars(-n)}`;
@@ -163,7 +166,7 @@ export function TableWidget({
 }: WidgetCommonProps) {
   const api = useCostApi();
 
-  const specEnabled = spec.type === 'table' ? (spec.enabledColumns ?? DEFAULT_ENABLED) : DEFAULT_ENABLED;
+  const specEnabled = spec.type === 'table' ? (spec.enabledColumns ?? DEFAULT_TABLE_COLUMNS) : DEFAULT_TABLE_COLUMNS;
 
   const fk = filtersKey(globalFilters);
 
