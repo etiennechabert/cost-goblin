@@ -44,6 +44,9 @@ describe('SOURCES', () => {
       const auth = withSource(p, (source, config) => source.auth(config));
       expect(sourceTypeOfAuth(auth)).toBe(p.type);
     }
+    // And no two types may share one: `sourceTypeOfAuth` takes the first
+    // match, so the second type's downloads would run as the first's.
+    expect(new Set(PROVIDER_TYPES.map(t => SOURCES[t].authKind)).size).toBe(PROVIDER_TYPES.length);
   });
 });
 

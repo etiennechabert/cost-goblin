@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -223,5 +223,15 @@ describe('Sync Worker', () => {
     const id = nextId++;
     sendSync(id);
     expect((await waitForResult(id)).kind).toBe('complete');
+  });
+
+  it('loads no electron module', async () => {
+    // The bundle keeps `electron` external, so an import of it anywhere the
+    // worker reaches (each type's `sources/` module included) would survive
+    // as a require, and a worker thread has no Electron API behind it. Under
+    // plain Node that require returns the binary's path and fails nothing,
+    // so the tests above can't see it.
+    const bundle = await readFile(workerPath, 'utf-8');
+    expect(bundle).not.toMatch(/require\(["']electron["']\)/);
   });
 });

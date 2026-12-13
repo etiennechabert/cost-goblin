@@ -62,7 +62,7 @@ function friendlyError(err: unknown, auth: Extract<ProviderAuth, { kind: 'gcp' }
   if (isGcloudDownloadFailure(err)) {
     return new Error(`Download from Cloud Storage failed — your GCP session may have expired. Run: ${GCLOUD_ADC_LOGIN_COMMAND} and retry. If it persists, check your network/VPN connection.`);
   }
-  return err instanceof Error ? err : new Error(String(err));
+  return asError(err);
 }
 
 export const gcpDesktopSource = {

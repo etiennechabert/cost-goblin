@@ -373,7 +373,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
    *  provider's folder names its accounts, the other types' exports carry
    *  none (`accountNames` of each desktop source). A config that doesn't load
    *  has none: the queries report that themselves. */
-  async function focusAccountNames(): Promise<Map<string, string>> {
+  async function exportAccountNames(): Promise<Map<string, string>> {
     const config = await getConfig().catch(() => null);
     const providers = config?.providers ?? [];
     const perProvider = await Promise.all(providers.map(provider => desktopSource(provider.type).accountNames(ctx.dataDir, provider.name)));
@@ -401,7 +401,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     // A folder of FOCUS files names its own accounts (an Azure subscription
     // is a GUID otherwise). Below the org data and the CSV: a name the user
     // synced or wrote wins over the export's.
-    for (const [id, name] of await focusAccountNames()) {
+    for (const [id, name] of await exportAccountNames()) {
       if (!raw.has(id)) raw.set(id, name);
     }
 
