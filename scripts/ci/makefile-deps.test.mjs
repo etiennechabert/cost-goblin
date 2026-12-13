@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const makefile = fileURLToPath(new URL('../../Makefile', import.meta.url));
-const desktopManifest = fileURLToPath(new URL('../../packages/desktop/package.json', import.meta.url));
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+const desktopManifest = join(repoRoot, 'packages', 'desktop', 'package.json');
+const readManifest = (dir) => JSON.parse(readFileSync(join(repoRoot, dir, 'package.json'), 'utf8'));
 const STAMP = join('node_modules', '.installed-package-lock.json');
 
 // `npm ci` deletes node_modules and installs it afresh. It can fail before
@@ -171,8 +173,7 @@ describe('Makefile targets', () => {
   const targets = parseTargets(readFileSync(makefile, 'utf8'));
 
   it('makes every target that runs npm or npx depend on deps', () => {
-    // `release` only runs `npm version`, which reads package.json, not node_modules.
-    const exempt = new Set(['deps', 'release']);
+    const exempt = new Set(['deps']);
     const usesNodeModules = (recipe) => recipe.some((line) => /\bnp[mx]\b/.test(line));
     const missing = [...targets]
       .filter(([name, { recipe }]) => !exempt.has(name) && usesNodeModules(recipe))
@@ -189,5 +190,38 @@ describe('Makefile targets', () => {
     expect(recipe).toEqual(['npm run build --workspace=packages/desktop', 'npx electron packages/desktop']);
     // ...and that package's entry point is the bundle the build step just wrote.
     expect(JSON.parse(readFileSync(desktopManifest, 'utf8')).main).toBe('out/main/main.js');
+  });
+
+  it('type-checks and lints in `make lint` what `npm run check` does', () => {
+    // The two lists are written apart; the e2e targets' copy of the suite list
+    // had fallen to 3 of the 11 suites before they ran the npm scripts instead.
+    const check = readManifest('.').scripts.check.split(' && ');
+    const lint = (targets.get('lint')?.recipe ?? []).map((line) => line.replace(/^npx /, ''));
+    expect(lint).toEqual(check.filter((command) => command !== 'vitest run'));
+  });
+
+  it('runs only npm scripts that exist where they run', () => {
+    // A renamed script fails its target with "Missing script", and so does
+    // `npm run build --workspaces` without --if-present: the mcp package has no
+    // build script.
+    const root = readManifest('.');
+    const has = (dir, script) => Object.hasOwn(readManifest(dir).scripts ?? {}, script);
+    const missing = [];
+    for (const [name, { recipe }] of targets) {
+      for (const line of recipe) {
+        const cwd = /^cd (\S+) &&/.exec(line)?.[1];
+        for (const [, script, flags] of line.matchAll(/\bnpm run ([\w:-]+)([^&;|]*)/g)) {
+          if (/--workspaces\b/.test(flags)) {
+            const having = root.workspaces.filter((dir) => has(dir, script));
+            const ok = /--if-present\b/.test(flags) ? having.length > 0 : having.length === root.workspaces.length;
+            if (!ok) missing.push(`${name}: ${script} --workspaces`);
+            continue;
+          }
+          const dir = /--workspace=(\S+)/.exec(flags)?.[1] ?? cwd ?? '.';
+          if (!has(dir, script)) missing.push(`${name}: ${script} in ${dir}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });

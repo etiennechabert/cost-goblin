@@ -1,4 +1,4 @@
-.PHONY: deps dev prod reset test e2e e2e-core e2e-config e2e-stress perf perf-queries lint dist dist-mac dist-win dist-linux release help
+.PHONY: deps dev prod reset test e2e e2e-core e2e-config e2e-stress lint dist help
 .DEFAULT_GOAL := help
 
 BUILD = npm run build --workspace=packages/desktop
@@ -22,85 +22,49 @@ prod: deps ## Build and launch Electron in production mode
 	$(BUILD)
 	npx electron packages/desktop
 
+# The dev app's folder under Electron's appData: ~/Library/Application Support
+# on macOS, $XDG_CONFIG_HOME (default ~/.config) on Linux.
 reset: ## Wipe app data and config — next launch shows wizard
-	rm -rf "$(HOME)/Library/Application Support/@costgoblin"
-	@echo "Cleared app data and config — next launch will show the wizard"
+	@case "$$(uname -s)" in \
+		Darwin) dir="$(HOME)/Library/Application Support/@costgoblin";; \
+		Linux) dir="$${XDG_CONFIG_HOME:-$(HOME)/.config}/@costgoblin";; \
+		*) echo "make reset knows the macOS and Linux app data folders only" >&2; exit 1;; \
+	esac; \
+	rm -rf "$$dir" && echo "Cleared $$dir — next launch will show the wizard"
 
+# The DuckDB and sync worker tests load the built worker bundles.
 test: deps ## Run vitest
+	npm run build:worker --workspace=packages/desktop
 	npx vitest run
 
+# The e2e targets run the package.json scripts, which list the suites.
 e2e: deps ## Build and run all E2E tests
-	$(BUILD)
-	npx playwright test e2e/views-core.test.ts e2e/views-config.test.ts e2e/stress.test.ts
-	npx tsx e2e/collect-coverage.ts
+	npm run e2e
 
 e2e-core: deps ## Build and run core views E2E (Overview, Trends, etc.)
-	$(BUILD)
-	npx playwright test e2e/views-core.test.ts
-	npx tsx e2e/collect-coverage.ts
+	npm run e2e:core
 
 e2e-config: deps ## Build and run config views E2E (Sync, Dims, Scope)
-	$(BUILD)
-	npx playwright test e2e/views-config.test.ts
-	npx tsx e2e/collect-coverage.ts
+	npm run e2e:config
 
 e2e-stress: deps ## Build and run widget growth stress tests
-	$(BUILD)
-	npx playwright test e2e/stress.test.ts
+	npm run e2e:stress
 
-dist: deps ## Build distributable installer for current platform
-	npm run build --workspaces
+# Builds what release.yml builds (--if-present: the mcp package has no build
+# script), for this machine's platform and arch only: electron-builder packages
+# node_modules as is (npmRebuild: false), and npm ci installs only this
+# machine's DuckDB binding. Releases come from release.yml, on a pushed tag.
+dist: deps ## Build a distributable installer for this machine
+	npm run build --workspaces --if-present
 	npx --no-install electron-builder --publish never
 
-dist-mac: deps ## Build macOS .dmg and .zip (current arch only)
-	npm run build --workspaces
-	npx --no-install electron-builder --mac --arm64 --publish never
-
-dist-win: deps ## Build Windows .exe installer
-	npm run build --workspaces
-	npx --no-install electron-builder --win --publish never
-
-dist-linux: deps ## Build Linux .AppImage and .deb
-	npm run build --workspaces
-	npx --no-install electron-builder --linux --publish never
-
-release: ## Bump version (patch/minor/major), tag, and push to trigger release
-	@echo "Current version: $$(node -p 'require("./package.json").version')"
-	@echo ""
-	@echo "  1) patch"
-	@echo "  2) minor"
-	@echo "  3) major"
-	@echo ""
-	@read -p "Select bump type [1/2/3]: " choice; \
-	case $$choice in \
-		1) bump=patch;; \
-		2) bump=minor;; \
-		3) bump=major;; \
-		*) echo "Invalid choice"; exit 1;; \
-	esac; \
-	npm version $$bump --no-git-tag-version && \
-	version=$$(node -p 'require("./package.json").version') && \
-	cd packages/desktop && npm version $$version --no-git-tag-version && cd ../.. && \
-	git add package.json package-lock.json packages/desktop/package.json && \
-	git commit -m "Release v$$version" && \
-	git tag "v$$version" && \
-	echo "" && \
-	echo "Tagged v$$version — push with:" && \
-	echo "  git push origin main --tags"
-
-perf: deps ## Build and run performance benchmarks
-	$(BUILD)
-	npx playwright test e2e/perf.test.ts
-
-perf-queries: deps ## Build and run query performance diagnostics
-	$(BUILD)
-	npx playwright test e2e/perf-queries.test.ts
-
-lint: deps ## Run tsc + eslint
+lint: deps ## Run tsc + eslint (npm run check without vitest)
 	npx tsc --noEmit -p packages/core/tsconfig.json
 	npx tsc --noEmit -p packages/ui/tsconfig.json
 	npx tsc --noEmit -p packages/desktop/tsconfig.json
-	npx eslint packages/*/src/
+	npx tsc --noEmit -p packages/mcp/tsconfig.json
+	npx tsc --noEmit -p e2e/tsconfig.json
+	npx eslint packages/core/src/ packages/ui/src/ packages/desktop/src/ packages/mcp/src/
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
