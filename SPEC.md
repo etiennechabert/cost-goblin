@@ -86,6 +86,8 @@ costgoblin/
 
 The frontend codes against an abstract `CostApi` interface. The desktop app implements it via Electron IPC. A future web mode would implement it via HTTP.
 
+`CostApi` is assembled from one slice per plugin (`BudgetsApi`, `DigestApi`, `QueryApi`, …) in `packages/core/src/api/`. Each slice file also holds the plugin's channel map: the IPC channel and argument count of every method, from which the preload builds the bridge. The sketch below lists the main methods.
+
 ```typescript
 interface CostApi {
   // Cost queries
@@ -1384,11 +1386,15 @@ When the configured tag is missing on a row and a `fallbackTag` is set, the quer
 ### Electron IPC Bridge
 
 ```typescript
-// preload/preload.ts
-contextBridge.exposeInMainWorld('costgoblin', {
-  queryCosts: (params) => ipcRenderer.invoke('query:costs', params),
+// packages/core/src/api/budgets.ts
+export const budgetsChannels = {
+  getBudgets: { channel: 'budgets:get', args: 0 },
   // ...
-} satisfies CostApi);
+} satisfies ChannelMap<BudgetsApi>;
+
+// preload/preload.ts — every mapped method is one ipcRenderer.invoke of its channel
+const api: CostApi = { ...bridge(invoke, COST_API_CHANNELS), /* subscriptions, cancel */ };
+contextBridge.exposeInMainWorld('costgoblin', api);
 
 // renderer
 const result = await window.costgoblin.queryCosts(params);

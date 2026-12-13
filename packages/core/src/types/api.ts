@@ -1,83 +1,29 @@
-import type { BuiltInDimension, CostGoblinConfig, DimensionsConfig, NormalizationRule, OrgNode, TagDimension } from './config.js';
-import type {
-  BaselineCreateInput,
-  BaselineDetail,
-  BaselineDriftRow,
-  BaselineRecomputeStatus,
-  BaselineRecord,
-  BaselineSnapshot,
-  BaselinesConfigState,
-  BaselinesDiscoveryConfig,
-  BaselinesListParams,
-  BaselinesListResult,
-  BaselineUpdatePatch,
-} from './baseline.js';
-import type { DigestEvent, DigestParams, DigestResult, DigestStatus } from './digest.js';
-import type { RollupGrainEstimate } from '../rollup/estimator.js';
-import type { ForecastParams, ForecastResult } from '../forecast/compute-forecast.js';
+import type { QueryApi } from '../api/query.js';
+import type { ForecastApi } from '../api/forecast.js';
+import type { TrendsApi } from '../api/trends.js';
+import type { TagsApi } from '../api/tags.js';
+import type { FindingsApi } from '../api/findings.js';
+import type { CommitmentsApi } from '../api/commitments.js';
+import type { BudgetsApi } from '../api/budgets.js';
+import type { ExplorerApi } from '../api/explorer.js';
+import type { DashboardsApi } from '../api/dashboards.js';
+import type { BaselinesCostApi } from '../api/baselines.js';
+import type { DigestApi } from '../api/digest.js';
+import type { SharingApi } from '../api/sharing.js';
+import type { AiAssistantApi } from '../api/ai-assistant.js';
+import type { SyncApi } from '../api/sync.js';
+import type { SetupApi } from '../api/setup.js';
+import type { ConfigApi } from '../api/config.js';
+import type { OrgApi } from '../api/org.js';
+import type { DimensionsApi } from '../api/dimensions.js';
+import type { CostScopeApi } from '../api/cost-scope.js';
+import type { PreferencesApi } from '../api/preferences.js';
+import type { TelemetryApi } from '../api/telemetry.js';
+import type { WorkspacesApi } from '../api/workspaces.js';
+import type { BuiltInDimension, TagDimension } from './config.js';
+import type { BaselineRecomputeStatus } from './baseline.js';
 import type { GcsFolderKind } from '../sync/gcs-export-layout.js';
-import type { ExportsStackDefaults } from '../aws-setup/exports-stack.js';
-import type { BackfillCaseResult, BackfillRequest } from '../aws-setup/backfill.js';
-import type { AliasSuggestion } from '../normalize/similarity.js';
-import type { ViewsConfig } from './views.js';
-import type { GcpIdentityResult } from './gcp-identity.js';
-import type { BudgetsConfig, BudgetStatusParams, BudgetStatusResult } from './budgets.js';
-import type { CostScopeConfig, CostScopePreviewRange, CostScopePreviewResult } from './cost-scope.js';
-import type { WorkspaceCurrency } from './currency.js';
-import type { TelemetryPreferences, TelemetryStatus, TelemetryOutboxEntry } from '../telemetry/types.js';
-import type {
-  ApplyConfigBundleParams,
-  ApplyConfigBundleResult,
-  CheckConfigBeaconParams,
-  CheckConfigBeaconResult,
-  DataSharingResult,
-  DataSharingStatus,
-  ExportConfigBundleResult,
-  PreviewConfigBundleResult,
-  PreviewSharedSourceResult,
-  PublishConfigBundleResult,
-  PullSharedSourceResult,
-  SharedPullProgress,
-  SharedPullSelection,
-  SharedSourceInfo,
-} from './sharing.js';
-import type {
-  ExplorerFilterValue,
-  ExplorerFilterValuesParams,
-  ExplorerOverviewParams,
-  ExplorerOverviewResult,
-  ExplorerPreferences,
-  ExplorerPreferencesUpdate,
-  ExplorerRowsParams,
-  ExplorerRowsResult,
-  AggregatedGroupCountParams,
-  AggregatedTableParams,
-  AggregatedTableResult,
-} from './explorer.js';
-import type {
-  CommitmentCoverageParams,
-  CommitmentCoverageResult,
-  CommitmentsParams,
-  CommitmentsResult,
-} from './commitments.js';
-import type {
-  CostQueryParams,
-  CostResult,
-  DailyCostsParams,
-  DailyCostsResult,
-  EntityDetailParams,
-  EntityDetailResult,
-  MissingTagsParams,
-  MissingTagsResult,
-  CommitmentPaymentOption,
-  CommitmentTerm,
-  SavingsResult,
-  SyncStatus,
-  SyncLogLine,
-  SyncLogLevel,
-  TrendQueryParams,
-  TrendResult,
-} from './query.js';
+import type { CommitmentPaymentOption, CommitmentTerm } from './query.js';
 
 export interface SavingsPreferences {
   readonly hiddenActionTypes: readonly string[];
@@ -331,437 +277,32 @@ export interface ColumnValuesPreview {
   readonly stripIssues: StripPatternIssues;
 }
 
-export interface CostApi {
-  queryCosts(params: CostQueryParams): Promise<CostResult>;
-  queryDailyCosts(params: DailyCostsParams): Promise<DailyCostsResult>;
-  /** Where the period will end, from its spend so far and the recent daily
-   *  run rate; the actual total once the period is over. */
-  queryForecast(params: ForecastParams): Promise<ForecastResult>;
-  queryTrends(params: TrendQueryParams): Promise<TrendResult>;
-  queryMissingTags(params: MissingTagsParams): Promise<MissingTagsResult>;
-  querySavings(): Promise<SavingsResult>;
-  /** What the reservations and savings plans did over the range: used and
-   *  unused cost, the usage they covered, each commitment. */
-  queryCommitments(params: CommitmentsParams): Promise<CommitmentsResult>;
-  /** Commitment coverage of the usage, split by a dimension. */
-  queryCommitmentCoverage(params: CommitmentCoverageParams): Promise<CommitmentCoverageResult>;
-  queryEntityDetail(params: EntityDetailParams): Promise<EntityDetailResult>;
-  /** `syncId` addresses one (provider, tier) sync: `'{providerName}:{tier}'`.
-   *  The legacy tier-only ids ('default'|'hourly'|'cost-optimization') are
-   *  still accepted and resolve against the first configured provider. */
-  getSyncStatus(syncId?: string): Promise<SyncStatus>;
-  /** Current backlog of the live sync/S3 activity log (main-process ring
-   *  buffer, ephemeral — cleared on app restart). */
-  getSyncLog(): Promise<readonly SyncLogLine[]>;
-  /** Subscribe to new sync/S3 log lines as they're appended. Returns an
-   *  unsubscribe fn. Pushed via IPC, so no polling. */
-  subscribeSyncLog(listener: (line: SyncLogLine) => void): () => void;
-  /** Append a renderer-originated line to the sync/S3 activity log — used by
-   *  on-demand actions (manual Sync/Prune) to narrate the S3 check, which
-   *  otherwise runs silently when there's nothing to download. */
-  appendSyncLog(level: SyncLogLevel, message: string): Promise<void>;
-  /** Empty the sync/S3 activity log ring buffer. */
-  clearSyncLog(): Promise<void>;
-  getConfig(): Promise<CostGoblinConfig>;
-  getDimensions(): Promise<Dimension[]>;
-  getOrgTree(): Promise<OrgNode[]>;
-  /** Inventory for one provider's tier. `providerName` defaults to the
-   *  first configured provider. */
-  getDataInventory(tier?: DataTier, providerName?: string): Promise<DataInventoryResult>;
-  /** The same shape built from what is on disk alone: no remote listing and
-   *  no credentials, so `periods` are the local ones and the remote totals
-   *  are zero. */
-  getLocalDataInventory(tier?: DataTier, providerName?: string): Promise<DataInventoryResult>;
-  syncPeriods(files: readonly { key: string; contentHash: string; size: number }[], syncId?: string): Promise<{ filesDownloaded: number; rowsProcessed: number }>;
-  cancelSync(syncId?: string): Promise<void>;
-  getFilterValues(dimensionId: string, filters: Record<string, readonly string[]>, dateRange?: { start: string; end: string }, opts?: { bypassCostScope?: boolean }, origin?: string): Promise<{ value: string; label: string; count: number }[]>;
-  deleteLocalPeriod(period: string, tier?: DataTier, providerName?: string): Promise<void>;
-  openDataFolder(): Promise<void>;
-  ssoLogin(profile: string): Promise<void>;
-  /** Establish GCP Application Default Credentials by spawning
-   *  `gcloud auth application-default login`. Takes no profile: ADC is a
-   *  single machine-wide credential, which is why this is its own method
-   *  rather than an argument on `ssoLogin`. Rejects with a message
-   *  containing `GCLOUD_CLI_NOT_FOUND` when the CLI is not installed. */
-  /** Runs a gcloud sign-in. `'adc'` establishes Application Default
-   *  Credentials (the listing half); `'cli'` signs the gcloud CLI itself in
-   *  (the `gcloud storage rsync` download half). They are NOT interchangeable
-   *  — a GCP sync authenticates through both stores, and re-running ADC cannot
-   *  refresh a stale CLI account. Defaults to `'adc'`.
-   *
-   *  ADC is always the user's own login: a provider's
-   *  `impersonateServiceAccount` is applied per client on top of it, so no
-   *  provider needs to be named here. */
-  gcloudLogin(mode?: GcloudLoginMode): Promise<void>;
-  getAccountMapping(): Promise<AccountMappingStatus>;
-  /** `postSetup` is true only on the launch immediately following the setup
-   *  wizard (carried across the wizard's relaunch), so the UI can land the user
-   *  on the data-sync screen instead of an empty dashboard. */
-  getSetupStatus(): Promise<{ configured: boolean; postSetup: boolean }>;
-  testConnection(params: { profile: string; bucket: string }): Promise<{ ok: boolean; error?: string | undefined }>;
-  listAwsProfiles(): Promise<string[]>;
-  listS3Buckets(profile: string): Promise<{ buckets: { name: string; region: string }[]; error?: string | undefined }>;
-  browseS3(params: { profile: string; bucket: string; prefix: string }): Promise<{ prefixes: string[]; isBillingExport: boolean; detectedType: 'daily' | 'hourly' | 'cost-optimization' | 'cur-legacy' | 'unknown'; missingColumns: string[]; fileVersioning: ExportFileVersioning; error?: string | undefined }>;
-  /** Saves the billing-exports CloudFormation template, with the wizard's
-   *  answers as its parameter defaults, where the user picks. */
-  saveExportsTemplate(defaults: ExportsStackDefaults): Promise<ExportConfigBundleResult>;
-  /** Files the support case asking AWS to backfill the exports, through the
-   *  Support API. Needs a Business support plan or above. */
-  fileBackfillCase(request: BackfillRequest): Promise<BackfillCaseResult>;
-  /** The release's hosted copy of that template, for a prefilled quick-create
-   *  link; null while no bucket hosts it (save and upload instead). */
-  getHostedExportsTemplateUrl(): Promise<string | null>;
-  /** Projects visible to the gcloud CLI's active account. Backed by
-   *  `gcloud projects list`, not an SDK call: the CLI is already a hard
-   *  requirement of the GCP download path, so this adds no dependency where
-   *  the Resource Manager client would. */
-  listGcpProjects(): Promise<{ projects: readonly GcpProject[]; error?: string | undefined }>;
-  /** Who each GCP credential path runs as — read-only, no tokens. The
-   *  listing identity is what the Cloud Storage SDK reads (the provider's
-   *  `keyFile`, else Application Default Credentials) with the provider's
-   *  `impersonateServiceAccount` minted on top of it; the download identity is
-   *  what `gcloud storage rsync` (and `gcloud projects list`) runs as —
-   *  gcloud's credential, after its `auth/*` overrides, impersonating the
-   *  provider's reader or else gcloud's own setting. `warnings` names every
-   *  disagreement between the two, `notes` what cannot be checked.
-   *
-   *  `providerName` selects whose `impersonateServiceAccount` / `keyFile` to
-   *  apply; omitted (the wizard, before a provider exists) both are treated
-   *  as unset. An unknown or non-GCP name is `unavailable`. */
-  getGcpIdentities(providerName?: string): Promise<GcpIdentityResult>;
-  /** Buckets in one project, read through Application Default Credentials —
-   *  the same client `browseGcs` and the sync's listing half build — as the
-   *  user's own login, or as `impersonateServiceAccount` when given, which is
-   *  then exactly the identity the provider will sync as. */
-  listGcsBuckets(projectId: string, impersonateServiceAccount?: string): Promise<{ buckets: readonly { name: string }[]; error?: string | undefined }>;
-  browseGcs(params: { projectId: string; bucket: string; prefix: string; impersonateServiceAccount?: string | undefined }): Promise<GcsBrowseResult>;
-  /** Runs `gcloud storage ls` on one export folder as the identity the
-   *  provider's downloads will run as (see `GcsDownloadCheckParams`), so the
-   *  wizard proves the saved config can actually download before saving it. */
-  verifyGcsDownload(params: GcsDownloadCheckParams): Promise<GcsDownloadCheckResult>;
-  /** Write starter `costgoblin.yaml` / `dimensions.yaml` (only where absent)
-   *  and reveal the config folder. `providerType` selects which arm is active
-   *  in the template and which the other is commented out beside — a GCP user
-   *  handed the AWS template has to delete a block before the app will start,
-   *  which is exactly the friction this exists to remove. Defaults to `aws`. */
-  scaffoldConfig(providerType?: 'aws' | 'gcp'): Promise<void>;
-  /** Opens the system's folder picker. Resolves to the chosen folder's
-   *  absolute path, or null when the user cancels. */
-  pickFocusFolder(): Promise<string | null>;
-  /** Reads a folder as a `focus` provider would, without saving anything. */
-  checkFocusFolder(folder: string): Promise<FocusFolderCheck>;
-  getSavingsPreferences(): Promise<SavingsPreferences>;
-  saveSavingsPreferences(prefs: SavingsPreferencesUpdate): Promise<void>;
-  getUIPreferences(): Promise<UIPreferences>;
-  saveUIPreferences(prefs: UIPreferencesUpdate): Promise<void>;
-  discoverTagKeys(): Promise<{ tags: { key: string; sampleValues: string[]; rowCount: number; distinctCount: number; coveragePct: number }[]; samplePeriod: string }>;
-  /** Preview of a built-in column's values for the dimension editor. The
-   *  main process rejects `nameStripPatterns` beyond the caps in
-   *  `strip-pattern-limits.ts`, and reports patterns it could not apply in
-   *  `stripIssues`. */
-  discoverColumnValues(field: string, opts?: { useOrgAccounts?: boolean; accountNameFromTag?: string; nameStripPatterns?: readonly string[]; normalize?: NormalizationRule; useRegionNames?: boolean; maxLength?: number }): Promise<ColumnValuesPreview>;
-  getDimensionsConfig(): Promise<DimensionsConfig>;
-  saveDimensionsConfig(config: DimensionsConfig): Promise<void>;
-  /** Estimate the rollup cost/benefit of a candidate dimensions config before
-   *  committing the (background) re-roll: directional size/compression/rebuild
-   *  bands plus per-dimension raw-only flags (rollup design §8). Probes a recent
-   *  month, so it needs data on disk — returns an empty estimate otherwise. */
-  estimateRollupGrain(candidate: DimensionsConfig): Promise<RollupGrainEstimate>;
-  /** User-defined dashboard views. Read-modify-write through `saveViewsConfig`.
-   *  `resetViewsConfig` overwrites the file with the seed (Cost Overview) view.
-   *  `getViewsConfig` writes the seed views only when views.yaml doesn't
-   *  exist; one that fails to parse or validate is left as it is and the call
-   *  rejects with why. */
-  getViewsConfig(): Promise<ViewsConfig>;
-  saveViewsConfig(config: ViewsConfig): Promise<void>;
-  resetViewsConfig(): Promise<ViewsConfig>;
-  /** Reveal `views.yaml` in the OS file manager (Finder / Explorer). */
-  revealViewsFolder(): Promise<void>;
-  /** The currency the workspace's amounts are in: the `BillingCurrency` of
-   *  the synced daily files; when they hold more than one, US dollars where
-   *  every other amount can be converted (`converted`), and `mixed` where
-   *  not. The queries convert the same providers, so this is what every cost
-   *  the app shows is in. */
-  getWorkspaceCurrency(): Promise<WorkspaceCurrency>;
-  /** Writes the defaults only when cost-scope.yaml doesn't exist; one that
-   *  fails to parse or validate is left as it is and the call rejects with
-   *  why. Every cost query rejects the same way until it loads, rather than
-   *  run without the user's metric and exclusion rules. */
-  getCostScope(): Promise<CostScopeConfig>;
-  saveCostScope(config: CostScopeConfig): Promise<void>;
-  /** Exclusion tallies, daily histogram and sample line items of `config`
-   *  over `range` (the period picked on the Cost Scope preview). */
-  previewCostScope(config: CostScopeConfig, range: CostScopePreviewRange): Promise<CostScopePreviewResult>;
-  revealCostScopeFolder(): Promise<void>;
-  /** Monthly budgets (budgets.yaml). A workspace without the file has none;
-   *  `getBudgets` rejects when the file exists but doesn't load.
-   *  `saveBudgets` replaces the whole list, and refuses to add a filter on a
-   *  dimension the workspace doesn't have (one a stored budget already has,
-   *  on a dimension removed since, is kept). `queryBudgetStatus` forecasts
-   *  each budget's month and says where it stands. */
-  getBudgets(): Promise<BudgetsConfig>;
-  saveBudgets(config: BudgetsConfig): Promise<void>;
-  queryBudgetStatus(params: BudgetStatusParams): Promise<BudgetStatusResult>;
-  /** Daily histogram + aggregate totals for the Explorer. Independent of
-   *  sort so the histogram doesn't re-fetch when the user reorders a
-   *  column. */
-  queryExplorerOverview(params: ExplorerOverviewParams): Promise<ExplorerOverviewResult>;
-  /** Top-|cost| sample rows under the explorer's filters + sort. Only
-   *  fires when sort / filters / range / scope changes — the overview
-   *  query handles the histogram independently. */
-  queryExplorerRows(params: ExplorerRowsParams): Promise<ExplorerRowsResult>;
-  queryAggregatedTable(params: AggregatedTableParams): Promise<AggregatedTableResult>;
-  /** How many groups an aggregated table has: the `totalRows` a
-   *  `queryAggregatedTable` asked with `deferTotalRows` left out. */
-  countAggregatedGroups(params: AggregatedGroupCountParams): Promise<number>;
-  /** Facet values for a single dim under the explorer's other filters.
-   *  Rolls the current dim out of the filter set so the dropdown shows
-   *  every value remaining under the other filters. */
-  getExplorerFilterValues(params: ExplorerFilterValuesParams): Promise<ExplorerFilterValue[]>;
-  getExplorerPreferences(): Promise<ExplorerPreferences>;
-  /** Persist a partial preferences update. Omitted fields are preserved on
-   *  disk — send only the fields being changed. See
-   *  `ExplorerPreferencesUpdate` for why that matters. */
-  saveExplorerPreferences(prefs: ExplorerPreferencesUpdate): Promise<void>;
-  getAutoSyncEnabled(): Promise<boolean>;
-  setAutoSyncEnabled(enabled: boolean): Promise<void>;
-  /** Minimum minutes between auto-sync runs. Default: 24 × 60 (one day).
-   *  Clamped server-side to [60, 7×24×60]. */
-  getAutoSyncIntervalMinutes(): Promise<number>;
-  setAutoSyncIntervalMinutes(minutes: number): Promise<void>;
-  getAutoSyncStatus(): Promise<AutoSyncStatus>;
-  /** Whether the scheduler automatically prunes out-of-retention local data on
-   *  each run. Off by default. Shares the auto-sync scheduler — enabling it
-   *  starts the scheduler even when auto-download is off. */
-  getAutoPruneEnabled(): Promise<boolean>;
-  setAutoPruneEnabled(enabled: boolean): Promise<void>;
-  /** Delete every local billing period that has fallen outside its tier's
-   *  retention window, across all configured tiers. Returns what was removed.
-   *  Local-only — no S3 access required. */
-  pruneNow(): Promise<PruneResult>;
-  /** Runs the AWS Organizations side sync with `profile`'s credentials and
-   *  stores the result under `providerName` (defaults to the first
-   *  configured provider). Results from every provider are merged into the
-   *  account-name/tag lookups the queries consume. */
-  syncOrgAccounts(profile: string, providerName?: string): Promise<OrgSyncResult>;
-  getOrgSyncResult(): Promise<OrgSyncResult | null>;
-  getOrgSyncProgress(): Promise<OrgSyncProgress | null>;
-  /** Region-name cache info (count of resolved long-names + last sync time +
-   *  the full per-region metadata map so the UI can display it in an expanded
-   *  view).
-   *  Populated as a side-effect of syncOrgAccounts. Returns null when no
-   *  sync has ever been attempted; when the SSM step failed, returns
-   *  count=0 with lastError set so the UI can explain why. */
-  getRegionNamesInfo(): Promise<{ count: number; syncedAt: string; lastError: string | null; regions: Record<string, { longName: string; country: string; continent: string }> } | null>;
-  /** Delete every file produced by the AWS Org sync (accounts, account-tag
-   *  lookup, region-name cache). Idempotent. */
-  clearOrgData(): Promise<void>;
-  /** Re-fetch only the SSM region-name cache, without re-running the slow
-   *  per-account org sync. Surfaces errors directly to the caller. */
-  syncRegionNames(profile: string): Promise<{ count: number; syncedAt: string }>;
-
-  /** Create or update the provider named `providerName` (UPSERT — other
-   *  configured providers are preserved). */
-  writeConfig(config: {
-    providerName: string;
-    /** Provider arm to write. Omitted means `'aws'`, so pre-#517 callers
-     *  keep their behaviour. `profile` is read only by the aws arm and
-     *  `keyFile` only by the gcp one; `costOptBucket` is ignored for gcp,
-     *  which has no Cost Optimization Hub analogue. For `focus`, `dailyBucket`
-     *  is the folder to read and only `retentionDays` applies beside it. */
-    type?: 'aws' | 'gcp' | 'focus' | undefined;
-    profile: string;
-    keyFile?: string | undefined;
-    /** GCP only: the service account to read the bucket as. Authoritative
-     *  when present — '' clears an existing entry's reader. Omit it to keep
-     *  the entry's value (or none, for a new provider). */
-    impersonateServiceAccount?: string | undefined;
-    dailyBucket: string;
-    /** Per-tier retention, each from that tier's own picker on the Confirm
-     *  step. Omitted keeps the replaced entry's value, else the core default. */
-    retentionDays?: number | undefined;
-    hourlyRetentionDays?: number | undefined;
-    costOptRetentionDays?: number | undefined;
-    hourlyBucket?: string | undefined;
-    costOptBucket?: string | undefined;
-    tags?: { tagName: string; label: string; concept?: string | undefined }[] | undefined;
-  }): Promise<void>;
-  /** Swap the AWS credentials profile of one provider (default: the first),
-   *  leaving bucket paths and every other config field untouched. */
-  updateAwsProfile(profile: string, providerName?: string): Promise<void>;
-  /** Remove a provider from the config by exact name. Its on-disk data tree
-   *  is left in place (never a data-loss operation); rejects removing the
-   *  last remaining provider. */
-  removeProvider(providerName: string): Promise<void>;
-  getAliasSuggestions(tagName: string): Promise<AliasSuggestion[]>;
-  dismissSuggestion(tagName: string, canonical: string, aliases: readonly string[]): Promise<void>;
-  acceptSuggestion(tagName: string, canonical: string, aliases: readonly string[]): Promise<void>;
-  /** Cancel all queued (not yet running) DuckDB queries. Call on view
-   *  navigation so stale queries from the previous view don't hold pool
-   *  connections and slow down the new view's queries. */
-  /** Export the org-shared config (providers minus credentials, dimensions,
-   *  org tree, cost scope, views) as a single bundle file via a save
-   *  dialog. */
-  exportConfigBundle(): Promise<ExportConfigBundleResult>;
-  /** Open-dialog + parse + validate a bundle file. Returns the raw content
-   *  alongside the summary — the renderer hands the content back to
-   *  `applyConfigBundle`, which re-validates in the main process. */
-  previewConfigBundleFile(): Promise<PreviewConfigBundleResult>;
-  /** Fetch + parse + validate a bundle from an explicit S3 location (the
-   *  import dialog's "fetch from S3" source). Unlike `checkConfigBeacon`,
-   *  failures are reported, never swallowed. */
-  fetchConfigBundleFromS3(params: { profile: string; location: string }): Promise<PreviewConfigBundleResult>;
-  /** Validate and write a bundle to the config directory. Existing config
-   *  files are copied to a timestamped backup folder first. The chosen AWS
-   *  profile is injected into every imported provider. */
-  applyConfigBundle(params: ApplyConfigBundleParams): Promise<ApplyConfigBundleResult>;
-  /** Publish the current config as a bundle to S3. Defaults to the
-   *  well-known beacon key (`costgoblin/org-config.yaml`) at the root of
-   *  the daily billing-export bucket, where teammates' setup wizards discover it;
-   *  `location` overrides the destination (custom keys publish fine but
-   *  are not auto-discovered). `profile` overrides the AWS profile for
-   *  just this action (publishing needs s3:PutObject, which day-to-day
-   *  read-only profiles often lack); defaults to the configured sync
-   *  profile. */
-  publishConfigBundle(params?: { location?: string | undefined; profile?: string | undefined }): Promise<PublishConfigBundleResult>;
-  /** Probe a bucket for a published team configuration. Used by the setup
-   *  wizard right after bucket selection. */
-  checkConfigBeacon(params: CheckConfigBeaconParams): Promise<CheckConfigBeaconResult>;
-  // --- Peer data sharing (LAN, TLS-PSK) ---
-  /** Publisher: current sharing state, including the sharing key while on. */
-  getDataSharingStatus(): Promise<DataSharingStatus>;
-  /** Publisher: start sharing this machine's data on the local network. */
-  enableDataSharing(): Promise<DataSharingResult>;
-  /** Publisher: stop sharing. */
-  disableDataSharing(): Promise<DataSharingResult>;
-  /** Publisher: rotate the access secret (revokes outstanding keys) and
-   *  return a fresh sharing key. */
-  rotateDataSharingKey(): Promise<DataSharingResult>;
-  /** Consumer: fetch + verify a teammate's manifest WITHOUT downloading data,
-   *  so the UI can show which tiers/months are on offer before committing. */
-  previewSharedSource(key: string): Promise<PreviewSharedSourceResult>;
-  /** Consumer: same preview, but for the already-saved source (the key stays
-   *  in the main process — used by the "reconnect" affordance). */
-  previewStoredSource(): Promise<PreviewSharedSourceResult>;
-  /** Consumer: connect with a pasted sharing key, pull the snapshot over the
-   *  encrypted channel, verify it, and import data + config locally. `selection`
-   *  limits which tiers/periods are pulled; omit to pull everything. */
-  addSharedSource(key: string, selection?: SharedPullSelection): Promise<PullSharedSourceResult>;
-  /** Consumer: the configured shared source, or null if none. */
-  getSharedSource(): Promise<SharedSourceInfo | null>;
-  /** Consumer: live progress of an in-flight pull (polled by the UI). */
-  getSharedPullProgress(): Promise<SharedPullProgress>;
-  /** Consumer: re-pull from the configured source. `selection` overrides the
-   *  stored choice; omit to reuse what was last pulled. */
-  refreshSharedSource(selection?: SharedPullSelection): Promise<PullSharedSourceResult>;
-  /** Consumer: forget the configured source (local data is left in place). */
-  removeSharedSource(): Promise<void>;
-  cancelPendingQueries(): Promise<void>;
-  /** Wipe every backend cache (LRU result cache, column probe cache,
-   *  in-flight de-dup map, materialized base table, plus the in-memory
-   *  config/dimensions/views snapshots). The base table is re-warmed in
-   *  the background. The renderer should follow up with its own view
-   *  refresh so the user sees fresh data. */
-  clearAllCaches(): Promise<void>;
-  /** Machine-derived DuckDB tuning defaults + ranges + the user's current
-   *  overrides, for the performance settings UI. */
-  getPerformanceInfo(): Promise<PerformanceInfo>;
-  /** Persist DuckDB tuning overrides (null = auto) and apply them live. */
-  setPerformanceSettings(perf: PerformanceSettings): Promise<void>;
-  /** Resolve once the in-memory cost_base materialized table is ready (`true`)
-   *  or the wait times out / no base is being built (`false`). The renderer
-   *  awaits this before the startup dimension prewarm so those probes — and the
-   *  first dashboard queries that follow — hit the in-memory base instead of
-   *  racing the materialize with concurrent full raw-parquet scans. */
-  awaitMaterializedBase(timeoutMs: number): Promise<boolean>;
-  // --- Cost Baselines ---
-  /** List baselines with filter/sort/paging; returns items plus the summed
-   *  potential/realized over the filtered discovered partition. */
-  listBaselines(params: BaselinesListParams): Promise<BaselinesListResult>;
-  /** Full detail (record + stored daily history + snapshots) for one baseline. */
-  getBaseline(id: string): Promise<BaselineDetail | null>;
-  /** Pin a baseline for a scope. Rejects a duplicate normalized scope+basis. */
-  createBaseline(input: BaselineCreateInput): Promise<BaselineRecord>;
-  /** Atomic update: band edit + status change + note, with auto-summary. */
-  updateBaseline(id: string, patch: BaselineUpdatePatch): Promise<BaselineRecord | null>;
-  deleteBaseline(id: string): Promise<void>;
-  /** Re-discover + recompute all baselines. `startFresh` replaces every
-   *  discovered baseline (incl. user-edited) with a fresh discovery; otherwise
-   *  untouched orphans are pruned and edited ones preserved. A baseline is
-   *  rewritten only from data the run read: one whose data can't be read is
-   *  left as it was. When discovery can't run (no data in the lookback, no
-   *  grain), a start-fresh run wipes nothing and fails, as does a run that
-   *  could refresh nothing: the status channel says why. */
-  recomputeBaselines(opts?: { readonly startFresh?: boolean }): Promise<void>;
-  /** Point-in-time snapshot history for a baseline (for trend analysis). */
-  getBaselineSnapshots(id: string): Promise<readonly BaselineSnapshot[]>;
-  /** "What changed" breakdown: contribution by a child dimension, trailing vs
-   *  band window. */
-  getBaselineDrift(id: string, childDimension: string): Promise<readonly BaselineDriftRow[]>;
-  getBaselinesConfig(): Promise<BaselinesConfigState>;
-  setBaselinesConfig(config: BaselinesDiscoveryConfig): Promise<BaselinesConfigState>;
-  resetBaselinesConfig(): Promise<BaselinesConfigState>;
-  // --- What changed digest ---
-  /** One week's or month's digest: the days on which a dimension value cost
-   *  far more or less than usual, and the values whose cost moved against
-   *  the previous period, for every enabled dimension. Computed from the
-   *  data as it is now, capped at the cost scope's freshness lag. */
-  getDigest(params: DigestParams): Promise<DigestResult>;
-  /** What the scan after the last syncs found that the user has not opened
-   *  the page for yet, and whether such a scan shows a desktop notification. */
-  getDigestStatus(): Promise<DigestStatus>;
-  /** Turn the desktop notification after a sync on or off (per workspace). */
-  setDigestNotifications(enabled: boolean): Promise<DigestStatus>;
-  /** The user is looking at the digest: clear the unseen count. */
-  markDigestSeen(): Promise<DigestStatus>;
-  /** Status changes, and requests to show a period (the user clicked a
-   *  notification). Returns an unsubscribe fn. Pushed via IPC. */
-  subscribeDigest(listener: (event: DigestEvent) => void): () => void;
-  /** Whether the embedded MCP server is listening right now. */
-  getMcpServerRunning(): Promise<boolean>;
-  /** Enable or disable the embedded MCP server (opt-in, OFF by default). The
-   *  choice is saved per workspace as `mcp.enabled` in ui-preferences.json and
-   *  honoured at every launch. Enabling starts the server and saves ON only
-   *  once it listens; a failed start saves OFF and rejects. Disabling saves OFF,
-   *  then stops the server. */
-  setMcpServerRunning(enabled: boolean): Promise<void>;
-  /** The shared secret a client must send as an `Authorization: Bearer <token>`
-   *  header to reach the MCP server. The server never reads it from the URL. */
-  getMcpToken(): Promise<string>;
-  /** Rotate the MCP token, restarting the server if running. Returns the new
-   *  token. Existing clients must update their config to keep working. */
-  regenerateMcpToken(): Promise<string>;
-  /** Opt-in telemetry channel preferences (all default OFF). */
-  getTelemetryPreferences(): Promise<TelemetryPreferences>;
-  /** Persist telemetry channel preferences and apply them live — enabling a
-   *  channel lazily initialises the Sentry SDK, disabling all of them flushes
-   *  and shuts it down. */
-  setTelemetryPreferences(prefs: TelemetryPreferences): Promise<void>;
-  /** Whether a DSN is configured and whether the SDK is active this session,
-   *  so the UI can explain why nothing is (or is) being sent. */
-  getTelemetryStatus(): Promise<TelemetryStatus>;
-  /** The local telemetry audit log — one entry per event handed to the
-   *  transport — so the user can see exactly what left the machine. Most
-   *  recent first. */
-  getTelemetryOutbox(): Promise<readonly TelemetryOutboxEntry[]>;
-  // --- Workspaces ---
-  /** Enumerate workspaces and which one is active. */
-  getWorkspaces(): Promise<WorkspacesInfo>;
-  /** Create a workspace from the given source. `switchTo` relaunches into it
-   *  on success (the promise then never settles meaningfully). */
-  createWorkspace(name: string, source: CreateWorkspaceSource, switchTo: boolean): Promise<WorkspacesInfo>;
-  /** Rename a workspace. Renaming the active one relaunches the app. */
-  renameWorkspace(from: string, to: string): Promise<WorkspacesInfo>;
-  /** Delete a workspace and ALL its synced data/config. Rejects the active
-   *  workspace and the last remaining one. */
-  deleteWorkspace(name: string): Promise<WorkspacesInfo>;
-  /** Persist the workspace as last-used and relaunch into it. */
-  switchWorkspace(name: string): Promise<void>;
-  /** Finish the setup wizard: optionally claim a name for the initial
-   *  'default' workspace (renamed just before restart), then relaunch with
-   *  the post-setup flag. Pass null to keep the current name. */
-  completeSetup(workspaceName: string | null): Promise<void>;
-}
+/** Everything the renderer asks the main process, as `window.costgoblin`:
+ *  the union of each plugin's slice in `../api/`. A new method goes in its
+ *  plugin's slice, with an entry in that slice's channel map. */
+export interface CostApi extends
+  QueryApi,
+  ForecastApi,
+  TrendsApi,
+  TagsApi,
+  FindingsApi,
+  CommitmentsApi,
+  BudgetsApi,
+  ExplorerApi,
+  DashboardsApi,
+  BaselinesCostApi,
+  DigestApi,
+  SharingApi,
+  AiAssistantApi,
+  SyncApi,
+  SetupApi,
+  ConfigApi,
+  OrgApi,
+  DimensionsApi,
+  CostScopeApi,
+  PreferencesApi,
+  TelemetryApi,
+  WorkspacesApi {}
 
 export interface AccountMappingEntry {
   readonly accountId: string;

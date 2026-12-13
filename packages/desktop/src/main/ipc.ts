@@ -26,32 +26,45 @@ import { registerWorkspacesHandlers } from './handlers/workspaces.js';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
+/** The handler modules an app registers on `ipcMain`: every channel the
+ *  `CostApi` slices map (packages/core/src/api/), and those of the preload's
+ *  other bridges. The updater's (handlers/update.ts) are registered by
+ *  main.ts itself. */
+const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
+  registerQueryHandlers,
+  registerSyncHandlers,
+  registerConfigHandlers,
+  registerSetupHandlers,
+  registerDimensionsHandlers,
+  registerSavingsHandlers,
+  registerUIHandlers,
+  registerOrgHandlers,
+  registerAutoSyncHandlers,
+  registerViewsHandlers,
+  registerCostScopeHandlers,
+  registerSharingHandlers,
+  registerDataSharingHandlers,
+  registerExplorerHandlers,
+  registerDebugHandlers,
+  registerMcpHandlers,
+  registerRollupHandlers,
+  registerQueryEngineHandlers,
+  registerBaselinesHandlers,
+  registerBudgetsHandlers,
+  registerDigestHandlers,
+  registerTelemetryHandlers,
+  registerSyncLogHandlers,
+  registerWorkspacesHandlers,
+];
+
+/** Registers every handler module's channels for `app`. */
+export function registerAppHandlers(app: AppContext): void {
+  for (const register of HANDLER_MODULES) register(app);
+}
+
 export function registerIpcHandlers(ctx: IpcContext): AppContext {
   const app = createAppContext(ctx);
-  registerQueryHandlers(app);
-  registerSyncHandlers(app);
-  registerConfigHandlers(app);
-  registerSetupHandlers(app);
-  registerDimensionsHandlers(app);
-  registerSavingsHandlers(app);
-  registerUIHandlers(app);
-  registerOrgHandlers(app);
-  registerAutoSyncHandlers(app);
-  registerViewsHandlers(app);
-  registerCostScopeHandlers(app);
-  registerSharingHandlers(app);
-  registerDataSharingHandlers(app);
-  registerExplorerHandlers(app);
-  registerDebugHandlers(app);
-  registerMcpHandlers(app);
-  registerRollupHandlers(app);
-  registerQueryEngineHandlers(app);
-  registerBaselinesHandlers(app);
-  registerBudgetsHandlers(app);
-  registerDigestHandlers(app);
-  registerTelemetryHandlers(app);
-  registerSyncLogHandlers();
-  registerWorkspacesHandlers(app);
+  registerAppHandlers(app);
 
   app.warmupBase();
 

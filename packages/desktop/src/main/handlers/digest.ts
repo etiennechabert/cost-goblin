@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, Notification } from 'electron';
 import { addDays, asDateString, digestNotificationText, isDateString, isDigestGranularity, logger } from '@costgoblin/core';
 import type { DigestEvent, DigestParams, DigestResult, DigestStatus, DigestUnusualSpend, WorkspaceCurrency } from '@costgoblin/core';
+import { DIGEST_EVENT } from '@costgoblin/core/api';
 import type { AppContext } from './context.js';
 import { originStore } from '../query-log.js';
 
@@ -33,7 +34,7 @@ export function parseDigestParams(raw: unknown): DigestParams {
 }
 
 function broadcast(event: DigestEvent): void {
-  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('digest:event', event);
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send(DIGEST_EVENT, event);
 }
 
 // Electron drops a notification's click handler once nothing references the
