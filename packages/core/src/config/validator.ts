@@ -1,6 +1,5 @@
 import { asDimensionId, describeTagSource, findTagIdCollisions, tagSourceKey, tagSqlColumn } from '../types/branded.js';
 import { isSafeColumnIdentifier } from '../query/identifier-validator.js';
-import { hasControlChar } from './control-chars.js';
 import { parseProviderName } from './provider-name.js';
 import { isProviderType, providerTypesSentence, sourceDefinition } from '../sources/registry.js';
 import { ConfigValidationError, assertArray, assertNumber, assertObject, assertString } from './validation-primitives.js';
@@ -18,8 +17,8 @@ import type {
   ProviderConfig,
 } from '../types/config.js';
 
-export { hasControlChar };
-export { ConfigValidationError, assertArray, assertNumber, assertObject, assertString };
+export { hasControlChar } from './control-chars.js';
+export { ConfigValidationError, assertArray, assertNumber, assertObject, assertString } from './validation-primitives.js';
 
 function isValidNormalizationRule(value: string): value is NormalizationRule {
   return value === 'lowercase' || value === 'uppercase' || value === 'lowercase-kebab' || value === 'lowercase-underscore' || value === 'camelCase';
