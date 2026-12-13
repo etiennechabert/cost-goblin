@@ -1,4 +1,4 @@
-.PHONY: deps dev prod reset test e2e e2e-core e2e-config e2e-stress perf perf-queries lint dist dist-mac dist-win dist-linux release help
+.PHONY: deps dev prod reset test e2e e2e-core e2e-config e2e-stress lint dist dist-mac dist-win dist-linux release help
 .DEFAULT_GOAL := help
 
 BUILD = npm run build --workspace=packages/desktop
@@ -29,24 +29,18 @@ reset: ## Wipe app data and config — next launch shows wizard
 test: deps ## Run vitest
 	npx vitest run
 
+# The e2e targets run the package.json scripts, which list the suites.
 e2e: deps ## Build and run all E2E tests
-	$(BUILD)
-	npx playwright test e2e/views-core.test.ts e2e/views-config.test.ts e2e/stress.test.ts
-	npx tsx e2e/collect-coverage.ts
+	npm run e2e
 
 e2e-core: deps ## Build and run core views E2E (Overview, Trends, etc.)
-	$(BUILD)
-	npx playwright test e2e/views-core.test.ts
-	npx tsx e2e/collect-coverage.ts
+	npm run e2e:core
 
 e2e-config: deps ## Build and run config views E2E (Sync, Dims, Scope)
-	$(BUILD)
-	npx playwright test e2e/views-config.test.ts
-	npx tsx e2e/collect-coverage.ts
+	npm run e2e:config
 
 e2e-stress: deps ## Build and run widget growth stress tests
-	$(BUILD)
-	npx playwright test e2e/stress.test.ts
+	npm run e2e:stress
 
 dist: deps ## Build distributable installer for current platform
 	npm run build --workspaces
@@ -88,19 +82,13 @@ release: ## Bump version (patch/minor/major), tag, and push to trigger release
 	echo "Tagged v$$version — push with:" && \
 	echo "  git push origin main --tags"
 
-perf: deps ## Build and run performance benchmarks
-	$(BUILD)
-	npx playwright test e2e/perf.test.ts
-
-perf-queries: deps ## Build and run query performance diagnostics
-	$(BUILD)
-	npx playwright test e2e/perf-queries.test.ts
-
-lint: deps ## Run tsc + eslint
+lint: deps ## Run tsc + eslint (npm run check without vitest)
 	npx tsc --noEmit -p packages/core/tsconfig.json
 	npx tsc --noEmit -p packages/ui/tsconfig.json
 	npx tsc --noEmit -p packages/desktop/tsconfig.json
-	npx eslint packages/*/src/
+	npx tsc --noEmit -p packages/mcp/tsconfig.json
+	npx tsc --noEmit -p e2e/tsconfig.json
+	npx eslint packages/core/src/ packages/ui/src/ packages/desktop/src/ packages/mcp/src/
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
