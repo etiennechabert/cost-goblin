@@ -7,6 +7,7 @@ import {
   ConfigValidationError,
   isPluginId,
   loadPluginChoices,
+  loadPluginsFile,
   logger,
   pluginChoicesToYaml,
   pluginSwitchRefusal,
@@ -62,13 +63,14 @@ export function registerPluginsHandlers(app: AppContext): void {
     if (refusal !== null) throw new ConfigValidationError(refusal);
     // A plugins.yaml that exists but doesn't load is the user's to repair:
     // this rejects on it rather than write over it.
-    const choices = withPluginChoice(await loadPluginChoices(pluginsPath(ctx)), id, on);
+    const stored = await loadPluginsFile(pluginsPath(ctx));
+    const choices = withPluginChoice(stored.choices, id, on);
     // Written beside the file and renamed over it, so a crash mid-write
     // leaves the choices as they were.
     const path = pluginsPath(ctx);
     const tmpPath = `${path}.${randomUUID()}.tmp`;
     try {
-      await writeFile(tmpPath, stringify(pluginChoicesToYaml(choices)));
+      await writeFile(tmpPath, stringify(pluginChoicesToYaml(choices, stored.others)));
       await rename(tmpPath, path);
     } catch (err: unknown) {
       await rm(tmpPath, { force: true }).catch(() => undefined);

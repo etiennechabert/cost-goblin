@@ -96,9 +96,25 @@ import {
   type ExplorerPreferences,
   type ExplorerPreferencesUpdate,
   type UIPreferences,
+  DEFAULT_COST_SCOPE,
+  DEFAULT_EXPLORER_HIDDEN_COLUMNS,
+  DEFAULT_LAG_DAYS,
+  SAVINGS_PREFERENCES_DEFAULTS,
+  computeBudgetStatuses,
+  computeForecast,
+  computeRollupEstimate,
+  pluginSwitchRefusal,
+  resolvePluginStatuses,
+  tagSqlColumn,
+  validateBudgets,
+  validateCostScope,
+  withPluginChoice,
+  workspaceCapabilities,
+  type PluginChoices,
+  type PluginId,
+  type PluginStatuses,
+  type WorkspaceCapabilities,
 } from '@costgoblin/core/browser';
-import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, DEFAULT_LAG_DAYS, SAVINGS_PREFERENCES_DEFAULTS, computeBudgetStatuses, computeForecast, computeRollupEstimate, pluginSwitchRefusal, resolvePluginStatuses, tagSqlColumn, validateBudgets, validateCostScope, withPluginChoice, workspaceCapabilities } from '@costgoblin/core/browser';
-import type { PluginChoices, PluginId, PluginStatuses, WorkspaceCapabilities } from '@costgoblin/core/browser';
 import { daysAgo, daysBetween } from '../lib/dates.js';
 import { commitmentPurchase, resourceAction } from './savings-recommendations.js';
 import { mockCommitmentCoverageResult, mockCommitmentsResult } from './commitments.js';

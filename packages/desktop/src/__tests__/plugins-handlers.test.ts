@@ -77,6 +77,13 @@ describe('plugins:get and plugins:set', () => {
     expect(await h.ipc.invoke('plugins:get')).toMatchObject({ commitments: { status: 'unavailable' }, trends: { status: 'on' } });
   });
 
+  it('keeps the choices a newer version wrote for plugins this one does not know', async () => {
+    const h = await pluginsApp();
+    await writeFile(pluginsFile(h), 'plugins:\n  later-plugin: false\n');
+    await h.ipc.invoke('plugins:set', 'trends', false);
+    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { trends: false, 'later-plugin': false } });
+  });
+
   it('rejects on a plugins.yaml that does not load, and does not write over it', async () => {
     const h = await pluginsApp();
     await writeFile(pluginsFile(h), 'plugins:\n  trends: maybe\n');

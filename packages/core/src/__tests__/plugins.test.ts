@@ -2,9 +2,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadPluginChoices } from '../config/loader.js';
+import { loadPluginChoices, loadPluginsFile } from '../config/loader.js';
 import { pluginChoicesToYaml } from '../config/plugins-serialize.js';
-import { validatePluginChoices } from '../config/plugins-validator.js';
+import { validatePluginChoices, validatePluginsFile } from '../config/plugins-validator.js';
 import { ConfigValidationError } from '../config/validator.js';
 import { widgetPlugin, WIDGET_TYPES } from '../dashboards/widget-specs.js';
 import { PLUGIN_IDS, isPluginId } from '../plugins/ids.js';
@@ -134,9 +134,10 @@ describe('plugins.yaml', () => {
     expect(await loadPluginChoices(await file('plugins:\n'))).toEqual({});
   });
 
-  it('reads the choices, dropping plugins this version does not know', async () => {
-    const path = await file('plugins:\n  findings: false\n  later-plugin: true\n  __proto__: true\n  ai-assistant: true\n');
+  it('reads the choices, and sets aside the ones for plugins this version does not know', async () => {
+    const path = await file('plugins:\n  findings: false\n  later-plugin: true\n  __proto__: true\n  odd key: false\n  ai-assistant: true\n');
     expect(await loadPluginChoices(path)).toEqual({ 'ai-assistant': true, findings: false });
+    expect((await loadPluginsFile(path)).others).toEqual([['later-plugin', true]]);
   });
 
   it('refuses a value that is not true or false, and a section that is not a map', () => {
@@ -144,9 +145,9 @@ describe('plugins.yaml', () => {
     expect(() => validatePluginChoices({ plugins: ['findings'] })).toThrow(ConfigValidationError);
   });
 
-  it('writes the choices in the manifest order, and reads them back', () => {
-    const yaml = pluginChoicesToYaml({ sharing: false, trends: true });
-    expect(Object.keys(yaml.plugins)).toEqual(['trends', 'sharing']);
-    expect(validatePluginChoices(yaml)).toEqual({ trends: true, sharing: false });
+  it('writes the choices in the manifest order, then the ones set aside, and reads them back', () => {
+    const yaml = pluginChoicesToYaml({ sharing: false, trends: true }, [['later-plugin', true]]);
+    expect(Object.keys(yaml.plugins)).toEqual(['trends', 'sharing', 'later-plugin']);
+    expect(validatePluginsFile(yaml)).toEqual({ choices: { trends: true, sharing: false }, others: [['later-plugin', true]] });
   });
 });
