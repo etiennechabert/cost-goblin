@@ -321,7 +321,7 @@ describe('bundleConfigWithProfile', () => {
     });
     const bundle = buildConfigBundle({
       config: {
-        providers: [focus('azure-main', '/Users/sender/exports/azure', 365), focus('oracle', '/Users/sender/exports/oci', 365)],
+        providers: [focus('azure-main', '/Users/sender/exports/azure', 365)],
         defaults: { periodDays: 30, costMetric: 'effective', lagDays: 1 },
       },
       dimensions: { builtIn: [], tags: [] },
@@ -332,17 +332,15 @@ describe('bundleConfigWithProfile', () => {
     const shared = parseConfigBundle(serializeConfigBundle(bundle)).bundle.sections.config;
     expect(shared.providers.map(p => [p.type, String(p.sync.daily.bucket)])).toEqual([
       ['focus', '/Users/sender/exports/azure'],
-      ['focus', '/Users/sender/exports/oci'],
     ]);
 
-    const config = bundleConfigWithProfile(shared, 'unused', [focus('azure-main', '/Users/me/azure', 90)]);
-
-    // Never rewritten as an AWS provider with the import's profile.
-    expect(config.providers).toEqual([
-      focus('azure-main', '/Users/me/azure', 90),
-      focus('oracle', '/Users/sender/exports/oci', 365),
-    ]);
-    expect(validateConfig(costGoblinConfigToYaml(config)).providers).toEqual(config.providers);
+    // Never rewritten as an AWS provider with the import's profile: the
+    // receiver's own folder where it has the source, the sender's otherwise.
+    const mine = bundleConfigWithProfile(shared, 'unused', [focus('azure-main', '/Users/me/azure', 90)]);
+    expect(mine.providers).toEqual([focus('azure-main', '/Users/me/azure', 90)]);
+    const theirs = bundleConfigWithProfile(shared, 'unused', []);
+    expect(theirs.providers).toEqual([focus('azure-main', '/Users/sender/exports/azure', 365)]);
+    expect(validateConfig(costGoblinConfigToYaml(theirs)).providers).toEqual(theirs.providers);
   });
 });
 

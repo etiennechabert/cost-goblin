@@ -217,6 +217,15 @@ function validateSharedConfig(raw: unknown): SharedCostGoblinConfig {
     };
   });
   const validated = validateConfig({ providers: withPlaceholderCredentials, defaults: raw['defaults'] });
+  // A bundle from a workspace that read several sources would import as one
+  // nothing reads (it would only show how to recreate it): refuse it here.
+  if (validated.providers.length > 1) {
+    const names = validated.providers.map(p => String(p.name));
+    throw new ConfigValidationError(
+      `sections.config lists ${String(names.length)} billing sources (${names.join(', ')}), and a workspace reads one. `
+      + 'Share each source from a workspace of its own.',
+    );
+  }
   return {
     providers: validated.providers.map(toSharedProvider),
     defaults: validated.defaults,
