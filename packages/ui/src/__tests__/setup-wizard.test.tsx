@@ -717,6 +717,15 @@ describe('SetupWizard — optional tiers on Confirm', () => {
     expect(screen.queryByText('Optional')).toBeNull();
   });
 
+  it('goes ← Back from an AWS per-tier Configure to the tier it came for', async () => {
+    // It went to the Cost Optimization step the optional tiers end on.
+    const { user } = renderWizard({ source: 'hourly', profile: 'prod' });
+    await walkToConfirm(user);
+    await userClickText(user, '← Back');
+    await waitFor(() => { expect(screen.getByRole('heading', { name: 'Hourly FOCUS export' })).toBeDefined(); });
+    expect(screen.queryByRole('heading', { name: 'Cost Optimization' })).toBeNull();
+  });
+
   it('proposes a GCP provider name in add mode, never an aws- one', async () => {
     const { api, user } = renderWizard({ mode: 'add' });
     gcpExportLayout(api);
@@ -821,6 +830,27 @@ describe('SetupWizard — per-tier Configure on a GCP provider', () => {
     await waitFor(() => { expect(screen.getByLabelText('Open folder daily')).toBeDefined(); });
     await user.click(screen.getByLabelText('Open folder daily'));
     await waitFor(() => { expect(screen.getByText('Already used by the daily tier')).toBeDefined(); });
+  });
+
+  it('names the hourly tier when the daily one is pointed at its folder', async () => {
+    // The banner always named the daily tier and sent the user to hourly/,
+    // which is backwards while configuring daily.
+    const withHourly: CostGoblinConfig = {
+      ...dailyOnlyGcp,
+      providers: [{
+        ...MOCK_GCP_PROVIDER,
+        sync: {
+          daily: { bucket: asBucketPath('gs://acme-focus-export/focus/daily/'), retentionDays: 365 },
+          hourly: { bucket: asBucketPath('gs://acme-focus-export/focus/hourly/'), retentionDays: 30 },
+          intervalMinutes: 60,
+        },
+      }],
+    };
+    const { user } = renderWizard({ ...configureHourly, source: 'daily', config: withHourly });
+    await waitFor(() => { expect(screen.getByLabelText('Open folder hourly')).toBeDefined(); });
+    await user.click(screen.getByLabelText('Open folder hourly'));
+    await waitFor(() => { expect(screen.getByText('Already used by the hourly tier')).toBeDefined(); });
+    expect(screen.queryByText('Already used by the daily tier')).toBeNull();
   });
 });
 
@@ -1154,6 +1184,23 @@ describe('SetupWizard — GCP browse-and-pick', () => {
     await waitFor(() => { expect(screen.getByText('Confirm Setup')).toBeDefined(); });
 
     expect(within(screen.getByRole('group', { name: 'Daily FOCUS export retention' })).getByRole('button', { name: '2 years', pressed: true })).toBeDefined();
+  });
+
+  it('drops an abandoned run’s retention picks when the chain starts from a typed project', async () => {
+    // Only the project listing's entry cleared them, so a window picked on an
+    // abandoned AWS run showed, and was written, for the Google provider.
+    const { api, user } = renderWizard();
+    gcpExportLayout(api);
+    await user.click(screen.getByLabelText('Set up from AWS'));
+    await user.click(await screen.findByText('prod'));
+    await walkToConfirm(user);
+    await user.click(within(screen.getByRole('group', { name: 'Daily FOCUS export retention' })).getByRole('button', { name: '2 years' }));
+    await user.click(screen.getByLabelText('Back to start'));
+
+    await enterGcpBucketFromIntro(user, 'acme-billing');
+    await walkGcpDailyToConfirm(user);
+
+    expect(within(screen.getByRole('group', { name: 'Daily FOCUS export retention' })).getByRole('button', { name: '12 months', pressed: true })).toBeDefined();
   });
 
   it('refuses an hourly tier that overlaps the daily one', async () => {

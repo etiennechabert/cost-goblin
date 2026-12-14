@@ -27,8 +27,9 @@ reverse-colour treatment for dark backgrounds, where one exists.
 
 ## Cloud provider marks
 
-Used on the setup screen (`packages/ui/src/views/setup-wizard.tsx`) and in the
-website's integration cards (`docs/index.html`).
+Used on the setup screen (`packages/ui/src/views/setup-aws.tsx`,
+`setup-gcp.tsx` and `setup-focus-folder.tsx`) and in the website's integration
+cards (`docs/index.html`).
 
 ### Amazon Web Services
 

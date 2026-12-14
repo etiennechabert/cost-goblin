@@ -38,6 +38,8 @@ export { DEFAULT_TOP_N, WIDGET_TYPES } from './dashboards/widget-specs.js';
 // imports.
 export { SOURCE_CAPABILITIES, partlyMetRequirement, unmetRequirement, workspaceCapabilities } from './sources/capabilities.js';
 export type { Capability, Requirement, WorkspaceCapabilities } from './sources/capabilities.js';
+// The UI half of each provider type takes that type's config.
+export type { ProviderConfigOf } from './sources/definition.js';
 export { COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from './commitments/requirement.js';
 export { SAVINGS_REQUIREMENT } from './savings/requirement.js';
 export { ConfigValidationError } from './config/validator.js';
