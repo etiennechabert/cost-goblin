@@ -37,10 +37,6 @@ export interface ConfigApi {
   /** Swap the AWS credentials profile of one provider (default: the first),
    *  leaving bucket paths and every other config field untouched. */
   updateAwsProfile(profile: string, providerName?: string): Promise<void>;
-  /** Remove a provider from the config by exact name. Its on-disk data tree
-   *  is left in place (never a data-loss operation); rejects removing the
-   *  last remaining provider. */
-  removeProvider(providerName: string): Promise<void>;
 }
 
 export const configChannels = {
@@ -49,5 +45,4 @@ export const configChannels = {
   getOrgTree: { channel: 'config:org-tree', args: 0 },
   writeConfig: { channel: 'setup:write-config', args: 1 },
   updateAwsProfile: { channel: 'config:update-aws-profile', args: 2 },
-  removeProvider: { channel: 'config:remove-provider', args: 1 },
 } satisfies ChannelMap<ConfigApi>;

@@ -42,13 +42,12 @@ function apiWith(org: OrgSyncResult | null, regions: RegionInfo = null): CostApi
   return api;
 }
 
-function renderSection(api: CostApi, props: { profile?: string | null; providerName?: string; refreshToken?: number; onDataChanged?: () => void } = {}) {
+function renderSection(api: CostApi, props: { profile?: string | null; refreshToken?: number; onDataChanged?: () => void } = {}) {
   const user = userEvent.setup();
   const view = render(
     <CostApiProvider value={api}>
       <OrgAccountsSection
         profile={props.profile === undefined ? 'default' : props.profile}
-        providerName={props.providerName}
         refreshToken={props.refreshToken}
         onDataChanged={props.onDataChanged}
       />
@@ -63,16 +62,16 @@ afterEach(() => {
 });
 
 describe('OrgAccountsSection — before the first sync', () => {
-  it('syncs the organization with the provider s profile and reports the account count', async () => {
+  it('syncs the organization with the source profile and reports the account count', async () => {
     const api = apiWith(null);
     const sync = vi.spyOn(api, 'syncOrgAccounts').mockResolvedValue({ accounts: ACCOUNTS, orgId: 'o-acme123', syncedAt: '2026-10-01T08:00:00Z' });
     const onDataChanged = vi.fn();
-    const { user } = renderSection(api, { providerName: 'aws-main', onDataChanged });
+    const { user } = renderSection(api, { onDataChanged });
 
     expect(screen.getByText('AWS Organizations not synced')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Sync from AWS Organizations' }));
 
-    expect(sync).toHaveBeenCalledWith('default', 'aws-main');
+    expect(sync).toHaveBeenCalledWith('default');
     expect(await screen.findByText('Synced 3 accounts')).toBeDefined();
     expect(onDataChanged).toHaveBeenCalledTimes(1);
   });

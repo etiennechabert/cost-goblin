@@ -12,7 +12,7 @@ import {
   enrichmentConsent,
   summarizePeerEnrichment,
 } from '../main/peer-enrichment.js';
-import { buildFlatOrgTags } from '../main/org-merge.js';
+import { buildFlatOrgTags } from '../main/org-file.js';
 import { fetchRows } from './helpers/duckdb-rows.js';
 
 /** Peer-shared enrichment (#605): account/region names ride along a LAN pull.

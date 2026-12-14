@@ -5,10 +5,8 @@ import type { ChannelMap } from './channel-map.js';
 export interface OrgApi {
   getAccountMapping(): Promise<AccountMappingStatus>;
   /** Runs the AWS Organizations side sync with `profile`'s credentials and
-   *  stores the result under `providerName` (defaults to the first
-   *  configured provider). Results from every provider are merged into the
-   *  account-name/tag lookups the queries consume. */
-  syncOrgAccounts(profile: string, providerName?: string): Promise<OrgSyncResult>;
+   *  stores the result as the account-name/tag lookups the queries consume. */
+  syncOrgAccounts(profile: string): Promise<OrgSyncResult>;
   getOrgSyncResult(): Promise<OrgSyncResult | null>;
   getOrgSyncProgress(): Promise<OrgSyncProgress | null>;
   /** Region-name cache info (count of resolved long-names + last sync time +
@@ -28,7 +26,7 @@ export interface OrgApi {
 
 export const orgChannels = {
   getAccountMapping: { channel: 'data:account-mapping', args: 0 },
-  syncOrgAccounts: { channel: 'org:sync-accounts', args: 2 },
+  syncOrgAccounts: { channel: 'org:sync-accounts', args: 1 },
   getOrgSyncResult: { channel: 'org:get-result', args: 0 },
   getOrgSyncProgress: { channel: 'org:get-progress', args: 0 },
   getRegionNamesInfo: { channel: 'org:get-region-names-info', args: 0 },

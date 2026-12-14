@@ -585,7 +585,6 @@ test.describe('clickability sweep', () => {
         await visit('settings Data & Sync › Delete All Data (ConfirmModal)', () => clickButton('Delete All Data'), escape);
         await visit('settings Data & Sync › Prune (ConfirmModal)', () => clickButton(/^Prune/), escape);
         await visit('settings Data & Sync › Configure daily (WizardModal, source mode)', () => page.locator('button[title="Configure daily"]').first().click({ timeout: 3_000 }), escape);
-        await visit('settings Data & Sync › Remove provider (ConfirmModal)', () => clickButton(/^Remove/), escape);
         await visit('settings Data & Sync › Change AWS Profile (Radix Dialog)', () => clickButton('Change AWS Profile'), escape);
       }
       if (tab === 'Dashboards') {

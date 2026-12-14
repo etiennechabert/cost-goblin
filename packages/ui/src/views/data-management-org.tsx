@@ -51,12 +51,10 @@ function SyncStatusBanner({ syncState }: Readonly<{ syncState: OrgSyncState }>):
   return null;
 }
 
-export function OrgAccountsSection({ profile, providerName, refreshToken = 0, onDataChanged }: Readonly<{
+export function OrgAccountsSection({ profile, refreshToken = 0, onDataChanged }: Readonly<{
   profile: string | null;
-  providerName?: string | undefined;
-  /** Bumped by the host when ANOTHER section changed the (merged) org data —
-   *  the org lookups are shared across providers, so a sync or clear in one
-   *  section must refresh the others. */
+  /** Bumped by the host's Refresh, Sync and Prune, so the section re-reads
+   *  the org data. */
   refreshToken?: number | undefined;
   onDataChanged?: (() => void) | undefined;
 }>) {
@@ -98,7 +96,7 @@ export function OrgAccountsSection({ profile, providerName, refreshToken = 0, on
     }, 500);
 
     try {
-      const result = await api.syncOrgAccounts(profile, providerName);
+      const result = await api.syncOrgAccounts(profile);
       clearInterval(pollInterval);
       setSyncState({ status: 'done', count: result.accounts.length });
       // Force the org + region-names queries to re-fetch so the bullet list

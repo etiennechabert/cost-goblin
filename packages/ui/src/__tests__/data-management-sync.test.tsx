@@ -529,25 +529,6 @@ describe('DataManagement — provider sections', () => {
     expect(api.gcpIdentitiesRequestedFor).toEqual([]);
   });
 
-  it('Remove can be cancelled, and a failed removal keeps the provider', async () => {
-    const api = new DmApi();
-    api.config = configOf(AWS_FULL, { ...AWS_FULL, name: asProviderName('aws-b'), credentialsProfile: 'prod' });
-    const remove = vi.spyOn(api, 'removeProvider').mockRejectedValue(new Error('config locked'));
-    const { user } = renderDm(api);
-    const second = await screen.findByRole('region', { name: 'Provider aws-b' });
-
-    await user.click(within(second).getByRole('button', { name: 'Remove' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Remove provider "aws-b"' })).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
-    expect(remove).not.toHaveBeenCalled();
-
-    await user.click(within(second).getByRole('button', { name: 'Remove' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Remove provider "aws-b"' })).getByRole('button', { name: 'Remove' }));
-    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
-    expect(remove).toHaveBeenCalledWith('aws-b');
-    expect(screen.getByRole('region', { name: 'Provider aws-b' })).toBeDefined();
-  });
-
   it('re-reads the configuration once a tier s Configure wizard is completed', async () => {
     const api = new DmApi();
     const write = vi.spyOn(api, 'writeConfig');

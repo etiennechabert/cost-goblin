@@ -676,7 +676,6 @@ export class MockCostApi implements CostApi {
   /** Every payload the wizard sent to `writeConfig`, oldest first — the GCP
    *  arm is only correct if it carries `type: 'gcp'` and a `gs://` path. */
   readonly writtenConfigs: Parameters<CostApi['writeConfig']>[0][] = [];
-  removeProvider(): Promise<void> { return Promise.resolve(); }
   updateAwsProfile(): Promise<void> { return Promise.resolve(); }
   getSavingsPreferences(): Promise<SavingsPreferences> { return Promise.resolve(SAVINGS_PREFERENCES_DEFAULTS); }
   /** Every save, in order, for tests to assert on. */

@@ -2,9 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within, cleanup } from '@testi
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { GCLOUD_ADC_LOGIN_COMMAND, asProviderName } from '@costgoblin/core/browser';
-import type { ProviderConfig } from '@costgoblin/core/browser';
-import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MOCK_MULTI_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
+import { GCLOUD_ADC_LOGIN_COMMAND } from '@costgoblin/core/browser';
+import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
 import { DataManagement } from '../views/data-management.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { backdropOf, expectTopLayer } from './modal-dom.js';
@@ -189,70 +188,19 @@ describe('DataManagement', () => {
     });
   });
 
-  it('renders one section per provider with the two-provider config', async () => {
+  it('polls sync status with source:tier ids, reads the source inventory, and offers no Remove', async () => {
     const api = new MockCostApi();
-    api.getConfig = () => Promise.resolve(MOCK_MULTI_PROVIDER_CONFIG);
-    renderDataManagement(api);
-    await waitFor(() => {
-      expect(screen.getByRole('region', { name: 'Provider aws-main' })).toBeDefined();
-      expect(screen.getByRole('region', { name: 'Provider aws-secondary' })).toBeDefined();
-    });
-    // Each provider section carries its own credentials profile chip and its
-    // own Change AWS Profile + Remove actions.
-    expect(screen.getByText('secondary')).toBeDefined();
-    expect(screen.getAllByText('Change AWS Profile')).toHaveLength(2);
-    expect(screen.getAllByText('Remove')).toHaveLength(2);
-  });
-
-  it('hides the Remove action when only one provider is configured', async () => {
-    renderDataManagement();
-    await waitFor(() => {
-      expect(screen.getByRole('region', { name: 'Provider aws-main' })).toBeDefined();
-    });
-    expect(screen.queryByText('Remove')).toBeNull();
-  });
-
-  it('polls sync status with composite provider:tier ids and per-provider inventory', async () => {
-    const api = new MockCostApi();
-    api.getConfig = () => Promise.resolve(MOCK_MULTI_PROVIDER_CONFIG);
     const statusSpy = vi.spyOn(api, 'getSyncStatus');
     const inventorySpy = vi.spyOn(api, 'getDataInventory');
     renderDataManagement(api);
     await waitFor(() => {
-      const statusIds = statusSpy.mock.calls.map(c => c[0]);
-      expect(statusIds).toContain('aws-main:daily');
-      expect(statusIds).toContain('aws-secondary:daily');
-      const inventoryCalls = inventorySpy.mock.calls.map(c => `${String(c[0])}|${String(c[1])}`);
-      expect(inventoryCalls).toContain('daily|aws-main');
-      expect(inventoryCalls).toContain('daily|aws-secondary');
+      expect(statusSpy.mock.calls.map(c => c[0])).toContain('aws-main:daily');
+      expect(inventorySpy.mock.calls.map(c => `${String(c[0])}|${String(c[1])}`)).toContain('daily|aws-main');
     });
+    expect(screen.getByRole('region', { name: 'Provider aws-main' })).toBeDefined();
+    expect(screen.queryByText('Remove')).toBeNull();
   });
 
-  it('remove flow confirms and calls removeProvider for that provider', async () => {
-    const api = new MockCostApi();
-    api.getConfig = () => Promise.resolve(MOCK_MULTI_PROVIDER_CONFIG);
-    const removeSpy = vi.spyOn(api, 'removeProvider');
-    const { user } = renderDataManagement(api);
-    await waitFor(() => {
-      expect(screen.getAllByText('Remove')).toHaveLength(2);
-    });
-    const removeButtons = screen.getAllByText('Remove');
-    const secondRemove = removeButtons[1];
-    expect(secondRemove).toBeDefined();
-    if (secondRemove === undefined) return;
-    await user.click(secondRemove);
-    await waitFor(() => {
-      expect(screen.getByText('Remove provider "aws-secondary"')).toBeDefined();
-    });
-    // The modal's confirm button is also labeled Remove — the last one on screen.
-    const confirmButtons = screen.getAllByRole('button', { name: 'Remove' });
-    const confirm = confirmButtons.at(-1);
-    if (confirm === undefined) return;
-    await user.click(confirm);
-    await waitFor(() => {
-      expect(removeSpy).toHaveBeenCalledWith('aws-secondary');
-    });
-  });
 });
 
 // The wizard modals and the profile swap used to sit inside an
@@ -446,7 +394,7 @@ describe('DataManagement — a folder of FOCUS files', () => {
 });
 
 describe('DataManagement — Region Names', () => {
-  it('is offered only alongside an AWS provider, whose SSM it reads', async () => {
+  it('is offered only for an AWS source, whose SSM it reads', async () => {
     const api = new MockCostApi();
     vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_GCP_PROVIDER] });
     renderDataManagement(api);
@@ -454,9 +402,7 @@ describe('DataManagement — Region Names', () => {
     expect(screen.queryByText(/Region Names/)).toBeNull();
     cleanup();
 
-    const mixed = new MockCostApi();
-    vi.spyOn(mixed, 'getConfig').mockResolvedValue(MOCK_MIXED_PROVIDER_CONFIG);
-    renderDataManagement(mixed);
+    renderDataManagement(new MockCostApi());
     await waitFor(() => { expect(screen.getAllByText(/Region Names/).length).toBeGreaterThan(0); });
   });
   it('keeps names cached before the AWS provider was removed, with Clear', async () => {
@@ -474,24 +420,28 @@ describe('DataManagement — Region Names', () => {
 });
 
 describe('DataManagement — GCP "Signed in as" panel', () => {
-  const SECOND_GCP: ProviderConfig = { ...MOCK_GCP_PROVIDER, name: asProviderName('gcp-second') };
+  const GCP_ONLY = { ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_GCP_PROVIDER] };
 
-  it('shows one panel per GCP provider, asked for by that provider s name', async () => {
+  it('shows the panel of a GCP source, asked for by its name, and none for an AWS one', async () => {
     const api = new MockCostApi();
-    vi.spyOn(api, 'getConfig').mockResolvedValue(MOCK_MIXED_PROVIDER_CONFIG);
+    vi.spyOn(api, 'getConfig').mockResolvedValue(GCP_ONLY);
     renderDataManagement(api);
     const section = await screen.findByRole('region', { name: 'Provider gcp-main' });
     await waitFor(() => { expect(within(section).getByRole('region', { name: 'Signed in as (gcp-main)' })).toBeDefined(); });
+    await waitFor(() => { expect(api.gcpIdentitiesRequestedFor).toEqual(['gcp-main']); });
+    cleanup();
+
     // AWS has one credential path, already named by its profile.
-    const aws = screen.getByRole('region', { name: 'Provider aws-main' });
-    expect(within(aws).queryByRole('region', { name: /^Signed in as/ })).toBeNull();
-    await waitFor(() => { expect(api.gcpIdentitiesRequestedFor).toContain('gcp-main'); });
-    expect(api.gcpIdentitiesRequestedFor).not.toContain('aws-main');
+    const aws = new MockCostApi();
+    renderDataManagement(aws);
+    const awsSection = await screen.findByRole('region', { name: 'Provider aws-main' });
+    expect(within(awsSection).queryByRole('region', { name: /^Signed in as/ })).toBeNull();
+    expect(aws.gcpIdentitiesRequestedFor).toEqual([]);
   });
 
-  it('surfaces the provider s warning', async () => {
+  it('surfaces the source s warning', async () => {
     const api = new MockCostApi();
-    vi.spyOn(api, 'getConfig').mockResolvedValue(MOCK_MIXED_PROVIDER_CONFIG);
+    vi.spyOn(api, 'getConfig').mockResolvedValue(GCP_ONLY);
     api.gcpIdentitiesResult = {
       status: 'ok',
       identities: {
@@ -506,22 +456,14 @@ describe('DataManagement — GCP "Signed in as" panel', () => {
     expect(warning.textContent).toContain('Downloads run as admin@acme.com, but bucket listing runs as alice@acme.com');
   });
 
-  it('re-reads every GCP provider s identities when one section is retried — they are machine-wide', async () => {
+  it('re-reads the identities when the inventory is retried', async () => {
     const api = new MockCostApi();
-    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_GCP_PROVIDER, SECOND_GCP] });
+    vi.spyOn(api, 'getConfig').mockResolvedValue(GCP_ONLY);
     vi.spyOn(api, 'getDataInventory').mockRejectedValue(new Error('Cloud Storage request failed: 503'));
     const { user } = renderDataManagement(api);
-    await waitFor(() => { expect(screen.getAllByText('Retry')).toHaveLength(2); });
-    await waitFor(() => {
-      expect(api.gcpIdentitiesRequestedFor.filter(n => n === 'gcp-main')).toHaveLength(1);
-      expect(api.gcpIdentitiesRequestedFor.filter(n => n === 'gcp-second')).toHaveLength(1);
-    });
-    const first = screen.getByRole('region', { name: 'Provider gcp-main' });
-    await user.click(within(first).getByText('Retry'));
-    await waitFor(() => {
-      expect(api.gcpIdentitiesRequestedFor.filter(n => n === 'gcp-main')).toHaveLength(2);
-      expect(api.gcpIdentitiesRequestedFor.filter(n => n === 'gcp-second')).toHaveLength(2);
-    });
+    await waitFor(() => { expect(api.gcpIdentitiesRequestedFor).toEqual(['gcp-main']); });
+    await user.click(await screen.findByText('Retry'));
+    await waitFor(() => { expect(api.gcpIdentitiesRequestedFor).toEqual(['gcp-main', 'gcp-main']); });
   });
 
   it('re-reads the identities when the credential poll heals the inventory on its own', async () => {
@@ -602,7 +544,10 @@ describe('DataManagement — one source per workspace', () => {
     expect(within(notice).getByText(`This workspace reads ${String(names.length)} billing sources`)).toBeDefined();
     expect(notice.textContent).toContain(`use Add Source above for each of ${names.join(' and ')}, then delete this workspace`);
     expect(within(notice).queryByRole('button')).toBeNull();
-    // Each source still has its section and keeps working.
-    for (const name of names) expect(screen.getByRole('region', { name: `Provider ${name}` })).toBeDefined();
+    // No source section, and nothing to sync, prune or delete.
+    for (const name of names) expect(screen.queryByRole('region', { name: `Provider ${name}` })).toBeNull();
+    for (const label of [/^Sync/, /^Prune/, 'Delete All Data']) {
+      expect(screen.getByRole('button', { name: label })).toHaveProperty('disabled', true);
+    }
   });
 });
