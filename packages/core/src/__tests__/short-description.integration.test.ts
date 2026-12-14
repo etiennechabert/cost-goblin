@@ -79,15 +79,15 @@ function branch(name: ProviderSourceBranch['name'], type: ProviderSourceBranch['
   return { name, type, periods: [PERIOD] };
 }
 
-function source(providers: readonly ProviderSourceBranch[], slim = false): string {
-  return buildSource({ dataDir, tier: 'daily', dimensions, providers, costMetric: 'billed', slim });
+function source(provider: ProviderSourceBranch, slim = false): string {
+  return buildSource({ dataDir, tier: 'daily', dimensions, provider, costMetric: 'billed', slim });
 }
 
 /** `short_description → cost` over a source, costliest first. */
-async function costByShortDescription(providers: readonly ProviderSourceBranch[], where = ''): Promise<Record<string, number>> {
+async function costByShortDescription(provider: ProviderSourceBranch, where = ''): Promise<Record<string, number>> {
   const rows = await queryAll(conn, `
     SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
-    FROM ${source(providers)} ${where}
+    FROM ${source(provider)} ${where}
     GROUP BY short_description ORDER BY cost DESC`);
   return Object.fromEntries(rows.map(r => [String(r['short_description']), Number(r['cost'])]));
 }
@@ -173,7 +173,7 @@ describe('awsShortDescriptionSql', () => {
 
 describe('buildSource short_description', () => {
   it('groups an AWS charge across its prices, regions and zones', async () => {
-    expect(await costByShortDescription([branch(AWS, 'aws')])).toEqual({
+    expect(await costByShortDescription(branch(AWS, 'aws'))).toEqual({
       'AWS Support': 16,
       'r6id.16xlarge Linux/UNIX Spot Instance-hour': 12,
       'GB Data Processed by NAT Gateways': 3,
@@ -183,7 +183,7 @@ describe('buildSource short_description', () => {
   it('keeps every line item once, with its description', async () => {
     const rows = await queryAll(conn, `
       SELECT description, short_description, CAST(cost AS DOUBLE) AS cost
-      FROM ${source([branch(AWS, 'aws')])} ORDER BY cost`);
+      FROM ${source(branch(AWS, 'aws'))} ORDER BY cost`);
     expect(rows.map(r => [r['description'], r['short_description'], r['cost']])).toEqual([
       [NAT_EU, 'GB Data Processed by NAT Gateways', 1],
       [NAT_US, 'GB Data Processed by NAT Gateways', 2],
@@ -194,24 +194,17 @@ describe('buildSource short_description', () => {
   });
 
   it('filters on the short value', async () => {
-    expect(await costByShortDescription([branch(AWS, 'aws')], `WHERE short_description = 'GB Data Processed by NAT Gateways'`))
+    expect(await costByShortDescription(branch(AWS, 'aws'), `WHERE short_description = 'GB Data Processed by NAT Gateways'`))
       .toEqual({ 'GB Data Processed by NAT Gateways': 3 });
   });
 
-  it('shortens every AWS provider of a workspace', async () => {
-    expect(await costByShortDescription([branch(AWS, 'aws'), branch(AWS_2, 'aws')])).toEqual({
-      Tax: 64,
-      'GB Data Processed by NAT Gateways': 35,
-      'AWS Support': 16,
-      'r6id.16xlarge Linux/UNIX Spot Instance-hour': 12,
-    });
+  it('shortens another AWS source alike', async () => {
+    expect(await costByShortDescription(branch(AWS_2, 'aws'))).toEqual({ Tax: 64, 'GB Data Processed by NAT Gateways': 32 });
   });
 
   it('removes nothing from a GCP description, also one an AWS row would have rewritten', async () => {
-    expect(await costByShortDescription([branch(AWS, 'aws'), branch(GCP, 'gcp')], `WHERE provider = 'gcp-main'`))
-      .toEqual({ [NAT_EU]: 256, [GCP_SKU]: 128 });
-    expect(await costByShortDescription([branch(GCP, 'gcp')])).toEqual({ [NAT_EU]: 256, [GCP_SKU]: 128 });
-    expect((await costByShortDescription([branch(AWS, 'aws'), branch(GCP, 'gcp')]))['GB Data Processed by NAT Gateways']).toBe(3);
+    expect(await costByShortDescription(branch(GCP, 'gcp'))).toEqual({ [NAT_EU]: 256, [GCP_SKU]: 128 });
+    expect((await costByShortDescription(branch(AWS, 'aws')))['GB Data Processed by NAT Gateways']).toBe(3);
   });
 
   it('shortens the rows the join does not hold the same way', async () => {
@@ -220,7 +213,7 @@ describe('buildSource short_description', () => {
     const totals = async (joinedDescriptions: number): Promise<Record<string, number>> => {
       const result = await queryAll(conn, `
         SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
-        FROM ${shortDescriptionSource(rows, [{ name: 'aws-main', type: 'aws', read }], { joinedDescriptions })}
+        FROM ${shortDescriptionSource(rows, { type: 'aws', read }, { joinedDescriptions })}
         GROUP BY short_description`);
       return Object.fromEntries(result.map(r => [String(r['short_description']), Number(r['cost'])]));
     };
@@ -238,14 +231,14 @@ describe('buildSource short_description', () => {
       COPY (SELECT * REPLACE (CAST(NULL AS VARCHAR) AS ChargeDescription) FROM read_parquet(${sqlStringLiteral(join(dir, 'data.parquet'))}))
       TO ${sqlStringLiteral(join(dir, 'null.parquet'))} (FORMAT PARQUET)`);
     await rm(join(dir, 'data.parquet'));
-    expect(await costByShortDescription([branch(asProviderName('aws-null'), 'aws')])).toEqual({ '': 5 });
+    expect(await costByShortDescription(branch(asProviderName('aws-null'), 'aws'))).toEqual({ '': 5 });
   });
 
   it('is left out of a slim source, with the description', async () => {
-    const columns = (await queryAll(conn, `DESCRIBE SELECT * FROM ${source([branch(AWS, 'aws')], true)}`)).map(r => String(r['column_name']));
+    const columns = (await queryAll(conn, `DESCRIBE SELECT * FROM ${source(branch(AWS, 'aws'), true)}`)).map(r => String(r['column_name']));
     expect(columns).not.toContain('short_description');
     expect(columns).not.toContain('description');
-    expect((await queryAll(conn, `DESCRIBE SELECT * FROM ${source([branch(AWS, 'aws')])}`)).map(r => String(r['column_name'])))
+    expect((await queryAll(conn, `DESCRIBE SELECT * FROM ${source(branch(AWS, 'aws'))}`)).map(r => String(r['column_name'])))
       .toContain('short_description');
   });
 
@@ -307,12 +300,17 @@ describe('the length a short description is cut to', () => {
     builtIn: dimensions.builtIn.map(d => (d.name === SHORT ? { ...d, maxLength } : d)),
     tags: [],
   });
+  /** `short_description → cost` of each source, put together. */
   const totals = async (providers: readonly ProviderSourceBranch[], dims: DimensionsConfig = dimensions): Promise<Record<string, number>> => {
-    const rows = await queryAll(conn, `
-      SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
-      FROM ${buildSource({ dataDir, tier: 'daily', dimensions: dims, providers, costMetric: 'billed' })}
-      GROUP BY short_description`);
-    return Object.fromEntries(rows.map(r => [String(r['short_description']), Number(r['cost'])]));
+    const all: Record<string, number> = {};
+    for (const provider of providers) {
+      const rows = await queryAll(conn, `
+        SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
+        FROM ${buildSource({ dataDir, tier: 'daily', dimensions: dims, provider, costMetric: 'billed' })}
+        GROUP BY short_description`);
+      for (const r of rows) all[String(r['short_description'])] = (all[String(r['short_description'])] ?? 0) + Number(r['cost']);
+    }
+    return all;
   };
 
   beforeAll(async () => {
@@ -345,7 +343,7 @@ describe('the length a short description is cut to', () => {
     });
   });
 
-  it('cuts both providers of a mixed workspace alike', async () => {
+  it('cuts AWS and GCP descriptions alike', async () => {
     expect(await totals([branch(AWS_LONG, 'aws'), branch(GCP_LONG, 'gcp')])).toEqual({
       'GB-month of storage used in the Standard tier (50)': 1,
       'RDS db.r5.xlarge Multi-AZ instance hour (or partia…': 6,
@@ -375,7 +373,7 @@ describe('the length a short description is cut to', () => {
     const rows = `SELECT 'aws-long' AS provider, COALESCE(ChargeDescription, '') AS description, BilledCost AS cost FROM ${read}`;
     const result = await queryAll(conn, `
       SELECT short_description, CAST(SUM(cost) AS DOUBLE) AS cost
-      FROM ${shortDescriptionSource(rows, [{ name: 'aws-long', type: 'aws', read }], { maxLength: 20, joinedDescriptions: 0 })}
+      FROM ${shortDescriptionSource(rows, { type: 'aws', read }, { maxLength: 20, joinedDescriptions: 0 })}
       GROUP BY short_description`);
     expect(Object.fromEntries(result.map(r => [String(r['short_description']), Number(r['cost'])]))).toEqual({
       'GB-month of storage …': 1,
@@ -424,7 +422,7 @@ describe('a query DuckDB keeps the join under', () => {
   });
 
   it('builds a source without the column when asked', async () => {
-    const sql = buildSource({ dataDir, tier: 'daily', dimensions, providers: [branch(AWS, 'aws'), branch(GCP, 'gcp')], costMetric: 'billed', shortDescription: false });
+    const sql = buildSource({ dataDir, tier: 'daily', dimensions, provider: branch(AWS, 'aws'), costMetric: 'billed', shortDescription: false });
     expect(sql).not.toContain(JOIN);
     const columns = (await queryAll(conn, `DESCRIBE SELECT * FROM ${sql}`)).map(r => String(r['column_name']));
     expect(columns).toContain('description');

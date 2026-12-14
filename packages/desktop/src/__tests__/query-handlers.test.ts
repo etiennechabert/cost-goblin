@@ -83,7 +83,7 @@ describe('query:workspace-currency', () => {
     expect(await h.ipc.invoke('query:workspace-currency')).toEqual({ kind: 'single', code: 'USD' });
   });
 
-  it('is mixed when the source bills in two currencies, and converts nothing', async () => {
+  it('is mixed when the source bills in two currencies', async () => {
     const h = await queryApp();
     await addBilledIn(h, FIXTURE_AWS_PROVIDER, 'CNY');
     expect(await h.ipc.invoke('query:workspace-currency')).toEqual({
@@ -91,7 +91,6 @@ describe('query:workspace-currency', () => {
       codes: ['CNY', 'USD'],
       providers: [{ provider: FIXTURE_AWS_PROVIDER, codes: ['CNY', 'USD'] }],
     });
-    expect((await h.app.getQueryProviders('daily')).map(p => p.convertTo)).toEqual([undefined]);
   });
 
   it('says why it has none in a workspace that lists several sources', async () => {

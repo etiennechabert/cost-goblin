@@ -46,10 +46,16 @@ describe('resolveRollupSource', () => {
     const store = new RollupStore({ dataDir: '/tmp/none', providerName: () => asProviderName('aws'), runQuery: () => Promise.resolve([]) });
     expect(resolveRollupSource(store, oneProvider, { start: '2026-01-01', end: '2026-01-31' }, 'daily', ['service', 'cost'])).toBeUndefined();
   });
-  it('never routes a multi-provider query through the single-provider store', () => {
+  it('reads raw while onboarding, with no source', () => {
     const store = new RollupStore({ dataDir: '/tmp/none', providerName: () => asProviderName('aws'), runQuery: () => Promise.resolve([]) });
-    const two: ProviderSourceSpec[] = [{ name: asProviderName('aws'), type: 'aws' }, { name: asProviderName('aws-b'), type: 'aws' }];
-    expect(resolveRollupSource(store, two, { start: '2026-01-01', end: '2026-01-31' }, 'daily', ['service', 'cost'])).toBeUndefined();
+    expect(resolveRollupSource(store, [], { start: '2026-01-01', end: '2026-01-31' }, 'daily', ['service', 'cost'])).toBeUndefined();
+  });
+  it('reads raw, which refuses it, for a list of several sources rather than the first one\'s rollup', () => {
+    const store = { resolveSource: () => 'ROLLUP' };
+    const range = { start: '2026-01-01', end: '2026-01-31' };
+    expect(resolveRollupSource(store, oneProvider, range, 'daily', ['service', 'cost'])).toBe('ROLLUP');
+    const two: ProviderSourceSpec[] = [...oneProvider, { name: asProviderName('aws-b'), type: 'aws' }];
+    expect(resolveRollupSource(store, two, range, 'daily', ['service', 'cost'])).toBeUndefined();
   });
 
   // A history with a hole in it: January and March are synced and rolled up,

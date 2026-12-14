@@ -76,7 +76,7 @@ describe('ResourceRollupStore', () => {
     rows: (period, outPath, heavyPath) => buildResourceRowsQuery(period, 'daily', outPath, heavyPath, opts(period)),
   };
   const raw = (periods: readonly string[] = MONTHS): string =>
-    buildSource({ dataDir: rawDir(), tier: 'daily', dimensions, providers: [{ name: PROVIDER, type: 'aws', periods }], costMetric: 'effective' });
+    buildSource({ dataDir: rawDir(), tier: 'daily', dimensions, provider: { name: PROVIDER, type: 'aws', periods }, costMetric: 'effective' });
 
   type Run = (sql: string) => Promise<RawRow[]>;
   function newStore(dataDir: string, deps: { pairsPerMonth?: number; runBuild?: Run; runQuery?: Run } = {}): ResourceRollupStore {

@@ -61,7 +61,6 @@ import type {
   FilterMap,
   ManualBand,
   OrgNode,
-  ProviderName,
   ProviderSourceSpec,
   QueryContextOptions,
   TagValue,
@@ -69,7 +68,7 @@ import type {
 import { quarantineFile, replaceFile } from './atomic-file.js';
 import type { RawRow } from './duckdb-client.js';
 import { isEnoent } from './fs-errors.js';
-import { columnForDimension, providersWithoutDataForRange, resolveRollupSource } from './handlers/query-utils.js';
+import { columnForDimension, providersEmptyForRange, resolveRollupSource } from './handlers/query-utils.js';
 
 /** The query/config capabilities the store needs to recompute. Mirrors the
  *  pieces the cost-query handlers pull off AppContext, kept structural so the
@@ -257,34 +256,22 @@ function dateNDaysAgo(end: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** How much of a window's cost data can be read. Only a query over data that
+/** Whether a window's cost data can be read. Only a query over data that
  *  is there can show a scope spent nothing: 'none' says nothing about any
- *  scope, and under 'partial' an empty result may just be a scope whose spend
- *  sits on a missing provider. Neither may read as empty history, which
- *  finalizeFromHistory answers by dropping the scope's snapshot trend.
- *  getQueryProviders maps an unreadable costgoblin.yaml to [], so a config
- *  that is briefly invalid reads as 'none' too. */
+ *  scope, so it may not read as empty history, which finalizeFromHistory
+ *  answers by dropping the scope's snapshot trend. getQueryProviders maps an
+ *  unreadable costgoblin.yaml to [], so a config that is briefly invalid
+ *  reads as 'none' too. */
 type DataCoverage =
   | { readonly kind: 'full' }
-  | { readonly kind: 'partial'; readonly missing: readonly ProviderName[]; readonly reason: string }
   | { readonly kind: 'none'; readonly reason: string };
 
 function dataCoverage(providers: readonly ProviderSourceSpec[], dateRange: DateRange): DataCoverage {
   if (providers.length === 0) return { kind: 'none', reason: 'no billing provider is configured, or its configuration could not be read' };
-  const span = `${String(dateRange.start)} to ${String(dateRange.end)}`;
-  const missing = providersWithoutDataForRange(providers, dateRange).map((p) => p.name);
-  if (missing.length === providers.length) return { kind: 'none', reason: `no billing data is synced locally for ${span}` };
-  if (missing.length > 0) return { kind: 'partial', missing, reason: `no billing data is synced locally for ${missing.join(', ')} for ${span}` };
+  if (providersEmptyForRange(providers, dateRange)) {
+    return { kind: 'none', reason: `no billing data is synced locally for ${String(dateRange.start)} to ${String(dateRange.end)}` };
+  }
   return { kind: 'full' };
-}
-
-/** Whether two windows both read data, and from the same providers, so a gap
- *  between them is a change in spend rather than one window missing data. */
-function sameCoverage(a: DataCoverage, b: DataCoverage): boolean {
-  if (a.kind === 'none' || b.kind === 'none') return false;
-  const missingA = a.kind === 'partial' ? a.missing.join('\n') : '';
-  const missingB = b.kind === 'partial' ? b.missing.join('\n') : '';
-  return missingA === missingB;
 }
 
 /** The failure of a run that could read nothing: surfaced as the status message. */
@@ -963,7 +950,6 @@ export class BaselineStore {
     // The basis is the cost scope the queries above ran with, not a re-read.
     const refreshed = this.reconcileDiscovered({
       tuples, grain, basis: costScopeToBasis(costScope), dailyByTuple, historyEnd: dateRange.end, minTotal,
-      keepVanished: coverage.kind === 'partial',
     });
     return { kind: 'ran', refreshed };
   }
@@ -1019,9 +1005,6 @@ export class BaselineStore {
     /** UNCLAMPED whole-window auto-ignore threshold (minMonthlyCost × lookback
      *  months) — the same number the daily query's minTotalCost derives from. */
     readonly minTotal: number;
-    /** Some provider has no data in the window, so a tuple missing from the
-     *  results may just be one of its: keep vanished ones as they are. */
-    readonly keepVanished: boolean;
   }): ReadonlySet<string> {
     const { existingByScope, manualScopes } = this.indexSpecsByScope();
     const refreshed = new Set<string>();
@@ -1058,7 +1041,7 @@ export class BaselineStore {
     }
 
     for (const [key, spec] of existingByScope) {
-      if (seenScopes.has(key) || args.keepVanished) continue;
+      if (seenScopes.has(key)) continue;
       if (this.isUserEdited(spec.id)) { this.histories.set(spec.id, []); refreshed.add(spec.id); }
       else this.forget(spec.id);
     }
@@ -1105,7 +1088,6 @@ export class BaselineStore {
     const byDay = new Map<string, number>();
     for (const r of rows) byDay.set(str(r['date']).slice(0, 10), (byDay.get(str(r['date']).slice(0, 10)) ?? 0) + num(r['cost']));
     const points: BaselineDailyPoint[] = [...byDay.entries()].map(([date, cost]) => ({ date: asDateString(date), cost: asDollars(cost) }));
-    if (points.length === 0 && coverage.kind === 'partial') return coverage.reason;
     // Read the spec again after the awaits: one deleted meanwhile gets no
     // history back, and one edited meanwhile (a manual band, say) is
     // snapshotted with the edit.
@@ -1168,10 +1150,10 @@ export class BaselineStore {
     const child = asDimensionId(childDimension);
     const accountReverseMap = await deps.getAccountReverseMap();
     const providers = await deps.getQueryProviders('daily');
-    // Drift compares the two windows: if either can't be read, or they read
-    // different providers, the missing data would show up as a spend change
-    // (every child "improving" once sync stops). Report no drift instead.
-    if (!sameCoverage(dataCoverage(providers, trailingRange), dataCoverage(providers, bandRange))) return [];
+    // Drift compares the two windows: if either can't be read, the missing
+    // data would show up as a spend change (every child "improving" once
+    // sync stops). Report no drift instead.
+    if (dataCoverage(providers, trailingRange).kind === 'none' || dataCoverage(providers, bandRange).kind === 'none') return [];
 
     const windowByChild = async (range: DateRange): Promise<Map<string, number>> => {
       const mat = this.matSource(deps, providers, basisScope, dimensions, range, [columnForDimension(dimensions, childDimension), 'cost']);
@@ -1215,9 +1197,8 @@ export class BaselineStore {
     dateRange: { start: string; end: string },
     neededColumns: readonly string[],
   ): string | undefined {
-    // The rollup store is bound to the FIRST provider's tree — a
-    // multi-provider baseline routed through it would drop every other
-    // provider's spend. Multi-provider recomputes read raw via the union.
+    // The rollup store is built from the workspace's one source. A list of
+    // several (a workspace read by nothing) reads raw, which refuses it.
     const [provider, ...others] = providers;
     if (provider === undefined || others.length > 0) return undefined;
     // Only use the rollup when the requested cost basis matches what the rollup

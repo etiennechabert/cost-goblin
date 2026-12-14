@@ -55,7 +55,7 @@ describe('rollup multi-month glob == raw over the window', () => {
   afterAll(async () => { await rm(rollupDir, { recursive: true, force: true }); });
 
   const window = `usage_date >= '2026-01-01' AND usage_date < '2026-03-01'`;
-  const rawSrc = () => buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, providers: [{ name: PROVIDER, type: 'aws', periods: MONTHS }], costMetric: 'effective' });
+  const rawSrc = () => buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, provider: { name: PROVIDER, type: 'aws', periods: MONTHS }, costMetric: 'effective' });
 
   it('total matches across the 2-month window', async () => {
     const raw = Number((await queryAll(conn, `SELECT CAST(SUM(cost) AS DOUBLE) t FROM ${rawSrc()} WHERE ${window}`))[0]?.['t']);
@@ -106,7 +106,7 @@ describe('rollup partitions reading Description', () => {
     await conn.run(buildRollupPartitionQuery(MONTH, 'daily', out, { dataDir: SYNTHETIC_DIR, dimensions: dims, providers: [{ name: PROVIDER, type: 'aws', availablePeriods: [MONTH] }], costScope: scope }));
     return `read_parquet('${out.replaceAll('\\', '/')}')`;
   }
-  const rawJanuary = (dims: DimensionsConfig): string => buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions: dims, providers: [{ name: PROVIDER, type: 'aws', periods: [MONTH] }], costMetric: 'effective' });
+  const rawJanuary = (dims: DimensionsConfig): string => buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions: dims, provider: { name: PROVIDER, type: 'aws', periods: [MONTH] }, costMetric: 'effective' });
 
   it('stores it when the dimension is on, with raw\'s total for each description', async () => {
     const on: DimensionsConfig = { ...dimensions, builtIn: [...dimensions.builtIn, DESCRIPTION] };

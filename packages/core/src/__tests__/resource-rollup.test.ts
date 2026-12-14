@@ -67,7 +67,7 @@ describe('resource rollup build queries', () => {
   let rowsPath: string;
 
   const opts = { dataDir: SYNTHETIC_DIR, dimensions, providers: [{ name: PROVIDER, type: 'aws' as const, availablePeriods: [JANUARY] }], costScope };
-  const raw = (): string => buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, providers: [{ name: PROVIDER, type: 'aws', periods: [JANUARY] }], costMetric: 'effective' });
+  const raw = (): string => buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, provider: { name: PROVIDER, type: 'aws', periods: [JANUARY] }, costMetric: 'effective' });
   const inJanuary = `usage_date >= '2026-01-01' AND usage_date < '2026-02-01'`;
 
   beforeAll(async () => {

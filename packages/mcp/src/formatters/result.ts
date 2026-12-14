@@ -19,7 +19,7 @@ export interface DataCoverage {
    *  freshness lag; absent when it was not cut. */
   readonly cappedAt?: string;
   /** The currency of every amount in the answer: the one the synced files
-   *  bill in, or the one the queries convert them to. */
+   *  bill in. */
   readonly currency: WorkspaceCurrency;
 }
 
@@ -30,20 +30,9 @@ function currencyNote(currency: WorkspaceCurrency): string | null {
   switch (currency.kind) {
     case 'unknown': return null;
     case 'single': return `Amounts are in ${currency.code}`;
-    case 'converted': {
-      // Named so a client can square a figure with the provider's own bill,
-      // which is in the other currency.
-      const from = currency.from.map(p => `${String(p.provider)} bills in ${p.codes.join(' and ')}`).join(', ');
-      return `Amounts are in ${currency.code}: ${from}, converted with the exchange rate of each invoice month in the provider's own billing export`;
-    }
     case 'mixed': {
       const billsIn = currency.providers.map(p => `${String(p.provider)} in ${p.codes.join(' and ')}`).join(', ');
-      // One provider whose own files hold two currencies: splitting by
-      // provider separates nothing, so the note does not advise it.
-      const advice = currency.providers.length > 1
-        ? 'a total across those providers is not a real amount, so group or filter by provider and name the currency of each figure'
-        : 'a total across them is not a real amount, so give no figure as an amount of one currency';
-      return `Amounts are in mixed currencies (${billsIn}) and are added as billed, without conversion: ${advice}`;
+      return `Amounts are in mixed currencies (${billsIn}) and are added as billed, without conversion: a total across them is not a real amount, so give no figure as an amount of one currency`;
     }
   }
 }

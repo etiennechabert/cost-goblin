@@ -49,14 +49,13 @@ function plural(count: number, noun: string): string {
 
 /** What to expect of a folder that is not billed in US dollars alone, said
  *  before the first sync. The app shows a workspace in the currency its files
- *  bill in, and converts one that mixes currencies only where each export
- *  carries its exchange rate, which a folder of FOCUS files does not. */
+ *  bill in, and converts nothing: a folder whose files mix currencies is
+ *  summed as billed. */
 function currencyNote(currencies: readonly string[]): string | null {
   const [only] = currencies;
   if (only === undefined || (currencies.length === 1 && only === 'USD')) return null;
   if (currencies.length === 1) {
-    return `These files are billed in ${only}, and are shown in it. CostGoblin cannot convert them: `
-      + 'beside a source billed in another currency, totals add the amounts as they are, under a notice that says so.';
+    return `These files are billed in ${only}, and are shown in it, as billed.`;
   }
   return `These files are billed in ${currencies.join(', ')}. CostGoblin cannot convert them: `
     + 'totals add the amounts as they are, under a notice that says so.';

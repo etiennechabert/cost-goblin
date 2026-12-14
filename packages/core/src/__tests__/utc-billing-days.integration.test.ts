@@ -119,7 +119,7 @@ describe.each(ZONES)('billing days with the DuckDB session in %s', (zone) => {
     providers: [{ name: PROVIDER, type: 'aws', availablePeriods: [...MONTHS] }],
   });
   const rawSource = (tier: 'daily' | 'hourly'): string =>
-    buildSource({ dataDir, tier, dimensions, providers: [{ name: PROVIDER, type: 'aws', periods: [...MONTHS] }], costMetric: 'effective' });
+    buildSource({ dataDir, tier, dimensions, provider: { name: PROVIDER, type: 'aws', periods: [...MONTHS] }, costMetric: 'effective' });
 
   beforeAll(async () => {
     db = await DuckDBInstance.create(':memory:', { TimeZone: zone });

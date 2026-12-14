@@ -82,7 +82,7 @@ describe('exclusion rules and missing values (DuckDB execution)', () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  const source = (): string => buildSource({ dataDir, tier: 'daily', dimensions, providers: [{ name: PROVIDER, type: 'aws', periods: ['2026-01'] }], costMetric: 'effective' });
+  const source = (): string => buildSource({ dataDir, tier: 'daily', dimensions, provider: { name: PROVIDER, type: 'aws', periods: ['2026-01'] }, costMetric: 'effective' });
 
   /** What a live query keeps: the WHERE clauses with values bound. */
   async function liveTotal(rules: readonly ExclusionRule[]): Promise<number> {

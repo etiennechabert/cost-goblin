@@ -7,7 +7,7 @@ import {
   buildFilterClauses,
   buildSource,
   groupValueSql,
-  providerBranchesForRange,
+  providerBranchForRange,
   resolveField,
   usageDateBucketExpr,
 } from '../query/builder.js';
@@ -42,8 +42,8 @@ function commitmentSource(
   shortDescription = false,
   tier: CommitmentTier = 'daily',
 ): string | null {
-  const branches = providerBranchesForRange(opts.providers, dateRange);
-  if (branches.length === 0) return null;
+  const branch = providerBranchForRange(opts.providers, dateRange);
+  if (branch === null) return null;
   return buildSource({
     dataDir: opts.dataDir,
     tier,
@@ -52,7 +52,7 @@ function commitmentSource(
     // that tag needs.
     dimensions: { ...opts.dimensions, tags },
     orgAccountsPath: opts.orgAccountsPath,
-    providers: branches,
+    provider: branch,
     costMetric: 'effective',
     commitmentColumns: true,
     // Likewise the short description, which is a join over every row's

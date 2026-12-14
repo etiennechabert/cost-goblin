@@ -6,7 +6,7 @@ import {
   buildFilterClauses,
   buildSource,
   capDateRange,
-  providerBranchesForRange,
+  providerBranchForRange,
   freshnessCutoff,
   resolveField,
   QueryBuilder,
@@ -89,18 +89,18 @@ export function registerFilterHandlers(app: AppContext): void {
 
     let source: string;
     if (matSource === undefined) {
-      // Providers with no data on disk are dropped — their wildcard glob
-      // would fail the whole union. No provider with data → empty result.
-      const active = providers.filter(p => (p.availablePeriods ?? []).length > 0);
-      if (active.length === 0) return [];
+      // A source with no data on disk answers empty: its wildcard glob
+      // would fail the query. getQueryProviders lists one source at most.
+      const [spec] = providers;
+      if (spec === undefined || (spec.availablePeriods ?? []).length === 0) return [];
       const orgPath = await getOrgAccountsPath();
       // The billing periods holding a day of the range, or every period
-      // without one (no `periods`: the tier wildcard). A provider with
-      // nothing in the range is left out: its wildcard would read all it has.
-      const branches = range === undefined
-        ? active.map(p => ({ name: p.name, type: p.type, convertTo: p.convertTo }))
-        : providerBranchesForRange(active, range);
-      if (branches.length === 0) return [];
+      // without one (no `periods`: the tier wildcard). With nothing in the
+      // range, nothing is read: the wildcard would read all it has.
+      const branch = range === undefined
+        ? { name: spec.name, type: spec.type }
+        : providerBranchForRange(providers, range);
+      if (branch === null) return [];
       // The scope's metric and marketplace attribution, as the rollup holds
       // them: a value then costs here what a query filtered on it returns
       // (Suggest budgets reads a value's month from this), and a service is
@@ -108,7 +108,7 @@ export function registerFilterHandlers(app: AppContext): void {
       // reads the amounts as billed.
       source = buildSource({
         dataDir: ctx.dataDir, tier: 'daily', dimensions, orgAccountsPath: orgPath,
-        providers: branches,
+        provider: branch,
         costMetric: costScope?.costMetric ?? 'billed',
         marketplaceAttribution: costScope?.marketplaceAttribution,
       });

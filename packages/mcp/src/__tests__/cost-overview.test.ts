@@ -81,11 +81,13 @@ describe('get_cost_overview over the synthetic fixtures', () => {
     const costScope = await loadCostScope(join(CONFIG_DIR, 'cost-scope.yaml'));
     // The fixture's exclusion rules are all off, so the oracle needs none.
     expect(costScope.rules.filter(r => r.enabled)).toEqual([]);
+    const [provider] = config.providers;
+    if (provider === undefined) throw new Error('the fixture config has no source');
     source = buildSource({
       dataDir: SYNTHETIC_DIR,
       tier: 'daily',
       dimensions,
-      providers: config.providers.map(p => ({ name: p.name, type: p.type })),
+      provider: { name: provider.name, type: provider.type },
       costMetric: costScope.costMetric,
       marketplaceAttribution: costScope.marketplaceAttribution,
     });

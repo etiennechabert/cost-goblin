@@ -103,11 +103,9 @@ async function rewritePeriod(conn: CanonicalizeConnection, period: FocusFolderPe
 }
 
 /** Says, once per sync, what currency the folder bills in when that is not
- *  the US dollar alone. A folder's amounts are kept as billed: FOCUS carries
- *  no exchange rate, so the app cannot convert them the way it does a
- *  provider whose export has one (`USD_RATE_COLUMN`). One currency is shown
- *  as it is and only worth a line; several in one folder add up to a total
- *  in no currency, which is worth a warning. */
+ *  the US dollar alone. A folder's amounts are kept as billed. One currency
+ *  is shown as it is and only worth a line; several in one folder add up to
+ *  a total in no currency, which is worth a warning. */
 function reportCurrencies(providerName: ProviderName, currencies: ReadonlySet<string>): void {
   const sorted = [...currencies].sort((a, b) => a.localeCompare(b));
   const [only] = sorted;

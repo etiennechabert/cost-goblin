@@ -90,7 +90,7 @@ function sourceFor(
 ): string {
   return buildSource({
     dataDir, tier: 'daily', dimensions,
-    providers: [{ name: asProviderName(sample(provider, shape).providerName), type: sourceType(provider), periods: [SAMPLE_MONTH] }],
+    provider: { name: asProviderName(sample(provider, shape).providerName), type: sourceType(provider), periods: [SAMPLE_MONTH] },
     costMetric: 'billed',
   });
 }
@@ -233,7 +233,7 @@ describe('AWS FOCUS 1.2 Data Export', () => {
     // The contracted metric now equals the usage-only sum, not the naive one.
     const contractedSource = buildSource({
       dataDir, tier: 'daily', dimensions: WITH_TAGS,
-      providers: [{ name: asProviderName(sample('aws', 'native').providerName), type: 'aws', periods: [SAMPLE_MONTH] }],
+      provider: { name: asProviderName(sample('aws', 'native').providerName), type: 'aws', periods: [SAMPLE_MONTH] },
       costMetric: 'contracted',
     });
     const [row] = await rowsOf(`SELECT ROUND(SUM(cost), 2) AS total FROM ${contractedSource}`);
@@ -256,7 +256,7 @@ describe('AWS FOCUS 1.2 Data Export', () => {
 
     const source = buildSource({
       dataDir, tier: 'daily', dimensions: NO_TAGS,
-      providers: [{ name: asProviderName('aws-noacct'), type: 'aws', periods: [SAMPLE_MONTH] }],
+      provider: { name: asProviderName('aws-noacct'), type: 'aws', periods: [SAMPLE_MONTH] },
       costMetric: 'billed',
     });
 
@@ -293,7 +293,7 @@ describe('Azure Cost Management FOCUS 1.2 export (provider not supported yet)', 
     // makes the canonicalization step mandatory rather than cosmetic.
     const source = buildSource({
       dataDir, tier: 'daily', dimensions: NO_TAGS,
-      providers: [{ name: asProviderName('azure-native'), type: 'aws', periods: [SAMPLE_MONTH] }],
+      provider: { name: asProviderName('azure-native'), type: 'aws', periods: [SAMPLE_MONTH] },
       costMetric: 'billed',
     });
     await expect(rowsOf(`SELECT SUM(cost) FROM ${source}`)).rejects.toThrow(/x_ServiceCode/);
@@ -420,13 +420,16 @@ describe('GCP FOCUS 1.2 BigQuery export (canonicalized locally by the shipped ad
 });
 
 describe('cross-provider', () => {
-  it('answers one query over all three exports once they share the contract', async () => {
-    const source = buildSource({
-      dataDir, tier: 'daily', dimensions: NO_TAGS,
-      providers: SAMPLE_PROVIDERS.map(p => ({ name: asProviderName(p), type: sourceType(p), periods: [SAMPLE_MONTH] })),
-      costMetric: 'billed',
-    });
-    const rows = await rowsOf(`SELECT provider, COUNT(*) AS n, ROUND(SUM(cost), 2) AS total FROM ${source} GROUP BY provider ORDER BY provider`);
+  it('answers the same query on all three exports once they share the contract', async () => {
+    const rows = await Promise.all(SAMPLE_PROVIDERS.map(async p => {
+      const source = buildSource({
+        dataDir, tier: 'daily', dimensions: NO_TAGS,
+        provider: { name: asProviderName(p), type: sourceType(p), periods: [SAMPLE_MONTH] },
+        costMetric: 'billed',
+      });
+      const [row] = await rowsOf(`SELECT provider, COUNT(*) AS n, ROUND(SUM(cost), 2) AS total FROM ${source} GROUP BY provider`);
+      return row ?? {};
+    }));
     expect(rows.map(r => r['provider'])).toEqual(['aws', 'azure', 'gcp']);
     for (const row of rows) expect(Number(row['n'])).toBe(SAMPLE_ROW_COUNT);
     // Same billing events on every provider, so the totals agree to the cent.

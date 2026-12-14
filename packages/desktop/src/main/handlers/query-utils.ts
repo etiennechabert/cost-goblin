@@ -70,10 +70,7 @@ export function columnForDimension(dimensions: DimensionsConfig, dimId: string):
 
 /** Resolve the rollup source for a dashboard query, or undefined to use raw.
  *  Gates on the RollupStore (daily tier, every touched period valid, every
- *  needed column in-grain) AND on exactly one configured provider — the
- *  store is bound to the first provider's tree, so a multi-provider query
- *  routed through it would silently drop every other provider's spend.
- *  Multi-provider queries read raw via the per-provider union instead.
+ *  needed column in-grain), which is built from the workspace's source.
  *  The caller still applies its own date-range WHERE — the rollup glob
  *  spans all months, so it is NOT pre-windowed like the old in-memory
  *  base.
@@ -86,7 +83,10 @@ export function columnForDimension(dimensions: DimensionsConfig, dimId: string):
  *  neighbours hold. No partition is required for a month that has none to
  *  build: "Last 365 days" over a history with a one-month gap, or over less
  *  than a year of exports, would otherwise scan every raw file once per
- *  widget. */
+ *  widget.
+ *
+ *  A list of several sources (a workspace read by nothing) reads raw, where
+ *  the builder refuses it, rather than the first one's rollup. */
 export function resolveRollupSource(
   rollupStore: Pick<RollupStore, 'resolveSource'>,
   providers: readonly ProviderSourceSpec[],
@@ -99,9 +99,8 @@ export function resolveRollupSource(
   return rollupStore.resolveSource({ requiredPeriods: periodsForRange(provider, dateRange), tier, neededColumns });
 }
 
-/** True when NO configured provider has a billing period on disk holding a
- *  day of the range — the multi-provider replacement for the old
- *  single-provider "resolveAvailablePeriods(...).empty" early-return. */
+/** True when the source has no billing period on disk holding a day of the
+ *  range (or there is no source): a query over it reads nothing. */
 export function providersEmptyForRange(
   providers: readonly ProviderSourceSpec[],
   dateRange: { readonly start: string; readonly end: string },
