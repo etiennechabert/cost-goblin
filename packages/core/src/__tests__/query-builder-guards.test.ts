@@ -7,6 +7,7 @@ import {
   buildEntityDetailQuery,
   buildFilterClauses,
   buildMissingTagsQuery,
+  buildRuleMatchExpr,
   buildSource,
   buildTrendQuery,
 } from '../query/builder.js';
@@ -92,11 +93,21 @@ describe('buildFilterClauses', () => {
     expect(clauses(filters({ service: [], tag_team: [] }))).toEqual({ sql: [], params: [] });
   });
 
-  // A filter saved on the retired Provider dimension kept every row of the
-  // one source; the dimension is gone from the config, so it is dropped
-  // rather than refused as an unknown identifier.
-  it('drops a filter on the retired Provider dimension', () => {
-    expect(clauses(filters({ provider: ['aws-main'], service: ['Amazon EC2'] }))).toEqual({ sql: ['service = $1'], params: ['Amazon EC2'] });
+  // Provider left the config, but a filter saved on it keeps its meaning:
+  // the source's rows when it names the source, none when it names another.
+  it('reads a filter on the retired Provider dimension against the provider column', () => {
+    expect(clauses(filters({ provider: ['aws-payer'], service: ['Amazon EC2'] }))).toEqual({
+      sql: ['provider = $1', 'service = $2'],
+      params: ['aws-payer', 'Amazon EC2'],
+    });
+  });
+
+  it('reads a cost-scope rule condition on the retired Provider dimension, so the rule still excludes', () => {
+    const expr = buildRuleMatchExpr({
+      id: 'support-on-main', name: 'Support on aws-main', enabled: true, builtIn: false,
+      conditions: [{ dimensionId: asDimensionId('provider'), values: [asTagValue('aws-main')] }],
+    }, dimensions);
+    expect(expr).toContain("provider IN ('aws-main')");
   });
 
   it('binds one value with = and several with an IN list', () => {

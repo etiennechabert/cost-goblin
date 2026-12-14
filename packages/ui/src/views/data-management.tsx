@@ -353,7 +353,7 @@ export function DataManagement() {
             type="button"
             onClick={() => { setShowDeleteAll(true); }}
             disabled={severalSources}
-            className="rounded-md border border-negative/50 bg-negative-muted px-3 py-1.5 text-xs font-medium text-negative hover:bg-negative-muted hover:text-negative transition-colors"
+            className="rounded-md border border-negative/50 bg-negative-muted px-3 py-1.5 text-xs font-medium text-negative hover:bg-negative-muted hover:text-negative transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Delete All Data
           </button>
@@ -765,7 +765,7 @@ function ProviderSection({ provider, refreshSignal, gcpIdentityRefresh, onGcpCre
 
   return (
     <section aria-label={`Provider ${name}`} className="flex flex-col gap-4">
-      {/* Provider header — slim with a single provider, full chrome with several. */}
+      {/* Source header: its name, type and credentials. */}
       <div className="flex items-center justify-between border-b border-border pb-2">
         <div className="flex items-baseline gap-3">
           <h3 className="text-base font-semibold text-text-primary">{name}</h3>

@@ -27,18 +27,19 @@ export const LEGACY_DIMENSION_ID_RENAMES: Readonly<Record<string, string>> = {
   region_continent: 'region',
 };
 
-/** Retired dimension ids with no successor.
+/** Retired dimension ids with no successor, and the column each still
+ *  reads.
  *
  *  - `provider` named the billing source a row came from. A workspace reads
- *    one source, so it had one value, and a filter on it either kept every
- *    row or none.
+ *    one source, so it had one value; `buildSource` still injects the column.
  *
- *  A filter on one of these is dropped (`buildFilterClauses`, and the
- *  baseline and budget loaders, which log it), a group-by on one falls back
- *  like one on any dimension the config lacks, and a cost-scope rule
- *  condition on one matches nothing, so the rule excludes nothing. Every id
- *  is also dropped from a loaded dimensions config. */
-export const RETIRED_DIMENSION_IDS: ReadonlySet<string> = new Set(['provider']);
+ *  Every id is dropped from a loaded dimensions config, so none is offered.
+ *  What was saved on one keeps its meaning: `tryResolveField` resolves the id
+ *  to its column, so a filter or a cost-scope rule condition on Provider
+ *  still keeps the rows of the source it names, and none of another's. */
+export const RETIRED_DIMENSION_COLUMNS: ReadonlyMap<string, string> = new Map([['provider', 'provider']]);
+
+export const RETIRED_DIMENSION_IDS: ReadonlySet<string> = new Set(RETIRED_DIMENSION_COLUMNS.keys());
 
 export function isRetiredDimensionId(id: string): boolean {
   return RETIRED_DIMENSION_IDS.has(id);

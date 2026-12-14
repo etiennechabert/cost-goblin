@@ -935,7 +935,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
       // Invalidate the rollup FIRST, while the provider config the store's
       // providerName closure reads is still populated. Nulling state.config
       // before this made the enqueued rollup-dir deletion throw 'No provider
-      // configured', rejecting remove-provider, bundle import and snapshot pull
+      // configured', rejecting bundle import and snapshot pull
       // after they had already applied their changes.
       // Both before the first await: invalidate() bumps a store's epoch at
       // once, and until then the builds cancelled above would go on to their

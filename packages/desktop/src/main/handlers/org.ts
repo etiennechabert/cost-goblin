@@ -46,6 +46,11 @@ export function registerOrgHandlers(app: AppContext): void {
         logger.info(`Region-name sync failed (non-fatal): ${msg}`);
         lastRegionSyncError = msg;
       }
+      // Drop the cached id→name and region maps, as the standalone region
+      // sync and the clear do: names are resolved after the query, from
+      // these files, and a map cached before the sync would keep showing
+      // the accounts by id until the next data sync.
+      invalidateDimensions();
 
       orgSyncProgress = null;
       return result;

@@ -69,6 +69,15 @@ describe('org:sync-accounts', () => {
     expect(await h.ipc.invoke('org:get-progress')).toBeNull();
   });
 
+  it('drops the cached account names, so the synced names reach the queries at once', async () => {
+    const h = await orgApp();
+    expect((await h.app.getAccountMap()).has('111111111111')).toBe(false);
+    vi.mocked(syncOrgAccounts).mockResolvedValueOnce(RESULT);
+    vi.mocked(syncRegionNames).mockResolvedValueOnce(REGIONS);
+    await h.ipc.invoke('org:sync-accounts', 'p');
+    expect((await h.app.getAccountMap()).has('111111111111')).toBe(true);
+  });
+
   it('writes the same file while no source is configured yet', async () => {
     const h = await orgApp('none');
     vi.mocked(syncOrgAccounts).mockResolvedValueOnce(RESULT);

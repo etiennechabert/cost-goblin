@@ -250,7 +250,7 @@ export function FocusFolderStep({ vendor, initialFolder, fixedName, checkTaken, 
               />
               {nameError !== null && name.length > 0
                 ? <p className="mt-1 text-xs text-negative">{nameError}</p>
-                : <p className="mt-1 text-xs text-text-muted">Names this billing source — it becomes the data folder and the Provider dimension value.</p>}
+                : <p className="mt-1 text-xs text-text-muted">Names this billing source — it becomes the data folder.</p>}
             </>
           ) : (
             <p id="focus-provider-name" className="mt-0.5 break-all font-mono text-sm text-text-primary">{fixedName}</p>
