@@ -2,15 +2,13 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asProviderName, asBucketPath } from '@costgoblin/core';
+import { asProviderName, asBucketPath, SeveralSourcesError } from '@costgoblin/core';
 import type { CostGoblinConfig } from '@costgoblin/core';
 import type { McpContext, RawRow } from '../context.js';
 import { computeDataCoverage } from '../tools/tool-helpers.js';
 
-/** The MCP query tools union EVERY configured provider's data; the coverage
- *  banner must describe that same union. Computing it off the first provider
- *  alone reported "no synced data" (or stale months) while a later provider's
- *  rows came back in the query — the bug this suite pins. */
+/** The coverage banner describes the data the query tools read: the
+ *  workspace's one source. */
 
 let dataDir: string;
 
@@ -31,12 +29,9 @@ const GCP_PROVIDER = {
   sync: { daily: { bucket: asBucketPath('gs://b/d'), retentionDays: 90 }, costOptimization: undefined, intervalMinutes: 60 },
 };
 
-const TWO_PROVIDERS: CostGoblinConfig = {
-  // aws is provider[0] but has only the OLDEST month — the pre-fix code would
-  // report coverage from this provider alone.
-  providers: [AWS_PROVIDER, GCP_PROVIDER],
-  defaults: { periodDays: 30, costMetric: 'effective', lagDays: 2 },
-};
+function configOf(...providers: CostGoblinConfig['providers']): CostGoblinConfig {
+  return { providers, defaults: { periodDays: 30, costMetric: 'effective', lagDays: 2 } };
+}
 
 function ctxWith(config: CostGoblinConfig, latestDay: string | null): McpContext {
   const stub = (): never => { throw new Error('not used by computeDataCoverage'); };
@@ -58,50 +53,39 @@ function ctxWith(config: CostGoblinConfig, latestDay: string | null): McpContext
   };
 }
 
-describe('computeDataCoverage — multi-provider', () => {
+describe('computeDataCoverage', () => {
   beforeAll(async () => {
     dataDir = await mkdtemp(join(tmpdir(), 'cg-mcp-coverage-'));
     await writeMonth('aws', '2026-05');
     await writeMonth('gcp', '2026-06');
     await writeMonth('gcp', '2026-07');
+    await writeMonth('gcp', '2026-09');
   });
 
   afterAll(async () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  it('reports the union of every provider\'s months, not just the first', async () => {
-    const coverage = await computeDataCoverage(ctxWith(TWO_PROVIDERS, '2026-07-15'));
-    expect(coverage.availableMonths).toEqual(['2026-05', '2026-06', '2026-07']);
-    expect(coverage.earliestDay).toBe('2026-05-01');
-    expect(coverage.latestDay).toBe('2026-07-15');
+  it('reports the source\'s months, its gaps and its latest day', async () => {
+    const coverage = await computeDataCoverage(ctxWith(configOf(GCP_PROVIDER), '2026-09-10'));
+    expect(coverage.availableMonths).toEqual(['2026-06', '2026-07', '2026-09']);
+    expect(coverage.earliestDay).toBe('2026-06-01');
+    expect(coverage.latestDay).toBe('2026-09-10');
+    expect(coverage.missingPeriods).toEqual(['2026-08']);
   });
 
-  it('does not falsely report empty coverage when a later provider has data', async () => {
-    // A config whose FIRST provider has nothing on disk — the pre-fix code
-    // keyed coverage off provider[0] and would report empty.
-    const firstProviderEmpty: CostGoblinConfig = {
-      ...TWO_PROVIDERS,
-      providers: [
-        {
-          name: asProviderName('aws-empty'), type: 'aws' as const, credentialsProfile: 'default',
-          sync: { daily: { bucket: asBucketPath('s3://b/d'), retentionDays: 90 }, intervalMinutes: 60 },
-        },
-        GCP_PROVIDER,
-      ],
+  it('refuses a workspace that lists several sources, saying why', async () => {
+    const coverage = computeDataCoverage(ctxWith(configOf(AWS_PROVIDER, GCP_PROVIDER), '2026-07-15'));
+    await expect(coverage).rejects.toThrow(SeveralSourcesError);
+    await expect(coverage).rejects.toThrow('(aws, gcp)');
+  });
+
+  it('keeps the refusal of a host whose config read refuses several sources', async () => {
+    const ctx: McpContext = {
+      ...ctxWith(configOf(GCP_PROVIDER), null),
+      getConfig: () => Promise.reject(new SeveralSourcesError(['aws', 'gcp'])),
     };
-    const coverage = await computeDataCoverage(ctxWith(firstProviderEmpty, '2026-07-15'));
-    expect(coverage.availableMonths.length).toBeGreaterThan(0);
-    expect(coverage.availableMonths).toContain('2026-07');
-  });
-
-  it('flags the missing interior month across the union', async () => {
-    // aws 2026-05, gcp 2026-06 + 2026-07 → no gap; add an isolated later month
-    // to force one.
-    await writeMonth('gcp', '2026-09');
-    const coverage = await computeDataCoverage(ctxWith(TWO_PROVIDERS, '2026-09-10'));
-    expect(coverage.availableMonths).toContain('2026-09');
-    expect(coverage.missingPeriods).toContain('2026-08');
+    await expect(computeDataCoverage(ctx)).rejects.toThrow(SeveralSourcesError);
   });
 });
 
@@ -122,7 +106,7 @@ describe('computeDataCoverage — quoted data dir', () => {
 
   it('escapes the apostrophe in the SQL it sends to runQuery', async () => {
     const seen: string[] = [];
-    const base = ctxWith({ ...TWO_PROVIDERS, providers: [AWS_PROVIDER] }, null);
+    const base = ctxWith(configOf(AWS_PROVIDER), null);
     const ctx: McpContext = {
       ...base,
       dataDir: quotedDir,

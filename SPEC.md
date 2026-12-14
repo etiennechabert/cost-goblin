@@ -662,7 +662,7 @@ The wizard writes `costgoblin.yaml` and a starter `dimensions.yaml`. The org tre
 
 Lets one user hand their full working configuration to teammates — dimensions, tag mappings, aliases, org tree, cost scope, dashboards, and S3 data locations — so a new user skips setup entirely.
 
-**Bundle format.** A single YAML file (`kind: costgoblin-config-bundle`) containing a manifest (schema version, app version, export date, SHA-256 fingerprint over the sections) plus up to five sections: `config` (providers minus credentials + defaults), `dimensions`, and optionally `orgTree`, `costScope`, `views`. Credentials are excluded structurally — the bundle's provider entries have no `credentials` field, and receivers pick their own AWS profile on import. The fingerprint flags files modified after export (shown as a warning on import, not a hard failure).
+**Bundle format.** A single YAML file (`kind: costgoblin-config-bundle`) containing a manifest (schema version, app version, export date, SHA-256 fingerprint over the sections) plus up to five sections: `config` (providers minus credentials + defaults), `dimensions`, and optionally `orgTree`, `costScope`, `views`. Credentials are excluded structurally — the bundle's provider entries have no `credentials` field, and receivers pick their own AWS profile on import. The fingerprint flags files modified after export (shown as a warning on import, not a hard failure). A bundle whose `config` lists more than one source, from a workspace made before a workspace held one, is refused on import.
 
 **Export / import.**
 - Options menu → "Share configuration…": export the bundle to a file via save dialog, or publish it to S3 (below).

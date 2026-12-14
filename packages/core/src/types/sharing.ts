@@ -116,9 +116,8 @@ export interface ApplyConfigBundleParams {
   /** Raw bundle file content. Re-parsed and re-validated in the main
    *  process — the renderer is never trusted to have done so. */
   readonly content: string;
-  /** AWS credentials profile to inject into every imported provider.
-   *  Multi-provider bundles needing distinct credentials per provider can
-   *  adjust afterwards in the app. */
+  /** AWS credentials profile to give the imported source, when it is an
+   *  AWS one. */
   readonly credentialsProfile: string;
 }
 

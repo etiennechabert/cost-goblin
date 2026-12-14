@@ -136,6 +136,13 @@ describe('parseConfigBundle: config section errors', () => {
     ['no providers key', { defaults }, 'sections.config.providers must be an array'],
     ['a provider that is not a mapping', { providers: ['payer-a'], defaults }, 'sections.config.providers[0] must be an object'],
     ['a config that is not a mapping', ['payer-a'], 'sections.config must be an object'],
+    ['a config of several sources, which a workspace no longer holds', {
+      providers: [
+        { name: 'payer-a', type: 'aws', sync: { daily: { bucket: 's3://billing/daily', retentionDays: 365 }, intervalMinutes: 60 } },
+        { name: 'payer-b', type: 'aws', sync: { daily: { bucket: 's3://billing-b/daily', retentionDays: 365 }, intervalMinutes: 60 } },
+      ],
+      defaults,
+    }, 'sections.config lists 2 billing sources (payer-a, payer-b), and a workspace reads one. Ask whoever shared it to share each source from a workspace of its own.'],
   ])('rejects %s', (_label, config, message) => {
     expect(configError(() => parseConfigBundle(withConfig(config)))).toBe(message);
   });

@@ -143,10 +143,9 @@ describe.each(['America/Los_Angeles', 'Europe/Berlin'])('MCP cost tools with the
   });
 });
 
-// AWS files hold tz-aware timestamps and canonical GCP files naive ones. Read
-// in one scan, the first file's type wins: a GCP row at 2026-10-19 00:00
-// read as an AWS file's TIMESTAMPTZ was taken as Berlin time, 10-18 22:00 UTC.
-describe('the coverage banner over a tz-aware and a naive provider', () => {
+// AWS files hold tz-aware timestamps and canonical GCP files naive ones: the
+// banner's latest day is the UTC day of either, whatever the session's zone.
+describe('the coverage banner over a tz-aware and a naive export', () => {
   let root: string;
   let db: DuckDBInstance;
   let conn: DuckDBConnection;
@@ -170,18 +169,15 @@ describe('the coverage banner over a tz-aware and a naive provider', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('takes each provider\'s latest day in UTC', async () => {
-    const config: CostGoblinConfig = {
-      providers: [
-        ...CONFIG.providers,
-        {
-          name: asProviderName('gcp'), type: 'gcp',
-          sync: { daily: { bucket: asBucketPath('gs://b/d'), retentionDays: 90 }, costOptimization: undefined, intervalMinutes: 60 },
-        },
-      ],
+  it('takes the source\'s latest day in UTC, from a tz-aware and from a naive export', async () => {
+    const gcp: CostGoblinConfig = {
+      providers: [{
+        name: asProviderName('gcp'), type: 'gcp',
+        sync: { daily: { bucket: asBucketPath('gs://b/d'), retentionDays: 90 }, costOptimization: undefined, intervalMinutes: 60 },
+      }],
       defaults: CONFIG.defaults,
     };
-    const ctx: McpContext = {
+    const ctxFor = (config: CostGoblinConfig): McpContext => ({
       dataDir: root,
       stateDir: root,
       runQuery: (sql) => fetchRows(conn, sql),
@@ -196,7 +192,9 @@ describe('the coverage banner over a tz-aware and a naive provider', () => {
       materializedBase: { getSource: () => undefined },
       warmup: () => Promise.resolve(),
       now: () => Date.UTC(2026, 9, 20, 12),
-    };
-    expect((await computeDataCoverage(ctx)).latestDay).toBe('2026-10-19');
+    });
+    // 23:00 UTC on the 18th is the 19th in the session's zone (Berlin).
+    expect((await computeDataCoverage(ctxFor(CONFIG))).latestDay).toBe('2026-10-18');
+    expect((await computeDataCoverage(ctxFor(gcp))).latestDay).toBe('2026-10-19');
   });
 });

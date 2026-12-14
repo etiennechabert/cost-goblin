@@ -7,7 +7,7 @@ import { POST_SETUP_FLAG } from '../main/handlers/setup.js';
 import { registerWorkspacesHandlers } from '../main/handlers/workspaces.js';
 import { createWorkspaceDirs, workspacePaths } from '../main/workspace-env.js';
 import { app as electronApp, resetElectronFakes } from './helpers/electron-fake.js';
-import { at, createHarness, list, type Harness, type TestWorkspace } from './helpers/ipc-harness.js';
+import { FIXTURE_MULTI_CONFIG_DIR, at, createHarness, list, type Harness, type TestWorkspace } from './helpers/ipc-harness.js';
 import type { IpcContext } from '../main/handlers/context.js';
 
 /** Workspace management over IPC: listing, create (fresh / copy / bundle,
@@ -132,6 +132,16 @@ describe('workspaces:create', () => {
     await w.h.ipc.invoke('workspaces:create', 'copy', { kind: 'copy-config' }, false);
     expect((await readdir(join(w.root, 'copy', 'config'))).sort()).toEqual(CONFIG_FILES.filter(f => f !== 'views.yaml'));
     expect(at(await w.h.ipc.invoke('workspaces:list'), 'workspaces', 1, 'configured')).toBe(true);
+  });
+
+  // A copy of a config that lists several sources would be another
+  // workspace nothing reads.
+  it('refuses to copy a config that lists several sources, creating nothing', async () => {
+    const w = await workspaceApp();
+    await copyFile(join(FIXTURE_MULTI_CONFIG_DIR, 'costgoblin.yaml'), w.h.app.ctx.configPath);
+    w.h.app.invalidateConfig();
+    await expect(w.h.ipc.invoke('workspaces:create', 'copy', { kind: 'copy-config' }, false)).rejects.toThrow('billing sources');
+    expect(await readdir(w.root)).toEqual([ACTIVE]);
   });
 
   it('applies a bundle into the new workspace with the chosen profile', async () => {

@@ -9,7 +9,9 @@ import {
   dimensionsConfigToYaml,
   orgTreeToYaml,
   parseConfigBundle,
+  SeveralSourcesError,
   viewsConfigToYaml,
+  workspaceSource,
 } from '@costgoblin/core';
 import type { BundleSectionId, ConfigBundle, ConfigBundleSections, ProviderConfig } from '@costgoblin/core';
 import { optionalSection, type BrokenSection } from './bundle-sections.js';
@@ -33,9 +35,13 @@ export interface ConfigFilePaths {
  *  receiver sees, so a bundle never goes out silently without them. A broken
  *  views.yaml only costs dashboards, so `brokenViews` decides: `fail` for an
  *  export or publish the user asked for, `skip` (and log) for the LAN data
- *  share, which shouldn't stop serving data over it. */
+ *  share, which shouldn't stop serving data over it. A workspace that lists
+ *  several sources fails it with SeveralSourcesError: every import refuses
+ *  such a bundle, and a publish would replace a working one in the bucket. */
 export async function buildCurrentBundle(app: AppContext, options: { readonly brokenViews: BrokenSection }): Promise<ConfigBundle> {
   const config = await app.getConfig();
+  const source = workspaceSource(config.providers);
+  if (source.kind === 'several') throw new SeveralSourcesError(source.names);
   const dimensions = await app.getDimensions();
   const orgTree = await optionalSection(app.ctx.orgTreePath, app.getOrgTreeConfig, 'fail');
   const costScope = await optionalSection(app.ctx.costScopePath, app.getCostScope, 'fail');

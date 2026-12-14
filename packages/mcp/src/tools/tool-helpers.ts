@@ -12,6 +12,7 @@ import {
   freshnessCutoff,
   listLocalMonths,
   logger,
+  SeveralSourcesError,
   sqlStringLiteral,
   tagDimColumn,
   trailingWindow,
@@ -19,6 +20,7 @@ import {
   unmetRequirement,
   workspaceCapabilities,
   workspaceCurrencyOf,
+  workspaceSource,
 } from '@costgoblin/core';
 import type {
   DateRange,
@@ -108,21 +110,31 @@ export function toDollars(n: number): Dollars {
   return asDollars(n);
 }
 
-/** ProviderSourceSpec list for QueryContextOptions: EVERY configured
- *  provider with its own on-disk months (the host's own list when it gives
- *  one, which also says which days each month holds), or [] when none is
- *  configured. */
+/** ProviderSourceSpec list for QueryContextOptions: the workspace's one
+ *  source with its on-disk months (the host's own list when it gives one,
+ *  which also says which days each month holds), or [] when none is
+ *  configured. A workspace that lists several is refused
+ *  (SeveralSourcesError). */
 export async function getQueryProviders(
   ctx: McpContext,
   tier: 'daily' | 'hourly',
 ): Promise<readonly ProviderSourceSpec[]> {
   if (ctx.getQueryProviders !== undefined) return ctx.getQueryProviders(tier);
-  const config = await ctx.getConfig().catch(() => null);
+  // A host whose getConfig refuses a workspace of several sources itself
+  // (the desktop's does) keeps that refusal: [] would answer "no data".
+  const config = await ctx.getConfig().catch((err: unknown) => {
+    if (err instanceof SeveralSourcesError) throw err;
+    return null;
+  });
   if (config === null) return [];
-  return Promise.all(config.providers.map(async provider => {
-    const availablePeriods = await listLocalMonths(ctx.dataDir, provider.name, tier);
-    return { name: provider.name, type: provider.type, availablePeriods };
-  }));
+  // A workspace that lists several sources throws SeveralSourcesError here,
+  // so a tool says why it has nothing rather than answering 0.
+  const workspace = workspaceSource(config.providers);
+  if (workspace.kind === 'several') throw new SeveralSourcesError(workspace.names);
+  if (workspace.kind === 'none') return [];
+  const source = workspace.provider;
+  const availablePeriods = await listLocalMonths(ctx.dataDir, source.name, tier);
+  return [{ name: source.name, type: source.type, availablePeriods }];
 }
 
 /** The currency the workspace's amounts are in, for an answer that carries
@@ -275,12 +287,12 @@ export async function computeDataCoverage(
   cappedAt: string | null = null,
 ): Promise<DataCoverage> {
   const { computePeriodsInRange } = await import('@costgoblin/core');
-  // Coverage must describe the SAME data the query tools return: the
-  // months of the source getQueryProviders lists.
+  // Coverage describes the SAME data the query tools return: the source of
+  // getQueryProviders, which refuses a workspace that lists several.
   const providers = await getQueryProviders(ctx, 'daily');
-  const available = [...new Set(providers.flatMap(p => p.availablePeriods ?? []))].sort((a, b) => a.localeCompare(b));
-  // What the amounts of the answer are in: the files' own billing currency,
-  // as billed.
+  const [source] = providers;
+  const available = [...(source?.availablePeriods ?? [])].sort((a, b) => a.localeCompare(b));
+  // What the amounts of the answer are in: the files' own billing currency.
   const currency = workspaceCurrencyOf(providers);
   if (available.length === 0) {
     return {
@@ -298,27 +310,16 @@ export async function computeDataCoverage(
   const earliestMonth = available[0];
   const latestMonth = available.at(-1);
   let latestDay: string | null = null;
-  if (latestMonth !== undefined) {
-    // The overall latest day lives in the overall latest month — but more than
-    // one provider may hold that month, so MAX() must span every provider that
-    // has it, not just the first. One read per provider: read together, the
-    // first file's timestamp type wins, and a naive GCP timestamp read as an
-    // AWS file's TIMESTAMPTZ is taken in the session zone.
-    const perProvider = providers
-      .filter(p => (p.availablePeriods ?? []).includes(latestMonth))
-      .map(p => {
-        const glob = sqlStringLiteral(`${ctx.dataDir}/${String(p.name)}/raw/daily-${latestMonth}/*.parquet`);
-        return `SELECT MAX(${CHARGE_PERIOD_START_UTC_SQL}) AS t FROM read_parquet(${glob})`;
-      });
-    if (perProvider.length > 0) {
-      try {
-        const rows = await ctx.runQuery(
-          `SELECT MAX(t)::DATE::VARCHAR AS d FROM (${perProvider.join(' UNION ALL ')})`,
-        );
-        const v = rows[0]?.['d'];
-        if (typeof v === 'string' && v.length >= 10) latestDay = v.slice(0, 10);
-      } catch { /* fall through */ }
-    }
+  if (latestMonth !== undefined && source !== undefined) {
+    // The latest day lives in the latest month's files.
+    const glob = sqlStringLiteral(`${ctx.dataDir}/${String(source.name)}/raw/daily-${latestMonth}/*.parquet`);
+    try {
+      const rows = await ctx.runQuery(
+        `SELECT MAX(${CHARGE_PERIOD_START_UTC_SQL})::DATE::VARCHAR AS d FROM read_parquet(${glob})`,
+      );
+      const v = rows[0]?.['d'];
+      if (typeof v === 'string' && v.length >= 10) latestDay = v.slice(0, 10);
+    } catch { /* fall through */ }
   }
   const earliestDay = earliestMonth !== undefined ? `${earliestMonth}-01` : null;
 
