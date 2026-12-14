@@ -39,9 +39,11 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 export function WorkspaceCapabilitiesProvider({ revision = '', children }: Readonly<{ revision?: string; children: ReactNode }>) {
   const api = useCostApi();
   const [state, setState] = useState<CapabilityState>({ status: 'loading' });
-  // Counts the statuses switches handed in, so a read that began before one
-  // doesn't put back the statuses it replaced.
+  // Counts the statuses switches handed in, and keeps the last of them, so a
+  // read that began before one doesn't put back the statuses it replaced
+  // (also the first read, which can land after a switch made while it ran).
   const switches = useRef(0);
+  const lastSwitched = useRef<PluginStatuses | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,7 +56,10 @@ export function WorkspaceCapabilitiesProvider({ revision = '', children }: Reado
       const next = workspaceCapabilities(config.providers.map(p => p.type));
       const names = config.providers.map(p => String(p.name));
       setState((prev) => {
-        const statuses = prev.status === 'ready' && switches.current !== switchesBefore ? prev.plugins : read;
+        // A switch made while this read ran is newer than what it read: the
+        // state already holds it, or (before the first read lands) the ref.
+        let statuses = read;
+        if (switches.current !== switchesBefore) statuses = prev.status === 'ready' ? prev.plugins : lastSwitched.current;
         // The same sources and plugins keep the same state, so a re-read
         // that changes nothing renders nothing again.
         return prev.status === 'ready'
@@ -73,6 +78,7 @@ export function WorkspaceCapabilitiesProvider({ revision = '', children }: Reado
 
   const updatePlugins = useCallback((statuses: PluginStatuses) => {
     switches.current += 1;
+    lastSwitched.current = statuses;
     setState(prev => (prev.status === 'ready' && !samePlugins(prev.plugins, statuses) ? { ...prev, plugins: statuses } : prev));
   }, []);
 

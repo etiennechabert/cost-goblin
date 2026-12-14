@@ -42,7 +42,6 @@ export async function readPluginStatuses(app: PluginReader): Promise<PluginStatu
   return resolvePluginStatuses(withMcpChoice(app, choices), capabilities);
 }
 
-
 /** Whether `id` runs in the workspace, for the work the app does on its own
  *  (after a sync, on the scheduler's pass). A plugins.yaml or config that
  *  doesn't load holds nothing back, as in the shell. */
