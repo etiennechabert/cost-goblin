@@ -106,9 +106,11 @@ describe('withPluginChoice', () => {
 
 describe('pluginSwitchRefusal', () => {
   it('refuses a plugin the source cannot serve, and one that is always on', () => {
-    expect(pluginSwitchRefusal('findings', GCP)).toMatch(/^Savings can't be turned on in this workspace: /);
-    expect(pluginSwitchRefusal('dashboards', AWS)).toBe('Dashboards is always on.');
-    expect(pluginSwitchRefusal('findings', AWS)).toBeNull();
+    expect(pluginSwitchRefusal('findings', true, GCP)).toMatch(/^Findings can't be turned on in this workspace: /);
+    expect(pluginSwitchRefusal('findings', false, GCP)).toMatch(/^Findings isn't available in this workspace, so it has no switch: /);
+    expect(pluginSwitchRefusal('dashboards', false, AWS)).toBe('Dashboards is always on.');
+    expect(pluginSwitchRefusal('findings', true, AWS)).toBeNull();
+    expect(pluginSwitchRefusal('findings', false, AWS)).toBeNull();
   });
 });
 

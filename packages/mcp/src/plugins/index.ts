@@ -24,5 +24,10 @@ export const PLUGIN_TOOLSETS: { readonly [K in PluginId]?: readonly PluginTool[]
   findings: findingsTools,
 };
 
-/** Every MCP tool, in the manifest's plugin order. */
-export const PLUGIN_TOOLS: readonly PluginTool[] = PLUGIN_IDS.flatMap(id => PLUGIN_TOOLSETS[id] ?? []);
+/** Every MCP tool. The cost tools every workspace has come first, as
+ *  tools/list shows them: get_cost_overview tells a client to start there.
+ *  The other plugins' follow in the manifest's order. */
+export const PLUGIN_TOOLS: readonly PluginTool[] = [
+  ...(PLUGIN_TOOLSETS['ai-assistant'] ?? []),
+  ...PLUGIN_IDS.filter(id => id !== 'ai-assistant').flatMap(id => PLUGIN_TOOLSETS[id] ?? []),
+];

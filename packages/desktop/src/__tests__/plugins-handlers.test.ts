@@ -48,11 +48,21 @@ describe('plugins:get and plugins:set', () => {
     expect((await readdir(h.ws.configDir)).filter(f => f.endsWith('.tmp'))).toEqual([]);
   });
 
+  it('keeps every switch of several sent at once', async () => {
+    const h = await pluginsApp();
+    await Promise.all([
+      h.ipc.invoke('plugins:set', 'trends', false),
+      h.ipc.invoke('plugins:set', 'digest', false),
+      h.ipc.invoke('plugins:set', 'ai-assistant', true),
+    ]);
+    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { trends: false, digest: false, 'ai-assistant': true } });
+  });
+
   it('refuses a plugin the source cannot serve, one that is always on, and what is not a plugin or a switch', async () => {
     const h = await pluginsApp();
     await writeFile(h.ws.configPath, configYaml(gcpProviderYaml('gcp-only')));
     h.app.invalidateConfig();
-    await expect(h.ipc.invoke('plugins:set', 'findings', true)).rejects.toThrow(/^Savings can't be turned on in this workspace/);
+    await expect(h.ipc.invoke('plugins:set', 'findings', true)).rejects.toThrow(/^Findings can't be turned on in this workspace/);
     await expect(h.ipc.invoke('plugins:set', 'dashboards', false)).rejects.toThrow('Dashboards is always on.');
     await expect(h.ipc.invoke('plugins:set', 'nope', true)).rejects.toThrow('Unknown plugin: nope');
     await expect(h.ipc.invoke('plugins:set', 'trends', 'no')).rejects.toThrow('plugins:set needs true or false');

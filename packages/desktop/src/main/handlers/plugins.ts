@@ -42,14 +42,23 @@ export async function readPluginStatuses(app: AppContext): Promise<PluginStatuse
 
 export function registerPluginsHandlers(app: AppContext): void {
   const { ctx } = app;
+  // Each switch reads plugins.yaml, changes one plugin and writes it back, so
+  // two switches in flight at once would each write over the other's change.
+  // They run one after the other.
+  let switchTail: Promise<unknown> = Promise.resolve();
+  function oneAtATime<T>(op: () => Promise<T>): Promise<T> {
+    const result = switchTail.then(op, op);
+    switchTail = result.catch(() => undefined);
+    return result;
+  }
 
   ipcMain.handle('plugins:get', (): Promise<PluginStatuses> => readPluginStatuses(app));
 
-  ipcMain.handle('plugins:set', async (_event, id: unknown, on: unknown): Promise<PluginStatuses> => {
+  ipcMain.handle('plugins:set', (_event, id: unknown, on: unknown): Promise<PluginStatuses> => oneAtATime(async () => {
     if (typeof id !== 'string' || !isPluginId(id)) throw new ConfigValidationError(`Unknown plugin: ${String(id)}`);
     if (typeof on !== 'boolean') throw new ConfigValidationError('plugins:set needs true or false');
     const capabilities = await capabilitiesOf(app);
-    const refusal = pluginSwitchRefusal(id, capabilities);
+    const refusal = pluginSwitchRefusal(id, on, capabilities);
     if (refusal !== null) throw new ConfigValidationError(refusal);
     // A plugins.yaml that exists but doesn't load is the user's to repair:
     // this rejects on it rather than write over it.
@@ -67,5 +76,5 @@ export function registerPluginsHandlers(app: AppContext): void {
     }
     logger.info('plugins:set', { plugin: id, on });
     return resolvePluginStatuses(choices, capabilities);
-  });
+  }));
 }

@@ -66,13 +66,17 @@ export function isPluginOn(statuses: PluginStatuses, id: PluginId): boolean {
   return statuses[id].status === 'on';
 }
 
-/** Why `id` can't be turned on in this workspace, or null when it can. A
- *  plugin the source can't serve stays off whatever is stored; one that is
- *  always on has no switch. */
-export function pluginSwitchRefusal(id: PluginId, capabilities: WorkspaceCapabilities): string | null {
+/** Why `id` can't be switched `on` (or off) in this workspace, or null when
+ *  it can. A plugin the source can't serve stays off whatever is stored, so
+ *  its switch is refused either way; one that is always on has no switch. */
+export function pluginSwitchRefusal(id: PluginId, on: boolean, capabilities: WorkspaceCapabilities): string | null {
   const plugin = PLUGINS[id];
   const reason = unmetRequirement(plugin.requires, capabilities);
-  if (reason !== null) return `${plugin.label} can't be turned on in this workspace: ${reason}`;
+  if (reason !== null) {
+    return on
+      ? `${plugin.label} can't be turned on in this workspace: ${reason}`
+      : `${plugin.label} isn't available in this workspace, so it has no switch: ${reason}`;
+  }
   if (plugin.alwaysOn === true) return `${plugin.label} is always on.`;
   return null;
 }
@@ -89,12 +93,16 @@ export function withPluginChoice(choices: PluginChoices, id: PluginId, on: boole
   }
   next.set(id, on);
   if (on) {
+    // Every plugin it needs, directly or through another: a dependency
+    // already chosen on may itself need one that is off.
+    const seen = new Set<PluginId>([id]);
     const pending = [...(PLUGINS[id].dependsOn ?? [])];
     for (let dep = pending.pop(); dep !== undefined; dep = pending.pop()) {
-      if (PLUGINS[dep].alwaysOn !== true && next.get(dep) !== true) {
-        next.set(dep, true);
-        pending.push(...(PLUGINS[dep].dependsOn ?? []));
-      }
+      // One that is always on is on whatever it depends on.
+      if (seen.has(dep) || PLUGINS[dep].alwaysOn === true) continue;
+      seen.add(dep);
+      next.set(dep, true);
+      pending.push(...(PLUGINS[dep].dependsOn ?? []));
     }
   }
   return Object.fromEntries(PLUGIN_IDS.flatMap(p => {

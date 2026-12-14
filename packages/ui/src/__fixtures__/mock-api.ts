@@ -805,11 +805,12 @@ export class MockCostApi implements CostApi {
     return resolvePluginStatuses(this.pluginChoices, await this.pluginCapabilities());
   }
   /** Refuses what the main process refuses: a plugin the source can't serve,
-   *  and one that is always on. */
+   *  and one that is always on. The message carries the prefix Electron puts
+   *  on a main-process rejection, as the renderer receives it. */
   async setPluginEnabled(id: PluginId, on: boolean): Promise<PluginStatuses> {
     const capabilities = await this.pluginCapabilities();
-    const refusal = pluginSwitchRefusal(id, capabilities);
-    if (refusal !== null) throw new Error(refusal);
+    const refusal = pluginSwitchRefusal(id, on, capabilities);
+    if (refusal !== null) throw new Error(`Error invoking remote method 'plugins:set': ConfigValidationError: ${refusal}`);
     this.pluginChoices = withPluginChoice(this.pluginChoices, id, on);
     return resolvePluginStatuses(this.pluginChoices, capabilities);
   }

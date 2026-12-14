@@ -74,7 +74,7 @@ export const PLUGINS: PluginRegistry = {
   },
   tags: {
     id: 'tags',
-    label: 'Missing tags',
+    label: 'Tags',
     description: 'Spend on resources that lack the tags your dimensions read.',
     defaultOn: true,
   },
@@ -87,7 +87,7 @@ export const PLUGINS: PluginRegistry = {
   },
   findings: {
     id: 'findings',
-    label: 'Savings',
+    label: 'Findings',
     description: 'Savings recommendations from AWS Cost Optimization Hub.',
     requires: SAVINGS_REQUIREMENT,
     defaultOn: true,
