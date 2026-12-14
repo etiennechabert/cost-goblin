@@ -107,6 +107,15 @@ describe('sharing:export-bundle', () => {
     expect(await h.ipc.invoke('sharing:export-bundle')).toEqual({ status: 'canceled' });
   });
 
+  // Every import refuses a bundle of several sources.
+  it('refuses to export a workspace that lists several sources, before asking where to save', async () => {
+    const h = await sharingApp('multi');
+    const result = await h.ipc.invoke('sharing:export-bundle');
+    expect(at(result, 'status')).toBe('error');
+    expect(str(at(result, 'message'))).toContain('billing sources');
+    expect(dialog.showSaveDialog).not.toHaveBeenCalled();
+  });
+
   it('reports an export with no config as an error', async () => {
     const h = await sharingApp('none');
     const result = await h.ipc.invoke('sharing:export-bundle');

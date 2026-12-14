@@ -110,16 +110,22 @@ export function toDollars(n: number): Dollars {
   return asDollars(n);
 }
 
-/** ProviderSourceSpec list for QueryContextOptions: EVERY configured
- *  provider with its own on-disk months (the host's own list when it gives
- *  one, which also says which days each month holds), or [] when none is
- *  configured. */
+/** ProviderSourceSpec list for QueryContextOptions: the workspace's one
+ *  source with its on-disk months (the host's own list when it gives one,
+ *  which also says which days each month holds), or [] when none is
+ *  configured. A workspace that lists several is refused
+ *  (SeveralSourcesError). */
 export async function getQueryProviders(
   ctx: McpContext,
   tier: 'daily' | 'hourly',
 ): Promise<readonly ProviderSourceSpec[]> {
   if (ctx.getQueryProviders !== undefined) return ctx.getQueryProviders(tier);
-  const config = await ctx.getConfig().catch(() => null);
+  // A host whose getConfig refuses a workspace of several sources itself
+  // (the desktop's does) keeps that refusal: [] would answer "no data".
+  const config = await ctx.getConfig().catch((err: unknown) => {
+    if (err instanceof SeveralSourcesError) throw err;
+    return null;
+  });
   if (config === null) return [];
   // A workspace that lists several sources throws SeveralSourcesError here,
   // so a tool says why it has nothing rather than answering 0.

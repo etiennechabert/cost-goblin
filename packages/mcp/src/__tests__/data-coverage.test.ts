@@ -75,8 +75,17 @@ describe('computeDataCoverage', () => {
   });
 
   it('refuses a workspace that lists several sources, saying why', async () => {
-    await expect(computeDataCoverage(ctxWith(configOf(AWS_PROVIDER, GCP_PROVIDER), '2026-07-15')))
-      .rejects.toThrow(SeveralSourcesError);
+    const coverage = computeDataCoverage(ctxWith(configOf(AWS_PROVIDER, GCP_PROVIDER), '2026-07-15'));
+    await expect(coverage).rejects.toThrow(SeveralSourcesError);
+    await expect(coverage).rejects.toThrow('(aws, gcp)');
+  });
+
+  it('keeps the refusal of a host whose config read refuses several sources', async () => {
+    const ctx: McpContext = {
+      ...ctxWith(configOf(GCP_PROVIDER), null),
+      getConfig: () => Promise.reject(new SeveralSourcesError(['aws', 'gcp'])),
+    };
+    await expect(computeDataCoverage(ctx)).rejects.toThrow(SeveralSourcesError);
   });
 });
 

@@ -1,6 +1,6 @@
 import { app as electronApp, ipcMain } from 'electron';
 import { join } from 'node:path';
-import { isStringRecord, logger, parseWorkspaceName } from '@costgoblin/core';
+import { isStringRecord, logger, parseWorkspaceName, SeveralSourcesError, workspaceSource } from '@costgoblin/core';
 import type { CreateWorkspaceSource, WorkspaceName, WorkspacesInfo, WorkspaceSummary } from '@costgoblin/core';
 import {
   assertRenameTargetFree,
@@ -85,6 +85,13 @@ export function registerWorkspacesHandlers(app: AppContext): void {
     const ws = requireWorkspaceMode();
     const name = parseWorkspaceName(typeof rawName === 'string' ? rawName : '');
     const src = parseCreateSource(source);
+    if (src.kind === 'copy-config') {
+      // A copy of a config that lists several sources would be another
+      // workspace nothing reads. A config that doesn't load copies as before.
+      const providers = await app.getConfig().then(c => c.providers, () => []);
+      const current = workspaceSource(providers);
+      if (current.kind === 'several') throw new SeveralSourcesError(current.names);
+    }
     await createWorkspaceDirs(ws.workspacesRoot, name);
     try {
       if (src.kind === 'copy-config') {

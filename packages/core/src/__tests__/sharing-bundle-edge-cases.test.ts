@@ -142,7 +142,7 @@ describe('parseConfigBundle: config section errors', () => {
         { name: 'payer-b', type: 'aws', sync: { daily: { bucket: 's3://billing-b/daily', retentionDays: 365 }, intervalMinutes: 60 } },
       ],
       defaults,
-    }, 'sections.config lists 2 billing sources (payer-a, payer-b), and a workspace reads one. Share each source from a workspace of its own.'],
+    }, 'sections.config lists 2 billing sources (payer-a, payer-b), and a workspace reads one. Ask whoever shared it to share each source from a workspace of its own.'],
   ])('rejects %s', (_label, config, message) => {
     expect(configError(() => parseConfigBundle(withConfig(config)))).toBe(message);
   });

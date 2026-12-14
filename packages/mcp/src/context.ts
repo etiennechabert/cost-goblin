@@ -29,8 +29,9 @@ export interface McpContext {
   readonly getAccountMap: () => Promise<Map<string, string>>;
   readonly getAccountReverseMap: () => Promise<Map<string, readonly string[]>>;
   readonly getOrgAccountsPath: () => Promise<string | undefined>;
-  /** Every configured provider with its months on disk and the days they
-   *  hold, as the host's own queries get them. Without it the tools list the
+  /** The workspace's source with its months on disk and the days they
+   *  hold, as the host's own queries get them (none while onboarding;
+   *  SeveralSourcesError for a workspace that lists several). Without it the tools list the
    *  months themselves and a range reads the months it touches only (see
    *  `periodsForRange` in core). */
   readonly getQueryProviders?: (tier: 'daily' | 'hourly') => Promise<readonly ProviderSourceSpec[]>;

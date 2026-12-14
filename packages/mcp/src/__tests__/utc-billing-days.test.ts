@@ -143,9 +143,8 @@ describe.each(['America/Los_Angeles', 'Europe/Berlin'])('MCP cost tools with the
   });
 });
 
-// AWS files hold tz-aware timestamps and canonical GCP files naive ones. Read
-// in one scan, the first file's type wins: a GCP row at 2026-10-19 00:00
-// read as an AWS file's TIMESTAMPTZ was taken as Berlin time, 10-18 22:00 UTC.
+// AWS files hold tz-aware timestamps and canonical GCP files naive ones: the
+// banner's latest day is the UTC day of either, whatever the session's zone.
 describe('the coverage banner over a tz-aware and a naive export', () => {
   let root: string;
   let db: DuckDBInstance;

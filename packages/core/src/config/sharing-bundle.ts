@@ -223,7 +223,7 @@ function validateSharedConfig(raw: unknown): SharedCostGoblinConfig {
     const names = validated.providers.map(p => String(p.name));
     throw new ConfigValidationError(
       `sections.config lists ${String(names.length)} billing sources (${names.join(', ')}), and a workspace reads one. `
-      + 'Share each source from a workspace of its own.',
+      + 'Ask whoever shared it to share each source from a workspace of its own.',
     );
   }
   return {
@@ -340,10 +340,10 @@ export function summarizeConfigBundle(parsed: ParsedConfigBundle): ConfigBundleS
 }
 
 /** Recombine a bundle's shared config with a locally-chosen AWS
- *  credentials profile. The same profile is applied to every `aws`
- *  provider — multi-provider bundles with distinct credentials per provider
- *  can adjust afterwards in the app. A `gcp` provider keeps the key file or
- *  reader of the provider of the same name on disk, and one that is new lands
+ *  credentials profile, which an `aws` source takes (a bundle holds one
+ *  source: `parseConfigBundle` refuses several). A `gcp` provider keeps the
+ *  key file or reader of the provider of the same name on disk, and one that
+ *  is new lands
  *  on Application Default Credentials, which is the zero-configuration path
  *  and the one the setup guide recommends. A `focus` provider of the same name
  *  on disk is kept whole (its own folder); a new one arrives with the
