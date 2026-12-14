@@ -108,6 +108,16 @@ describe('cost-scope:save-config', () => {
       .rejects.toThrow("Rule 'No EC2' references unknown dimension 'nope'.");
   });
 
+  // A rule saved on the retired Provider dimension matches nothing; it must
+  // not block every later save of the cost scope.
+  it('saves a rule on the retired Provider dimension', async () => {
+    const h = await scopeApp({ data: 'none' });
+    const onProvider = { ...EXCLUDE_EC2, conditions: [{ dimensionId: 'provider', values: ['aws-main'] }] };
+    await h.ipc.invoke('cost-scope:save-config', scope([onProvider]));
+    const saved = parse(await readFile(h.ws.costScopePath, 'utf-8'));
+    expect(list(at(saved, 'rules')).map(r => at(r, 'conditions', 0, 'dimensionId'))).toContain('provider');
+  });
+
   it('saves a disabled rule whose added condition is still blank, and refuses it enabled', async () => {
     const h = await scopeApp({ data: 'none' });
     await h.ipc.invoke('cost-scope:save-config', scope([{ ...EXCLUDE_EC2_DRAFT, enabled: false }]));

@@ -414,7 +414,7 @@ describe('CostScopeView — editing rules', () => {
     const conditions = saved.rules.find(r => r.id === 'builtin:tax')?.conditions;
     expect(conditions).toEqual([
       { dimensionId: 'charge_category', values: ['Tax'] },
-      { dimensionId: 'provider', values: ['AWS', 'Marketplace'] },
+      { dimensionId: 'account', values: ['AWS', 'Marketplace'] },
     ]);
   });
 
@@ -425,7 +425,7 @@ describe('CostScopeView — editing rules', () => {
     await user.click(within(tax).getByRole('button', { name: '+ Add condition' }));
     const selects = dimensionSelects(tax);
     expect(selects).toHaveLength(2);
-    expect(selects[1]).toHaveProperty('value', 'provider');
+    expect(selects[1]).toHaveProperty('value', 'account');
 
     const removes = within(tax).getAllByTitle('Remove condition');
     expect(removes).toHaveLength(2);
@@ -604,8 +604,8 @@ describe('CostScopeView — editing rules', () => {
 
     const saved = await save(user, api);
     expect(saved.rules.find(r => r.name === 'New rule')?.conditions).toEqual([
-      { dimensionId: 'provider', values: ['WIZ'] },
-      { dimensionId: 'provider', values: [] },
+      { dimensionId: 'account', values: ['WIZ'] },
+      { dimensionId: 'account', values: [] },
     ]);
   });
 

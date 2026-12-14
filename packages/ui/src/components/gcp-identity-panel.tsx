@@ -50,8 +50,8 @@ export function GcpIdentityPanel({ providerName, context, refreshKey = 0, onSpli
 
   return (
     <section
-      // Named per provider: Data Management shows one panel per GCP provider,
-      // and identical landmark names are indistinguishable to a screen reader.
+      // Named after the source in Data Management, beside the wizard's
+      // unnamed panel.
       aria-label={providerName === undefined ? 'Signed in as' : `Signed in as (${providerName})`}
       className="rounded-lg border border-border bg-bg-tertiary/20 px-3 py-2.5 text-left text-xs"
     >

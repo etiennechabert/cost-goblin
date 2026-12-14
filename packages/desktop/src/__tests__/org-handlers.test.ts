@@ -7,7 +7,7 @@ import { registerOrgHandlers } from '../main/handlers/org.js';
 import { FIXTURE_AWS_PROVIDER, at, createHarness, type FixtureConfigSet, type Harness } from './helpers/ipc-harness.js';
 
 /** AWS Organizations + SSM region-name sync, as the Org view drives it: the
- *  per-provider sidecar / legacy single-file write, the flat tag lookup, the
+ *  org file and the cleanup of a multi-source workspace's leftovers, the flat tag lookup, the
  *  non-fatal region step and its remembered error, progress polling, and
  *  clearing everything the sync produced. Only the two AWS clients are fake. */
 
@@ -52,24 +52,33 @@ async function json(path: string): Promise<unknown> {
 }
 
 describe('org:sync-accounts', () => {
-  it('stores the first provider\'s result as a sidecar plus the merged view, with the flat tags and region names', async () => {
+  it('stores the result as the org file, with the flat tags and region names, and removes what several sources left', async () => {
     const h = await orgApp();
+    // A workspace that read several sources kept one file per source.
+    await writeFile(join(h.ws.stateDir, `org-accounts.${FIXTURE_AWS_PROVIDER}.json`), '{}');
     vi.mocked(syncOrgAccounts).mockResolvedValueOnce(RESULT);
     vi.mocked(syncRegionNames).mockResolvedValueOnce(REGIONS);
     expect(await h.ipc.invoke('org:sync-accounts', 'org-reader')).toEqual(RESULT);
     expect(syncOrgAccounts).toHaveBeenCalledWith('org-reader', expect.any(Function));
     expect(syncRegionNames).toHaveBeenCalledWith('org-reader');
 
-    const files = await readdir(h.ws.stateDir);
-    expect(files).toEqual(expect.arrayContaining(['org-accounts.json', 'org-account-tags.json', 'region-names.json']));
-    expect(files.some(f => f !== 'org-accounts.json' && f.startsWith('org-accounts') && f.includes(FIXTURE_AWS_PROVIDER))).toBe(true);
-    expect(at(await json(join(h.ws.stateDir, 'org-accounts.json')), 'accounts', 0, 'id')).toBe('111111111111');
+    expect((await readdir(h.ws.stateDir)).sort()).toEqual(['org-account-tags.json', 'org-accounts.json', 'region-names.json']);
+    expect(await json(join(h.ws.stateDir, 'org-accounts.json'))).toEqual(RESULT);
     expect(await json(join(h.ws.stateDir, 'org-account-tags.json'))).toEqual([{ id: '111111111111', tags: { team: 'payments' }, ouPath: '/Root/Payments' }]);
     expect(await json(join(h.ws.stateDir, 'region-names.json'))).toEqual(REGIONS);
     expect(await h.ipc.invoke('org:get-progress')).toBeNull();
   });
 
-  it('writes the legacy single file while no provider is configured', async () => {
+  it('drops the cached account names, so the synced names reach the queries at once', async () => {
+    const h = await orgApp();
+    expect((await h.app.getAccountMap()).has('111111111111')).toBe(false);
+    vi.mocked(syncOrgAccounts).mockResolvedValueOnce(RESULT);
+    vi.mocked(syncRegionNames).mockResolvedValueOnce(REGIONS);
+    await h.ipc.invoke('org:sync-accounts', 'p');
+    expect((await h.app.getAccountMap()).has('111111111111')).toBe(true);
+  });
+
+  it('writes the same file while no source is configured yet', async () => {
     const h = await orgApp('none');
     vi.mocked(syncOrgAccounts).mockResolvedValueOnce(RESULT);
     vi.mocked(syncRegionNames).mockResolvedValueOnce(REGIONS);
@@ -77,20 +86,6 @@ describe('org:sync-accounts', () => {
     expect((await readdir(h.ws.stateDir)).sort()).toEqual(['org-account-tags.json', 'org-accounts.json', 'region-names.json']);
     expect(await json(join(h.ws.stateDir, 'org-accounts.json'))).toEqual(RESULT);
     expect(await h.ipc.invoke('org:get-result')).toEqual(RESULT);
-  });
-
-  it('targets a named provider, and refuses an unknown one before syncing', async () => {
-    const h = await orgApp('multi');
-    vi.mocked(syncOrgAccounts).mockResolvedValueOnce(RESULT);
-    vi.mocked(syncRegionNames).mockResolvedValueOnce(REGIONS);
-    await h.ipc.invoke('org:sync-accounts', 'p', FIXTURE_AWS_PROVIDER);
-    expect(at(await h.ipc.invoke('org:get-result'), 'orgId')).toBe('o-abc123');
-
-    await expect(h.ipc.invoke('org:sync-accounts', 'p', 'nope')).rejects.toThrow('Unknown provider "nope"');
-    expect(syncOrgAccounts).toHaveBeenCalledTimes(1);
-
-    const none = await orgApp('none');
-    await expect(none.ipc.invoke('org:sync-accounts', 'p', 'aws-main')).rejects.toThrow('Unknown provider "aws-main"');
   });
 
   it('reports progress while the sync runs', async () => {

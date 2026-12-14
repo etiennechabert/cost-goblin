@@ -1,15 +1,9 @@
 import { ipcMain } from 'electron';
 import { isStringRecord, logger } from '@costgoblin/core';
-import type { OrgSyncResult, OrgSyncProgress, ProviderConfig } from '@costgoblin/core';
+import type { OrgSyncResult, OrgSyncProgress } from '@costgoblin/core';
 import { syncOrgAccounts } from '../aws-org-client.js';
 import { syncRegionNames } from '../aws-ssm-client.js';
-import {
-  MERGED_ORG_FILE,
-  buildFlatOrgTags,
-  clearMergedAndSidecars,
-  decodeOrgSyncResult,
-  writeProviderOrgResult,
-} from '../org-merge.js';
+import { ORG_FILE, buildFlatOrgTags, clearOrgFiles, decodeOrgSyncResult, writeOrgResult } from '../org-file.js';
 import type { AppContext } from './context.js';
 
 export function registerOrgHandlers(app: AppContext): void {
@@ -22,56 +16,26 @@ export function registerOrgHandlers(app: AppContext): void {
 
   async function orgResultPath(): Promise<string> {
     const path = await import('node:path');
-    return path.join(ctx.stateDir, MERGED_ORG_FILE);
+    return path.join(ctx.stateDir, ORG_FILE);
   }
 
-  /** The provider this sync targets: exact name lookup when the renderer
-   *  names one (unknown name → throw), else the FIRST configured provider,
-   *  else null (mid-onboarding, no config / empty providers). */
-  async function resolveProvider(providerName: string | undefined): Promise<{
-    provider: ProviderConfig | null;
-    firstProviderName: string | null;
-  }> {
-    const config = await app.getConfig().catch(() => null);
-    const providers = config?.providers ?? [];
-    const first = providers[0] ?? null;
-    if (providerName === undefined) {
-      return { provider: first, firstProviderName: first === null ? null : String(first.name) };
-    }
-    const provider = providers.find(p => String(p.name) === providerName) ?? null;
-    if (provider === null) throw new Error(`Unknown provider "${providerName}"`);
-    return { provider, firstProviderName: first === null ? null : String(first.name) };
-  }
-
-  ipcMain.handle('org:sync-accounts', async (_event, profile: string, providerName?: string): Promise<OrgSyncResult> => {
-    const { provider, firstProviderName } = await resolveProvider(providerName);
+  ipcMain.handle('org:sync-accounts', async (_event, profile: string): Promise<OrgSyncResult> => {
     orgSyncProgress = { phase: 'accounts', done: 0, total: 0 };
     try {
       const result = await syncOrgAccounts(profile, (p) => { orgSyncProgress = p; });
       const fs = await import('node:fs/promises');
       const path = await import('node:path');
 
-      // Per-provider sidecar + merged view (#516). While no provider is
-      // configured yet (mid-onboarding) fall back to the legacy single-file
-      // write — the first per-provider sync adopts it as a sidecar later.
-      let flatSource: OrgSyncResult = result;
-      if (provider === null || firstProviderName === null) {
-        await fs.writeFile(await orgResultPath(), JSON.stringify(result, null, 2));
-      } else {
-        flatSource = await writeProviderOrgResult(
-          ctx.stateDir, String(provider.name), firstProviderName, result,
-        );
-      }
-      // Flat account→tags lookup regenerates from the MERGED accounts after
-      // every merge, so the account-tag fallback covers all providers.
-      await fs.writeFile(path.join(ctx.stateDir, 'org-account-tags.json'), buildFlatOrgTags(flatSource.accounts));
+      const leftovers = await writeOrgResult(ctx.stateDir, result);
+      for (const f of leftovers.deleted) logger.info(`Removed ${f}, left by a workspace that read several sources`);
+      for (const f of leftovers.failed) logger.info(`Failed to remove ${f.file}: ${f.message}`);
+      await fs.writeFile(path.join(ctx.stateDir, 'org-account-tags.json'), buildFlatOrgTags(result.accounts));
 
       // Piggyback the SSM region-name sync onto the existing org-sync flow.
       // Failures here are non-fatal — region names are a display nicety and
       // the user has already paid the auth cost for the org sync. Capture
       // the error so the UI can hint at the cause (most often: profile
-      // lacks ssm:GetParametersByPath). Region data is global — one file,
-      // whichever provider synced last wins.
+      // lacks ssm:GetParametersByPath). Region data is global: one file.
       orgSyncProgress = { phase: 'regions', done: 0, total: 0 };
       try {
         const regionMap = await syncRegionNames(profile);
@@ -82,6 +46,11 @@ export function registerOrgHandlers(app: AppContext): void {
         logger.info(`Region-name sync failed (non-fatal): ${msg}`);
         lastRegionSyncError = msg;
       }
+      // Drop the cached id→name and region maps, as the standalone region
+      // sync and the clear do: names are resolved after the query, from
+      // these files, and a map cached before the sync would keep showing
+      // the accounts by id until the next data sync.
+      invalidateDimensions();
 
       orgSyncProgress = null;
       return result;
@@ -129,12 +98,12 @@ export function registerOrgHandlers(app: AppContext): void {
   });
 
   ipcMain.handle('org:clear-data', async (): Promise<void> => {
-    // Wipes everything the org sync produced — the merged accounts file plus
-    // every per-provider sidecar, the flat tag lookup used for resource-tag
+    // Wipes everything the org sync produced — the accounts file (and any
+    // per-source file a workspace of several sources left), the flat tag lookup used for resource-tag
     // fallback, and the SSM region-name cache. ENOENT is swallowed so the
     // call is idempotent (clicking twice doesn't error). The next sync
     // re-creates whichever files succeed.
-    const orgFiles = await clearMergedAndSidecars(ctx.stateDir);
+    const orgFiles = await clearOrgFiles(ctx.stateDir);
     for (const f of orgFiles.deleted) logger.info(`Cleared ${f}`);
     for (const f of orgFiles.failed) logger.info(`Failed to clear ${f.file}: ${f.message}`);
     const fs = await import('node:fs/promises');

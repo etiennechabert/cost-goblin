@@ -168,7 +168,7 @@ describe('dimensions:discover-column-values', () => {
     expect(at(preview, 'stripIssues')).toEqual({ invalid: [], slow: [], skipped: [] });
   });
 
-  // Resource and Provider once fell outside the allow-list: their editors
+  // Resource once fell outside the allow-list: their editors
   // showed "0 distinct values" over data holding thousands.
   it('previews every default built-in dimension\'s column', async () => {
     const h = await dimsApp();
@@ -178,7 +178,6 @@ describe('dimensions:discover-column-values', () => {
     }
     const resources = await h.ipc.invoke('dimensions:discover-column-values', 'resource_id');
     expect(num(at(resources, 'distinctCount'))).toBeGreaterThan(0);
-    expect(values(await h.ipc.invoke('dimensions:discover-column-values', 'provider'))).toEqual([AWS]);
   });
 
   it('refuses columns outside the allow-list and malformed strip patterns before any query', async () => {

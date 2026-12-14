@@ -20,6 +20,7 @@ import { shortDescriptionLength } from '../config/short-description-length.js';
 import type { NullableColumn } from './provider-projection.js';
 import { periodsForRange } from './period-days.js';
 import { SeveralSourcesError } from '../config/workspace-source.js';
+import { RETIRED_DIMENSION_COLUMNS } from '../config/legacy-renames.js';
 import type { PeriodDays } from './period-days.js';
 
 export { computePeriodsInRange } from './period-days.js';
@@ -97,6 +98,15 @@ export function tryResolveField(dimensionId: DimensionId, dimensions: Dimensions
   if (tag !== undefined) {
     const rawField = tagSqlColumn(tag);
     return { fieldExpr: buildAliasSqlCase(rawField, tag), rawField, dim: tag };
+  }
+
+  // A retired dimension whose column is still read (the old Provider, the
+  // source's name that buildSource injects): what was saved on it keeps its
+  // meaning. The column is a fixed literal of the retired list, never the id.
+  const retiredColumn = RETIRED_DIMENSION_COLUMNS.get(dimensionId);
+  if (retiredColumn !== undefined) {
+    assertSafeColumnIdentifier(retiredColumn, `retired dimension "${dimensionId}" column`);
+    return { fieldExpr: retiredColumn, rawField: retiredColumn, dim: null };
   }
 
   return null;

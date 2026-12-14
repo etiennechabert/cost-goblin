@@ -579,3 +579,18 @@ describe('setup wizard GCP payload round-trips through the config validator', ()
     expect(() => upsertWizardProvider({ providers: [providerA()] }, gcpWizardPayload())).toThrow('already reads "aws-main"');
   });
 });
+
+describe('swapProviderCredentialsProfile on unnamed or malformed entries', () => {
+  const awsPayer = { name: 'aws-payer', type: 'aws', credentialsProfile: 'payer', sync: { daily: { bucket: 's3://b/daily/', retentionDays: 365 } } };
+
+  it('names a nameless GCP first provider as "" when refusing to give it an AWS profile', () => {
+    expect(() => swapProviderCredentialsProfile({ providers: [{ type: 'gcp' }] }, 'billing'))
+      .toThrow('Provider "" is a GCP provider');
+  });
+
+  it('finds the named provider past malformed entries', () => {
+    const result = swapProviderCredentialsProfile({ providers: ['junk', { name: 7 }, awsPayer] }, 'billing-v2', 'aws-payer');
+
+    expect(result['providers']).toEqual(['junk', { name: 7 }, { ...awsPayer, credentialsProfile: 'billing-v2' }]);
+  });
+});

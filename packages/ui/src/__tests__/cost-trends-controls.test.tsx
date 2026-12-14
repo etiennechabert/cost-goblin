@@ -139,7 +139,7 @@ describe('CostTrends — controls', () => {
   it('re-queries for another dimension and the thresholds', async () => {
     const { api, user } = renderTrends();
     await waitFor(() => { expect(api.trendCalls).toHaveLength(1); });
-    expect(api.trendCalls[0]?.groupBy).toBe('provider');
+    expect(api.trendCalls[0]?.groupBy).toBe('account');
 
     await user.click(screen.getByRole('button', { name: 'Team' }));
     await waitFor(() => { expect(api.trendCalls.at(-1)?.groupBy).toBe('tag_team'); });
@@ -167,7 +167,7 @@ describe('CostTrends — controls', () => {
     const onEntityClick = vi.fn<(entity: string, dimension: string) => void>();
     const { user, unmount } = renderTrends(new TrendsApi(), { onEntityClick });
     await user.click(await screen.findByRole('button', { name: 'platform' }));
-    expect(onEntityClick).toHaveBeenCalledWith('platform', 'provider');
+    expect(onEntityClick).toHaveBeenCalledWith('platform', 'account');
     unmount();
 
     const second = renderTrends();

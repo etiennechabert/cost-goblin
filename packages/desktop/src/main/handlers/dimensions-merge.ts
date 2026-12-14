@@ -2,15 +2,11 @@
  *  dimensions.yaml against them. Kept in its own module (no electron imports)
  *  so the merge logic is unit-testable without booting the main process. */
 
-import { asDimensionId, LEGACY_DIMENSION_ID_RENAMES } from '@costgoblin/core';
+import { asDimensionId, LEGACY_DIMENSION_ID_RENAMES, RETIRED_DIMENSION_IDS } from '@costgoblin/core';
 import type { BuiltInDimension, DimensionsConfig, ProviderType } from '@costgoblin/core';
 import { PROVIDER_ABSENT_DIMENSIONS } from '../config-templates.js';
 
 export const DEFAULT_BUILT_INS: readonly BuiltInDimension[] = [
-  // Injected at read time by buildSource (constant column per provider
-  // branch) — never stored in Parquet. With several same-type providers this
-  // is the payer/billing-source axis.
-  { name: asDimensionId('provider'), label: 'Provider', field: 'provider', description: 'Which configured billing source the cost came from. With multiple payer accounts, this is the payer axis.' },
   { name: asDimensionId('account'), label: 'Account', field: 'account_id', displayField: 'account_name', description: 'Cloud account the cost was charged to: the AWS account or GCP project. Main axis for org/team-level rollups.', useOrgAccounts: true },
   { name: asDimensionId('region'), label: 'Region', field: 'region', description: 'Cloud region where the resource ran (eu-west-1, us-central1). Useful for spotting unintended multi-region sprawl.', useRegionNames: true },
   { name: asDimensionId('service'), label: 'Service', field: 'service', description: 'Service the cost came from (FOCUS ServiceName, e.g. "Amazon Simple Storage Service", "BigQuery") — the broadest "what cost me this?" view.' },
@@ -73,16 +69,19 @@ const LEGACY_DEFAULT_DESCRIPTIONS: ReadonlyMap<string, readonly string[]> = new 
   ]],
 ]);
 
-/** Built-in dims retired from every config, with what replaced them in the
- *  legacy rename map (see LEGACY_DIMENSION_ID_RENAMES): the CUR-era dims whose
+/** Built-in dims retired from every config: those with a successor in the
+ *  legacy rename map (see LEGACY_DIMENSION_ID_RENAMES), the CUR-era dims whose
  *  column the FOCUS 1.2 migration removed (#515), which would binder-error
- *  every query, and Country and Continent, which duplicated Region. They are
- *  dropped at merge time, and DEFAULT_BUILT_INS no longer lists them, so they
- *  never come back. Derived from the rename map so the two can't drift:
- *  persisted references to a dropped dim follow it to its successor. */
-const RETIRED_BUILTIN_DIM_NAMES: ReadonlySet<string> = new Set(
-  Object.keys(LEGACY_DIMENSION_ID_RENAMES),
-);
+ *  every query, and Country and Continent, which duplicated Region; and those
+ *  with none (RETIRED_DIMENSION_IDS), Provider, which a workspace of one
+ *  source made a single value. They are dropped at merge time, and
+ *  DEFAULT_BUILT_INS no longer lists them, so they never come back. Derived
+ *  from the two lists so they can't drift: persisted references to a dropped
+ *  dim follow it to its successor, or are dropped where it has none. */
+const RETIRED_BUILTIN_DIM_NAMES: ReadonlySet<string> = new Set([
+  ...Object.keys(LEGACY_DIMENSION_ID_RENAMES),
+  ...RETIRED_DIMENSION_IDS,
+]);
 
 /** True when a default dimension cannot be populated by ANY configured
  *  provider — every provider type in the workspace lists it absent. Those are

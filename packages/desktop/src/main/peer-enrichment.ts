@@ -9,7 +9,7 @@ import type {
   SharedEnrichmentSummary,
   SharedPullSelection,
 } from '@costgoblin/core';
-import { MERGED_ORG_FILE, buildFlatOrgTags, decodeOrgSyncResult } from './org-merge.js';
+import { ORG_FILE, buildFlatOrgTags, decodeOrgSyncResult } from './org-file.js';
 
 /** Enrichment a teammate's snapshot carries: account names/tags/OU paths and
  *  region names. It lands in files the query layer reads directly (account
@@ -208,15 +208,15 @@ interface EnrichmentPlan {
 
 function planOrgAccounts(raw: string | null): EnrichmentPlan {
   const skippedFlat: EnrichmentFileReport = { file: FLAT_ORG_TAGS_FILE, status: 'skipped' };
-  if (raw === null) return { reports: [{ file: MERGED_ORG_FILE, status: 'skipped' }, skippedFlat], writes: [] };
+  if (raw === null) return { reports: [{ file: ORG_FILE, status: 'skipped' }, skippedFlat], writes: [] };
   const decoded = decodePeerOrgAccounts(raw);
   if (!decoded.ok) {
-    return { reports: [{ file: MERGED_ORG_FILE, status: 'rejected', reason: decoded.reason }, skippedFlat], writes: [] };
+    return { reports: [{ file: ORG_FILE, status: 'rejected', reason: decoded.reason }, skippedFlat], writes: [] };
   }
   return {
-    reports: [{ file: MERGED_ORG_FILE, status: 'written' }, { file: FLAT_ORG_TAGS_FILE, status: 'written' }],
+    reports: [{ file: ORG_FILE, status: 'written' }, { file: FLAT_ORG_TAGS_FILE, status: 'written' }],
     writes: [
-      { file: MERGED_ORG_FILE, content: JSON.stringify(decoded.value, null, 2) },
+      { file: ORG_FILE, content: JSON.stringify(decoded.value, null, 2) },
       // Derived here from the decoded accounts — never the peer's copy.
       { file: FLAT_ORG_TAGS_FILE, content: buildFlatOrgTags(decoded.value.accounts) },
     ],

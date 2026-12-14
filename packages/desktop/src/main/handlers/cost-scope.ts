@@ -7,6 +7,7 @@ import {
   ConfigValidationError,
   costScopeToYaml,
   dimensionIdSet,
+  isRetiredDimensionId,
   validateCostScope,
   buildSource,
   buildRuleMatchExpr,
@@ -80,7 +81,9 @@ function logSettledError(label: string, result: PromiseSettledResult<unknown>): 
  *  deleted tag). A dimension no configured provider can fill is known: the
  *  merge drops it from the config (a GCP-only workspace has no Service Code),
  *  yet the built-in AWS Premium Support rule names it and rides along in
- *  every save. Such a rule matches nothing until a provider can fill it. */
+ *  every save. Such a rule matches nothing until a provider can fill it. A
+ *  retired dimension (the old Provider) is known too, so a rule saved before
+ *  it went doesn't block every save: it matches nothing. */
 function assertRuleDimensionsExist(
   config: CostScopeConfig,
   dimensions: DimensionsConfig,
@@ -90,7 +93,7 @@ function assertRuleDimensionsExist(
   for (const rule of config.rules) {
     for (const cond of rule.conditions) {
       const id = String(cond.dimensionId);
-      if (!knownIds.has(id) && !isAbsentForAllProviders(id, providerTypes)) {
+      if (!knownIds.has(id) && !isAbsentForAllProviders(id, providerTypes) && !isRetiredDimensionId(id)) {
         throw new ConfigValidationError(
           `Rule '${rule.name}' references unknown dimension '${id}'. Available: ${[...knownIds].join(', ')}`,
         );

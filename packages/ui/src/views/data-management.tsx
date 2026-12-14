@@ -90,7 +90,7 @@ function prunable(localPeriods: readonly string[] | undefined, cutoff: string, d
   return Number.isFinite(days) && days > 0 ? (localPeriods ?? []).filter(p => p < cutoff) : [];
 }
 
-/** Per-provider activity the sections report up so the global header can show
+/** The source section's activity, reported up so the global header can show
  *  Sync/Prune counts and disable Sync while anything is in flight. */
 interface ProviderCounts {
   readonly syncable: number;
@@ -131,7 +131,7 @@ function gcpConfigureLocation(dailyBucket: string, impersonateServiceAccount: st
 export function DataManagement() {
   const api = useCostApi();
   const [configRefreshKey, setConfigRefreshKey] = useState(0);
-  // Bumped by the global Refresh / Prune / Delete All actions; every provider
+  // Bumped by the global Refresh / Prune / Delete All actions; the source
   // section folds it into its inventory query deps.
   const [refreshSignal, setRefreshSignal] = useState(0);
   const configQuery = useQuery(() => api.getConfig(), [configRefreshKey]);
@@ -142,46 +142,45 @@ export function DataManagement() {
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [syncAllRunning, setSyncAllRunning] = useState(false);
 
-  const [counts, setCounts] = useState<ReadonlyMap<string, ProviderCounts>>(new Map());
+  // Keyed by the source it came from: after the source changes, the last
+  // report of the one before it must not linger as phantom counts (or hold
+  // the Sync button disabled if it was mid-sync).
+  const [counts, setCounts] = useState<{ readonly provider: string; readonly counts: ProviderCounts } | null>(null);
   const onCounts = useCallback((provider: string, next: ProviderCounts) => {
     setCounts(prev => {
-      const existing = prev.get(provider);
+      const existing = prev?.provider === provider ? prev.counts : undefined;
       if (existing !== undefined
         && existing.syncable === next.syncable
         && existing.prunableCount === next.prunableCount
         && existing.syncing === next.syncing) {
         return prev;
       }
-      const map = new Map(prev);
-      map.set(provider, next);
-      return map;
+      return { provider, counts: next };
     });
   }, []);
 
   const config: CostGoblinConfig | null =
     configQuery.status === 'success' ? configQuery.data : null;
   const providers = config?.providers ?? [];
+  // A workspace reads one source. One made before that rule may list several:
+  // the page then shows how to recreate it, and nothing it could sync.
+  const source = providers.length === 1 ? providers[0] ?? null : null;
+  const severalSources = providers.length > 1;
 
   const isNotConfigured = configQuery.status === 'error'
     || (configQuery.status === 'success' && providers.length === 0);
 
-  // Sum ONLY over currently-configured providers — a removed provider's last
-  // report would otherwise linger in the map as phantom counts (or hold the
-  // Sync button disabled forever if it was mid-sync when removed).
-  const liveCounts = providers
-    .map(p => counts.get(String(p.name)))
-    .filter((c): c is ProviderCounts => c !== undefined);
-  const syncableTotal = liveCounts.reduce((sum, c) => sum + c.syncable, 0);
-  const prunableTotal = liveCounts.reduce((sum, c) => sum + c.prunableCount, 0);
-  const anySyncing = syncAllRunning || liveCounts.some(c => c.syncing);
+  const liveCounts = source !== null && counts?.provider === String(source.name) ? counts.counts : null;
+  const syncableTotal = liveCounts?.syncable ?? 0;
+  const prunableTotal = liveCounts?.prunableCount ?? 0;
+  const anySyncing = syncAllRunning || liveCounts?.syncing === true;
 
   function bumpAll(): void {
     setRefreshSignal(k => k + 1);
   }
 
-  // Re-reads every GCP provider's "Signed in as" panel. Page-level because
-  // the identities are machine-wide: a sign-in launched from one provider's
-  // section re-mints the ADC every GCP section reads. Deliberately NOT tied to
+  // Re-reads the GCP source's "Signed in as" panel. Page-level so the header's
+  // Refresh reaches it. Deliberately NOT tied to
   // `refreshSignal`, which also ticks after every Sync all / Prune / org sync —
   // none of which can change a Google identity, while each re-read runs gcloud
   // and may call Google.
@@ -193,37 +192,36 @@ export function DataManagement() {
     setRefreshSignal(k => k + 1);
   }
 
-  // On-demand counterpart to the auto-sync schedule: pull every provider's and
-  // tier's missing / stale periods now. Runs sequentially (like the scheduler)
-  // so concurrent `aws s3 sync` processes don't contend; each section's 2s
-  // status poller picks the server-side progress up and drives its tier cards.
+  // On-demand counterpart to the auto-sync schedule: pull every tier's
+  // missing / stale periods now. Runs sequentially (like the scheduler) so
+  // concurrent `aws s3 sync` processes don't contend; the section's 2s status
+  // poller picks the server-side progress up and drives its tier cards.
   async function handleSyncAll() {
+    if (source === null) return;
     setSyncAllRunning(true);
     void api.appendSyncLog('info', 'Manual sync — checking S3 for new or updated data…');
     try {
-      for (const provider of providers) {
-        const name = String(provider.name);
-        for (const tier of configuredTiers(provider)) {
-          // Re-check S3 now rather than trusting the inventory snapshot the
-          // disabled state was derived from — a manual Sync should always
-          // reflect what's actually on S3.
-          let fresh: DataInventoryResult;
-          try {
-            fresh = await api.getDataInventory(tier.id, name);
-          } catch (err: unknown) {
-            void api.appendSyncLog('warn', `${name}/${tier.id}: S3 check failed — ${err instanceof Error ? err.message : String(err)}`);
-            continue;
-          }
-          const files = syncableWithinCutoff(fresh, tier.cutoff).flatMap(p => [...p.files]);
-          if (files.length === 0) {
-            void api.appendSyncLog('info', `${name}/${tier.id}: up to date`);
-            continue;
-          }
-          try {
-            await api.syncPeriods(files, syncIdFor(name, tier.id));
-          } catch (err: unknown) {
-            void api.appendSyncLog('error', `${name}/${tier.id}: sync failed — ${err instanceof Error ? err.message : String(err)}`);
-          }
+      const name = String(source.name);
+      for (const tier of configuredTiers(source)) {
+        // Re-check S3 now rather than trusting the inventory snapshot the
+        // disabled state was derived from — a manual Sync should always
+        // reflect what's actually on S3.
+        let fresh: DataInventoryResult;
+        try {
+          fresh = await api.getDataInventory(tier.id, name);
+        } catch (err: unknown) {
+          void api.appendSyncLog('warn', `${name}/${tier.id}: S3 check failed — ${err instanceof Error ? err.message : String(err)}`);
+          continue;
+        }
+        const files = syncableWithinCutoff(fresh, tier.cutoff).flatMap(p => [...p.files]);
+        if (files.length === 0) {
+          void api.appendSyncLog('info', `${name}/${tier.id}: up to date`);
+          continue;
+        }
+        try {
+          await api.syncPeriods(files, syncIdFor(name, tier.id));
+        } catch (err: unknown) {
+          void api.appendSyncLog('error', `${name}/${tier.id}: sync failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
     } finally {
@@ -254,20 +252,19 @@ export function DataManagement() {
     });
   }
 
-  // Deletes every provider's downloaded periods. Re-fetches each inventory
-  // fresh so the deletion set can't be stale.
+  // Deletes the source's downloaded periods. Re-fetches each inventory fresh
+  // so the deletion set can't be stale.
   async function handleDeleteAll() {
+    if (source === null) return;
     const deletions: Promise<void>[] = [];
-    for (const provider of providers) {
-      const name = String(provider.name);
-      for (const tier of configuredTiers(provider)) {
-        try {
-          const inv = await api.getDataInventory(tier.id, name);
-          for (const p of inv.periods.filter(p => p.localStatus === 'repartitioned')) {
-            deletions.push(api.deleteLocalPeriod(p.period, tier.id, name));
-          }
-        } catch { /* provider unreachable — skip its tiers */ }
-      }
+    const name = String(source.name);
+    for (const tier of configuredTiers(source)) {
+      try {
+        const inv = await api.getDataInventory(tier.id, name);
+        for (const p of inv.periods.filter(p => p.localStatus === 'repartitioned')) {
+          deletions.push(api.deleteLocalPeriod(p.period, tier.id, name));
+        }
+      } catch { /* source unreachable — skip the tier */ }
     }
     Promise.all(deletions).then(() => {
       bumpAll();
@@ -329,7 +326,7 @@ export function DataManagement() {
           <button
             type="button"
             onClick={() => { handleSyncAll().catch(() => undefined); }}
-            disabled={anySyncing}
+            disabled={anySyncing || severalSources}
             title={anySyncing ? 'Sync in progress…' : syncIdleTitle}
             className="rounded-md border border-border bg-bg-tertiary/50 px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-tertiary hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -338,6 +335,7 @@ export function DataManagement() {
           <button
             type="button"
             onClick={() => { setShowPrune(true); }}
+            disabled={severalSources}
             title={prunableTotal === 0 ? 'Re-check local data and remove anything outside the retention window' : `Delete ${String(prunableTotal)} period(s) outside the retention window`}
             className="rounded-md border border-border bg-bg-tertiary/50 px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-tertiary hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -354,7 +352,8 @@ export function DataManagement() {
           <button
             type="button"
             onClick={() => { setShowDeleteAll(true); }}
-            className="rounded-md border border-negative/50 bg-negative-muted px-3 py-1.5 text-xs font-medium text-negative hover:bg-negative-muted hover:text-negative transition-colors"
+            disabled={severalSources}
+            className="rounded-md border border-negative/50 bg-negative-muted px-3 py-1.5 text-xs font-medium text-negative hover:bg-negative-muted hover:text-negative transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Delete All Data
           </button>
@@ -386,27 +385,23 @@ export function DataManagement() {
         <SchedulerControls />
       </div>
 
-      {providers.length > 1 && <MultipleSourcesNotice providers={providers} />}
+      {severalSources && <MultipleSourcesNotice providers={providers} />}
 
-      {/* One section per configured provider. */}
-      {providers.map(provider => (
+      {source !== null && (
         <ProviderSection
-          key={String(provider.name)}
-          provider={provider}
-          soleProvider={providers.length === 1}
+          key={String(source.name)}
+          provider={source}
           refreshSignal={refreshSignal}
           gcpIdentityRefresh={gcpIdentityRefresh}
           onGcpCredentialsChanged={refreshGcpIdentities}
           onCounts={onCounts}
           onConfigChanged={onConfigChanged}
-          onOrgDataChanged={bumpAll}
         />
-      ))}
+      )}
 
-      {/* Region names enrichment — AWS region metadata read from SSM, so one
-          section fed by the first AWS provider's profile. Not `providers[0]`:
-          that slot may hold a GCP provider, which has no profile and no SSM. */}
-      <SsmParameterSection profile={providers.find(p => p.type === 'aws')?.credentialsProfile ?? null} />
+      {/* Region names enrichment — AWS region metadata read from SSM with the
+          source's profile. A GCP source has no profile and no SSM. */}
+      <SsmParameterSection profile={source?.type === 'aws' ? source.credentialsProfile : null} />
 
       <SyncLogPanel active={anySyncing} />
 
@@ -494,7 +489,7 @@ function MultipleSourcesNotice({ providers }: Readonly<{ providers: readonly Pro
     <section aria-label="One source per workspace" className="flex flex-col gap-2 rounded-xl border border-accent/40 bg-accent/5 px-4 py-3">
       <h3 className="text-sm font-semibold text-text-primary">This workspace reads {String(names.length)} billing sources</h3>
       <p className="text-xs text-text-secondary">
-        Workspaces now hold one source each, so the dashboards and pages of this one stay closed, and it syncs nothing.
+        Workspaces now hold one source each, so the dashboards and pages of this one stay closed, and it syncs nothing. Its data stays on disk until you delete the workspace.
       </p>
       <p className="text-xs text-text-secondary">
         Recreate it as one workspace per source: use Add Source above for each of <span className="font-mono">{joinNames(names)}</span>, then delete this workspace from Settings → Workspaces.
@@ -505,22 +500,17 @@ function MultipleSourcesNotice({ providers }: Readonly<{ providers: readonly Pro
 
 interface ProviderSectionProps {
   readonly provider: ProviderConfig;
-  /** With a single provider the section header stays slim — the page should
-   *  read like the pre-#516 single-provider layout. */
-  readonly soleProvider: boolean;
   readonly refreshSignal: number;
-  /** Re-read key for the GCP "Signed in as" panel, shared by every section. */
+  /** Re-read key for the GCP "Signed in as" panel, which the header's
+   *  Refresh also bumps. */
   readonly gcpIdentityRefresh: number;
-  /** A sign-in or Retry here may have changed the machine-wide identities —
-   *  every GCP section's panel must re-read, not just this one's. */
+  /** A sign-in or Retry here may have changed the machine-wide identities. */
   readonly onGcpCredentialsChanged: () => void;
   readonly onCounts: (provider: string, counts: ProviderCounts) => void;
   readonly onConfigChanged: () => void;
-  /** Org sync/clear changed the SHARED merged lookups — refresh siblings. */
-  readonly onOrgDataChanged: () => void;
 }
 
-function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRefresh, onGcpCredentialsChanged, onCounts, onConfigChanged, onOrgDataChanged }: ProviderSectionProps) {
+function ProviderSection({ provider, refreshSignal, gcpIdentityRefresh, onGcpCredentialsChanged, onCounts, onConfigChanged }: ProviderSectionProps) {
   const api = useCostApi();
   const name = String(provider.name);
   const awsProfile = provider.type === 'aws' ? provider.credentialsProfile : null;
@@ -602,7 +592,6 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
   // Lightweight profile-only swap: a tiny modal that lists ~/.aws profiles
   // and rewrites only THIS provider's credentialsProfile in costgoblin.yaml.
   const [showProfileSwap, setShowProfileSwap] = useState(false);
-  const [showRemove, setShowRemove] = useState(false);
 
   // Track the previous server-side status per tier so the poller can detect a
   // syncing→completed/failed transition. Without it, a background auto-sync that
@@ -776,7 +765,7 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
 
   return (
     <section aria-label={`Provider ${name}`} className="flex flex-col gap-4">
-      {/* Provider header — slim with a single provider, full chrome with several. */}
+      {/* Source header: its name, type and credentials. */}
       <div className="flex items-center justify-between border-b border-border pb-2">
         <div className="flex items-baseline gap-3">
           <h3 className="text-base font-semibold text-text-primary">{name}</h3>
@@ -794,16 +783,6 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
               Change AWS Profile
             </button>
           )}
-          {!soleProvider && (
-            <button
-              type="button"
-              onClick={() => { setShowRemove(true); }}
-              className="rounded-md border border-negative/50 bg-negative-muted px-3 py-1.5 text-xs font-medium text-negative transition-colors"
-              title="Remove this provider from the configuration"
-            >
-              Remove
-            </button>
-          )}
         </div>
       </div>
 
@@ -814,12 +793,10 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
         <GcpIdentityPanel context="provider" providerName={name} refreshKey={gcpIdentityRefresh} />
       )}
 
-      {/* Account mapping — per provider: each payer account syncs its own AWS
-          Organization; the lookups are merged across providers, so a change
-          in any section refreshes them all (via the shared refresh signal).
-          AWS-only: the GCP analogue (Cloud Resource Manager) is a follow-up. */}
+      {/* Account mapping: the payer account's AWS Organization. AWS-only:
+          the GCP analogue (Cloud Resource Manager) is a follow-up. */}
       {awsProfile !== null && (
-        <OrgAccountsSection profile={awsProfile} providerName={name} refreshToken={refreshSignal} onDataChanged={onOrgDataChanged} />
+        <OrgAccountsSection profile={awsProfile} refreshToken={refreshSignal} />
       )}
 
       {inventoryQuery.status === 'loading' && !anySyncing && (
@@ -971,19 +948,6 @@ function ProviderSection({ provider, soleProvider, refreshSignal, gcpIdentityRef
           providerName={name}
           onClose={() => { setShowProfileSwap(false); }}
           onSaved={() => { setShowProfileSwap(false); onConfigChanged(); }}
-        />
-      )}
-
-      {showRemove && (
-        <ConfirmModal
-          title={`Remove provider "${name}"`}
-          message="This removes the provider from your configuration and deletes its downloaded data from the workspace data folder. If you add this provider back later, you'll need to re-sync it from the source."
-          confirmLabel="Remove"
-          destructive
-          onConfirm={() => {
-            api.removeProvider(name).then(() => { setShowRemove(false); onConfigChanged(); }).catch(() => { setShowRemove(false); });
-          }}
-          onCancel={() => { setShowRemove(false); }}
         />
       )}
     </section>

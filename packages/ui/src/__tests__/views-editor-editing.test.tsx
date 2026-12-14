@@ -221,7 +221,7 @@ describe('ViewsEditor — rows and widgets', () => {
     expect(widgetIds(afterAdd).slice(0, 2)).toEqual([['w-count'], ['w-total', 'w-delta']]);
     // The new row holds one pie, grouped by the first configured dimension.
     expect(afterAdd.rows[2]?.widgets).toEqual([
-      expect.objectContaining({ type: 'pie', size: 'medium', groupBy: 'provider' }),
+      expect.objectContaining({ type: 'pie', size: 'medium', groupBy: 'account' }),
     ]);
 
     // Move the new row back up, then delete the (now) first row.
@@ -277,7 +277,7 @@ describe('ViewsEditor — rows and widgets', () => {
     expect(widgetIds(edited)[0]).toEqual(['w-delta', 'w-total']);
     expect(edited.rows[0]?.widgets[0]?.size).toBe('large');
     expect(edited.rows[1]?.widgets[0]).toEqual(expect.objectContaining({ id: 'w-count', type: 'burndown' }));
-    expect(edited.rows[1]?.widgets[1]).toEqual(expect.objectContaining({ type: 'pie', groupBy: 'provider' }));
+    expect(edited.rows[1]?.widgets[1]).toEqual(expect.objectContaining({ type: 'pie', groupBy: 'account' }));
 
     // Move w-total back left.
     await user.click(nth(screen.getAllByRole('button', { name: 'Move widget left' }), 0));
