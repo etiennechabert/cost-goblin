@@ -218,14 +218,14 @@ baselines, and a query, an MCP tool's included, fails with
 automatic split and no migration. Queries read the source alone (one SELECT,
 no union of providers).
 
-**Providers are first-class (#516).** A workspace configures N provider
-*instances* — including N of the same type, e.g. two AWS payer accounts. Each
-instance has a validated `name` (same rules as workspace names, reserved:
+**The source (#516).** A workspace's source is a provider *instance* with a
+validated `name` (same rules as workspace names, reserved:
 `raw`/`rollup`/`meta`) that keys its on-disk tree
-`{dataDir}/{providerName}/{raw,rollup,meta}` and appears as the value of the
-built-in `provider` dimension. Providers sync independently (own etags,
-timestamps, failure state). Queries read the source's Parquet globs, with an
-injected constant `provider` column. The *ingest contract*: a provider
+`{dataDir}/{providerName}/{raw,rollup,meta}`. Queries read the source's Parquet
+globs, with an injected constant `provider` column. There is no Provider
+dimension: with one source it would hold one value. A filter saved on it before
+it was retired is dropped, and a cost-scope rule condition on it matches
+nothing. The *ingest contract*: a provider
 adapter's only job is keeping its `raw/{tier}-{YYYY-MM}/` dirs populated with
 valid FOCUS 1.2 Parquet carrying the required columns below. Everything above
 `raw/` is provider-agnostic.
@@ -397,9 +397,8 @@ Everything lives under Electron `userData`, organized into named **workspaces**
         app-preferences.json        # auto-sync/auto-prune toggles
         explorer-preferences.json   # Explorer column prefs
         savings-preferences.json
-        org-accounts.json           # Merged AWS Org snapshot across providers
-                                    # (+ org-accounts.<provider>.json sidecars,
-                                    #  org-account-tags.json, region-names.json)
+        org-accounts.json           # AWS Org snapshot of the source
+                                    # (+ org-account-tags.json, region-names.json)
         baselines.json / baselines-data.json
                                     # (replaced atomically; an unreadable one is
                                     #  moved aside to <name>.corrupt-<timestamp>-<id>)
@@ -499,7 +498,7 @@ Lives in `config/`. Edited from the app's Dimensions Editor (see Features). Atom
 
 ```yaml
 providers:
-  - name: aws-main            # instance name -> {dataDir}/aws-main/... ; also the `provider` dimension value
+  - name: aws-main            # instance name -> {dataDir}/aws-main/...
     type: aws                 # discriminates the config shape + sync adapter
     credentialsProfile: my-aws-profile
     sync:
@@ -892,7 +891,7 @@ What the reservations and savings plans already bought are doing: how much of th
 - Five headline figures for the date range: effective savings rate, net savings, coverage, utilization, unused commitment.
 - A table by commitment type (`CommitmentDiscountType`, as the provider writes it).
 - Two charts over time, bucketed by the date picker's hour / day / week / month: eligible usage at on-demand cost (covered, by type, against on demand), and commitment cost (used against unused). Every day, week or month of the range has a bar, an empty one where nothing was read. By the hour the two charts sit one above the other, a bar per hour read. Hourly is offered where a provider syncs the hourly files, as on the cost pages.
-- Coverage split by any enabled dimension, tags included, but the resource (each is its own group) and the provider (eligible usage is worked out per provider): eligible usage, covered, on demand, coverage, savings.
+- Coverage split by any enabled dimension, tags included, but the resource (each is its own group): eligible usage, covered, on demand, coverage, savings.
 - Usage filters on those same dimensions, above the figures. Every figure of the page is then read under them: hourly, filtered to one service, the two charts are that service's usage against its coverage and the commitment cost behind it, hour by hour. A name in the coverage split is a button that adds it to the filters. While new filters are read, the figures of the old ones stay on screen, dimmed under an "Updating the figures" marker that stays in view; an answer that had no figure gives way to the loader.
 - Three quick filters, Compute, Database and SageMaker, set the service filter to the services a savings plan of that kind covers: those AWS lists for it (`SAVINGS_PLAN_KINDS`) and any a plan of that kind paid for in the period, told by the plan's own lines. The service of the plans' own unused lines is added, which keeps a plan that paid for nothing under the filter. The filter's button stays pressed while the service filter is as it set it for the range shown. Pressed again, it takes those services back. It shows a spinner while its services are worked out.
 - While the page is by the day or coarser, a badge beside the granularity toggle invites to the hourly view (a commitment is an amount per hour) and switches as the toggle's Hourly does, or says where to add the hourly export when the workspace syncs none.
