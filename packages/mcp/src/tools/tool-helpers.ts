@@ -155,7 +155,7 @@ export async function buildQueryContextOpts(
   const costScope = await ctx.getCostScope();
   const providers = await getQueryProviders(ctx, tier);
 
-  // Empty only when NO provider has a billing period holding a day of the range.
+  // Empty when the source has no billing period holding a day of the range.
   const anyData = providerBranchForRange(providers, dateRange) !== null;
 
   if (!anyData) {

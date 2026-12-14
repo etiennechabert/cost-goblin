@@ -285,8 +285,8 @@ and `pricing_category` takes FOCUS casing (the export writes `standard`).
 
 Currency: GCP bills in the billing account currency. Since the currency fix the app reads each
 provider's `BillingCurrency`, shows amounts in it, and flags a workspace that mixes currencies
-(SPEC.md, "Currency"). Beside a provider billed in dollars, GCP amounts are converted to dollars with
-the export's own `x_CurrencyConversionRate`; a GCP-only workspace stays in its billing currency.
+(SPEC.md, "Currency"). Nothing is converted: a GCP workspace stays in its billing currency, and the
+export's `x_CurrencyConversionRate` is not read.
 
 ## 6. Implementation phases (execute in order on this branch)
 

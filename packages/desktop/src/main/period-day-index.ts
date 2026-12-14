@@ -33,7 +33,7 @@ type ProviderRef = { readonly name: ProviderName; readonly type: ProviderType };
 /** One thing the index reads from a period's files: the query that reads it,
  *  how its rows become values, and what the log says when it can't be read. */
 interface PeriodFact {
-  readonly id: 'days' | 'currencies' | 'rateless-currencies';
+  readonly id: 'days' | 'currencies';
   readonly query: (dataDir: string, provider: ProviderRef, tier: string, period: string) => string;
   readonly parse: (rows: readonly RawRow[]) => string[];
   readonly unreadable: (tier: string, period: string, provider: string) => string;
