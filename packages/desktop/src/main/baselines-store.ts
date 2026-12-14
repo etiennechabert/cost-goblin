@@ -1197,9 +1197,8 @@ export class BaselineStore {
     dateRange: { start: string; end: string },
     neededColumns: readonly string[],
   ): string | undefined {
-    // The rollup store is bound to the FIRST provider's tree — a
-    // multi-provider baseline routed through it would drop every other
-    // provider's spend. Multi-provider recomputes read raw via the union.
+    // The rollup store is built from the workspace's one source. A list of
+    // several (a workspace read by nothing) reads raw, which refuses it.
     const [provider, ...others] = providers;
     if (provider === undefined || others.length > 0) return undefined;
     // Only use the rollup when the requested cost basis matches what the rollup

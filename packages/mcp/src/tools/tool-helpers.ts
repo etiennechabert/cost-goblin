@@ -149,7 +149,7 @@ export async function buildQueryContextOpts(
   const costScope = await ctx.getCostScope();
   const providers = await getQueryProviders(ctx, tier);
 
-  // Empty only when NO provider has a billing period holding a day of the range.
+  // Empty when the source has no billing period holding a day of the range.
   const anyData = providerBranchForRange(providers, dateRange) !== null;
 
   if (!anyData) {
@@ -275,14 +275,12 @@ export async function computeDataCoverage(
   cappedAt: string | null = null,
 ): Promise<DataCoverage> {
   const { computePeriodsInRange } = await import('@costgoblin/core');
-  // Coverage must describe the SAME data the query tools return, and those
-  // union every configured provider (getQueryProviders). Computing it off the
-  // first provider alone reported "no synced data" while a later provider's
-  // rows came back in the query — actively misleading the MCP client.
+  // Coverage must describe the SAME data the query tools return: the
+  // months of the source getQueryProviders lists.
   const providers = await getQueryProviders(ctx, 'daily');
   const available = [...new Set(providers.flatMap(p => p.availablePeriods ?? []))].sort((a, b) => a.localeCompare(b));
   // What the amounts of the answer are in: the files' own billing currency,
-  // or the one the same providers' queries convert them to.
+  // as billed.
   const currency = workspaceCurrencyOf(providers);
   if (available.length === 0) {
     return {

@@ -117,8 +117,6 @@ export function cutShortDescriptionSql(value: string, maxLength: number): string
   return `regexp_replace(${value}, ${sqlStringLiteral(pattern)}, ${sqlStringLiteral(replacement)})`;
 }
 
-/** A provider branch of the source, as the short description needs it: the
- *  provider's name and type, and the `read_parquet(...)` of its files. */
 /** The source's raw read, and the type that says how its descriptions are
  *  shortened. */
 export interface ShortDescriptionBranch {
@@ -158,9 +156,9 @@ const JOINED_DESCRIPTIONS = 100_000;
  * month of 28M line items:
  * - The join sits above the rows' SELECT, and its right side is one GROUP BY
  *   keyed by the description. A GROUP BY query that reads no
- *   `short_description` then loses the join and the scan behind it. Inside
- *   the SELECT (when several sources were read through a UNION ALL, under
- *   it) the join is kept and every query pays for it.
+ *   `short_description` then loses the join and the scan behind it. Under a
+ *   UNION ALL (as when several sources were read together) the join was
+ *   kept and every query paid for it.
  * - DuckDB drops the unread join from under an aggregate only, and not from
  *   under every one. A query that lists rows (ORDER BY … LIMIT, a window)
  *   keeps it, and so do an aggregate over a column a subquery computed and
