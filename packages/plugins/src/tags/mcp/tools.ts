@@ -1,6 +1,6 @@
 import { z } from 'zod/v4';
-import { defineTool, dateRangeSchema, filtersSchema, formatSchema, type PluginTool } from '../tools/define-tool.js';
-import { queryMissingTags } from '../tools/query-missing-tags.js';
+import { defineTool, dateRangeSchema, filtersSchema, formatSchema, type PluginTool } from '@costgoblin/mcp/plugin-kit';
+import { queryMissingTags } from './query-missing-tags.js';
 
 /** The tags plugin's tools. */
 export const tagsTools: readonly PluginTool[] = [

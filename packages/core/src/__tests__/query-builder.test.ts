@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCostQuery, buildDailyCostsQuery, buildTrendQuery, buildMissingTagsQuery, buildNonResourceCostQuery, buildEntityDetailQuery, buildSource, computePeriodsInRange } from '../query/builder.js';
+import { buildCostQuery, buildDailyCostsQuery, buildTrendQuery, buildEntityDetailQuery, buildSource, computePeriodsInRange } from '../query/builder.js';
 import { periodDaysKnown, periodsForRange } from '../query/period-days.js';
 import { SeveralSourcesError } from '../config/workspace-source.js';
 import type { ProviderSourceSpec } from '../query/builder.js';
@@ -314,103 +314,6 @@ describe('buildTrendQuery', () => {
   });
 });
 
-describe('buildMissingTagsQuery', () => {
-  const baseParams = {
-    dateRange: { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') },
-    filters: {},
-    minCost: asDollars(50),
-    tagDimension: asDimensionId('tag_org_team'),
-  };
-
-  it('filters to resource-bound Usage lines (excludes Tax / Support / empty resource_id)', () => {
-    const result = buildMissingTagsQuery(baseParams, { dataDir: '/data', dimensions, providers });
-    // FOCUS: commitment-covered usage stays ChargeCategory='Usage', so a
-    // single equality replaces the CUR-era Usage/DiscountedUsage IN-list.
-    expect(result.sql).toContain("charge_category = 'Usage'");
-    expect(result.sql).toContain("resource_id IS NOT NULL AND resource_id != ''");
-    expect(result.sql).toContain('usage_date BETWEEN');
-    // Verify date parameters
-    expect(result.params).toContain('2026-01-01');
-    expect(result.params).toContain('2026-01-31');
-  });
-
-  it('computes has_tag per resource and category tagged_ratio', () => {
-    const result = buildMissingTagsQuery(baseParams, { dataDir: '/data', dimensions, providers });
-    // Resource is tagged if ANY line for it has the tag populated — MAX over a
-    // CASE expression does exactly that.
-    expect(result.sql).toContain('MAX(CASE WHEN');
-    expect(result.sql).toContain('AS has_tag');
-    // Category coverage divides tagged cost by total cost.
-    expect(result.sql).toContain('tagged_ratio');
-    expect(result.sql).toContain('SUM(CASE WHEN has_tag = 1 THEN cost ELSE 0 END)');
-  });
-
-  it('buckets into actionable (ratio > 0) vs likely-untaggable (ratio = 0)', () => {
-    const result = buildMissingTagsQuery(baseParams, { dataDir: '/data', dimensions, providers });
-    expect(result.sql).toContain("WHEN c.tagged_ratio > 0 THEN 'actionable'");
-    expect(result.sql).toContain("ELSE 'likely-untaggable'");
-  });
-
-  it('does not filter by minCost in SQL (filtering is done in JS for distribution)', () => {
-    const result = buildMissingTagsQuery(baseParams, { dataDir: '/data', dimensions, providers });
-    expect(result.sql).not.toContain('r.cost >= $');
-  });
-
-  it('treats default placeholder patterns as missing tags', () => {
-    const result = buildMissingTagsQuery(baseParams, { dataDir: '/data', dimensions, providers });
-    // Each default placeholder pattern becomes a parameterized NOT ILIKE clause.
-    expect(result.sql).toMatch(/NOT ILIKE \$\d+/);
-    expect(result.params).toContain('unknown-%');
-    expect(result.params).toContain('unknown_%');
-    expect(result.params).toContain('unassigned-%');
-    expect(result.params).toContain('none');
-    expect(result.params).toContain('n/a');
-    expect(result.params).toContain('tbd');
-  });
-
-  it('uses custom placeholder patterns when provided', () => {
-    const result = buildMissingTagsQuery(
-      { ...baseParams, placeholderPatterns: ['placeholder-%', 'TODO'] },
-      { dataDir: '/data', dimensions, providers },
-    );
-    expect(result.params).toContain('placeholder-%');
-    expect(result.params).toContain('TODO');
-    expect(result.params).not.toContain('unknown-%');
-    expect(result.params).not.toContain('none');
-  });
-
-  it('treats empty placeholderPatterns as no placeholder filtering', () => {
-    const result = buildMissingTagsQuery(
-      { ...baseParams, placeholderPatterns: [] },
-      { dataDir: '/data', dimensions, providers },
-    );
-    expect(result.sql).not.toContain('NOT ILIKE');
-    expect(result.params).not.toContain('unknown-%');
-    expect(result.params).not.toContain('none');
-  });
-});
-
-describe('buildNonResourceCostQuery', () => {
-  it('captures non-Usage lines and Usage lines with no resource_id', () => {
-    const result = buildNonResourceCostQuery(
-      {
-        dateRange: { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') },
-        filters: {},
-        minCost: asDollars(0),
-        tagDimension: asDimensionId('tag_org_team'),
-      },
-      { dataDir: '/data', dimensions, providers },
-    );
-    expect(result.sql).toContain("charge_category != 'Usage'");
-    expect(result.sql).toContain("OR resource_id IS NULL OR resource_id = ''");
-    expect(result.sql).toContain('GROUP BY service, service_category, charge_category');
-    expect(result.sql).toContain('usage_date BETWEEN');
-    // Verify date parameters
-    expect(result.params).toContain('2026-01-01');
-    expect(result.params).toContain('2026-01-31');
-  });
-});
-
 describe('buildSource with account tag fallback', () => {
   const ouColumn = tagSqlColumn({ accountTagFallback: '__ouPath__' });
 
@@ -604,34 +507,6 @@ describe('hour-bounded date ranges', () => {
     expect(sql).toContain('usage_hour BETWEEN');
     expect(params).toContain('2026-04-30 14:00:00');
     expect(params).toContain('2026-04-30 17:00:00');
-  });
-
-  it('promotes daily-only callers (missing tags) to hourly tier when hour bounds are set', () => {
-    const { sql } = buildMissingTagsQuery(
-      {
-        dateRange: hourRange,
-        filters: {},
-        minCost: asDollars(0),
-        tagDimension: asDimensionId('tag_org_team'),
-      },
-      { dataDir: '/data', dimensions, providers },
-    );
-    expect(sql).toContain('usage_hour BETWEEN');
-    expect(sql).toContain("'/data/aws/raw/hourly-2026-04/*.parquet'");
-  });
-
-  it('promotes non-resource cost to hourly tier when hour bounds are set', () => {
-    const { sql } = buildNonResourceCostQuery(
-      {
-        dateRange: hourRange,
-        filters: {},
-        minCost: asDollars(0),
-        tagDimension: asDimensionId('tag_org_team'),
-      },
-      { dataDir: '/data', dimensions, providers },
-    );
-    expect(sql).toContain('usage_hour BETWEEN');
-    expect(sql).toContain("'/data/aws/raw/hourly-2026-04/*.parquet'");
   });
 
   it('falls back to date filter when hour bounds are not set', () => {

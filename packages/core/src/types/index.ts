@@ -61,11 +61,6 @@ export type {
   TrendQueryParams,
   TrendRow,
   TrendResult,
-  MissingTagsParams,
-  MissingTagRow,
-  MissingTagBucket,
-  NonResourceCostRow,
-  MissingTagsResult,
   DailyCostsParams,
   DailyCostDay,
   DailyCostsResult,
@@ -88,7 +83,7 @@ export type {
   SyncLogLine,
   QueryState,
 } from './query.js';
-export { DEFAULT_PLACEHOLDER_PATTERNS, toFilterMap } from './query.js';
+export { toFilterMap } from './query.js';
 
 export type {
   CommitmentCoverageParams,

@@ -8,7 +8,7 @@ import ts from 'typescript';
  *  kept (under verbatimModuleSyntax the import statement survives), and so are
  *  side-effect imports (`import './x.js'`). Dynamic `import('…')` specifiers
  *  are collected apart. */
-function runtimeSpecifiers(filePath: string): { staticSpecifiers: string[]; dynamicSpecifiers: string[] } {
+export function runtimeSpecifiers(filePath: string): { staticSpecifiers: string[]; dynamicSpecifiers: string[] } {
   const source = ts.createSourceFile(filePath, readFileSync(filePath, 'utf-8'), ts.ScriptTarget.ES2022, true);
   const staticSpecifiers: string[] = [];
   const dynamicSpecifiers: string[] = [];

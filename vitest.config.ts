@@ -7,7 +7,7 @@ export default defineConfig({
       {
         test: {
           name: 'node',
-          include: ['packages/{core,desktop,mcp}/src/**/*.test.ts', 'workers/signup/src/**/*.test.ts'],
+          include: ['packages/{core,desktop,mcp,plugins}/src/**/*.test.ts', 'workers/signup/src/**/*.test.ts'],
           passWithNoTests: true,
         },
       },
@@ -24,7 +24,9 @@ export default defineConfig({
       {
         test: {
           name: 'ui',
-          include: ['packages/ui/src/**/*.test.ts', 'packages/ui/src/**/*.test.tsx'],
+          // A plugin's UI tests (packages/plugins/src/<plugin>/ui/) render
+          // @costgoblin/ui components, so they run here too.
+          include: ['packages/ui/src/**/*.test.ts', 'packages/ui/src/**/*.test.tsx', 'packages/plugins/src/**/*.test.tsx'],
           environment: 'jsdom',
           setupFiles: ['packages/ui/src/__tests__/setup.ts'],
           passWithNoTests: true,

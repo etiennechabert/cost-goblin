@@ -1,13 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Dimension, MissingTagsParams, MissingTagsResult } from '@costgoblin/core/browser';
+import type { Dimension } from '@costgoblin/core/browser';
 import { asDimensionId, asDollars, asEntityRef } from '@costgoblin/core/browser';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { MissingTags } from '../views/missing-tags.js';
-import { daysAgo } from '../lib/dates.js';
-import { pinDate } from './helpers/pin-date.js';
+import { CostApiProvider, daysAgo, MockCostApi, pinDate } from '@costgoblin/ui/testing';
+import type { MissingTagsParams, MissingTagsResult } from '../../api.js';
+import { MissingTags } from '../missing-tags.js';
 
 /** Three actionable rows (two owned by `platform`, one with no fallback
  *  owner), two likely-untaggable ones, and non-resource spend. The counts are

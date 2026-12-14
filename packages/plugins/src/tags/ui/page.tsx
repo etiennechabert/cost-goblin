@@ -1,6 +1,6 @@
 import { Tag } from 'lucide-react';
-import { MissingTags } from '../../views/missing-tags.js';
-import type { PageDefinition } from '../page.js';
+import type { PageDefinition } from '@costgoblin/ui/plugin-kit';
+import { MissingTags } from './missing-tags.js';
 
 export const tagsPage: PageDefinition<'missing-tags'> = {
   id: 'missing-tags',

@@ -1,8 +1,7 @@
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, describe, it, expect } from 'vitest';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { MissingTags } from '../views/missing-tags.js';
+import { CostApiProvider, MockCostApi } from '@costgoblin/ui/testing';
+import { MissingTags } from '../missing-tags.js';
 
 function renderMissingTags() {
   const api = new MockCostApi();

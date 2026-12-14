@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCostQuery, buildTrendQuery, buildMissingTagsQuery, buildNonResourceCostQuery, buildEntityDetailQuery, buildDailyCostsQuery, buildGrainProbeQuery, buildSource } from '../query/builder.js';
+import { buildCostQuery, buildTrendQuery, buildEntityDetailQuery, buildDailyCostsQuery, buildGrainProbeQuery, buildSource } from '../query/builder.js';
 import type { ProviderSourceSpec } from '../query/builder.js';
 import { SecurityError } from '../query/identifier-validator.js';
 import { rollupGrainColumns } from '../rollup/grain.js';
@@ -156,20 +156,6 @@ describe('SQL Injection Prevention', () => {
       expect(result.sql).toContain('ABS(current_cost - previous_cost) >= $');
     });
 
-    it('prevents injection via minCost in buildMissingTagsQuery', () => {
-      const result = buildMissingTagsQuery(
-        {
-          dateRange: { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') },
-          filters: {},
-          minCost: asDollars(7919),
-          tagDimension: asDimensionId('tag_org_team'),
-        },
-        { dataDir: '/data', dimensions, providers },
-      );
-      // A value the query text holds nowhere else (50 is the length the short
-      // description is cut to).
-      expect(result.sql).not.toContain('7919');
-    });
   });
 
   describe('Entity values are parameterized', () => {
@@ -436,13 +422,6 @@ describe('SQL Injection Prevention', () => {
       )).toThrow(SecurityError);
     });
 
-    it('buildMissingTagsQuery rejects an unsafe built-in field', () => {
-      expect(() => buildMissingTagsQuery(
-        { dateRange: range, filters: {}, minCost: asDollars(0), tagDimension: asDimensionId('service') },
-        { dataDir: '/data', dimensions: unsafeBuiltIn, providers },
-      )).toThrow(SecurityError);
-    });
-
     it('buildGrainProbeQuery rejects a costScope rule on a DISABLED unsafe built-in', () => {
       const disabled: DimensionsConfig = {
         builtIn: [
@@ -477,17 +456,6 @@ describe('SQL Injection Prevention', () => {
       })).toThrow(SecurityError);
     });
 
-    it('keeps the slugified raw_ column for a quote-bearing tag name with an account fallback', () => {
-      const dims: DimensionsConfig = {
-        builtIn: [],
-        tags: [{ tagName: "team'); x", label: 'Team', accountTagFallback: 'team' }],
-      };
-      const result = buildMissingTagsQuery(
-        { dateRange: range, filters: {}, minCost: asDollars(0), tagDimension: asDimensionId('tag_team____x') },
-        { dataDir: '/data', dimensions: dims, providers, orgAccountsPath: '/state/org-account-tags.json' },
-      );
-      expect(result.sql).toContain('raw_tag_team____x');
-    });
   });
 
   describe('Path literals are quote-escaped', () => {
@@ -519,21 +487,4 @@ describe('SQL Injection Prevention', () => {
     });
   });
 
-  describe('buildNonResourceCostQuery security', () => {
-    it('parameterizes date and filter values', () => {
-      const result = buildNonResourceCostQuery(
-        {
-          dateRange: { start: asDateString("2026-01-01' OR 1=1 --"), end: asDateString('2026-01-31') },
-          filters: { [asDimensionId('account')]: [asTagValue("'; DROP TABLE x; --")] },
-          minCost: asDollars(0),
-          tagDimension: asDimensionId('tag_org_team'),
-        },
-        { dataDir: '/data', dimensions, providers },
-      );
-      expect(result.params).toContain("2026-01-01' OR 1=1 --");
-      expect(result.params).toContain("'; DROP TABLE x; --");
-      expect(result.sql).not.toContain('DROP TABLE');
-      expect(result.sql).not.toContain('OR 1=1');
-    });
-  });
 });

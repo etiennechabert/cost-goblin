@@ -1,13 +1,5 @@
-import {
-  buildMissingTagsQuery,
-  buildNonResourceCostQuery,
-  DEFAULT_PLACEHOLDER_PATTERNS,
-  logger,
-} from '@costgoblin/core';
+import { logger } from '@costgoblin/core';
 import type { DimensionId } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import { truncateRows, truncateFooter } from '../formatters/cost.js';
-import type { Cell, Column, StructuredResult, Table } from '../formatters/result.js';
 import {
   buildQueryContextOpts,
   computeDataCoverage,
@@ -21,8 +13,13 @@ import {
   toFilterMap,
   toNum,
   toStr,
+  truncateFooter,
+  truncateRows,
   withinLagResult,
-} from './tool-helpers.js';
+} from '@costgoblin/mcp/plugin-kit';
+import type { Cell, Column, McpContext, StructuredResult, Table } from '@costgoblin/mcp/plugin-kit';
+import { DEFAULT_PLACEHOLDER_PATTERNS } from '../api.js';
+import { buildMissingTagsQuery, buildNonResourceCostQuery } from '../core/index.js';
 
 export async function queryMissingTags(
   ctx: McpContext,

@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "..",
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  // The main-process layer reaches desktop modules through its plugin kit,
+  // and one of them reads the build-time globals this file declares.
+  "include": ["src", "../desktop/src/main/telemetry/sentry-build.d.ts"]
+}

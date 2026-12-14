@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeveralSourcesError, sqlStringLiteral } from '@costgoblin/core';
 import { registerDimensionsHandlers } from '../main/handlers/dimensions.js';
 import { registerQueryHandlers } from '../main/handlers/query.js';
+import { registerTagsHandlers } from '@costgoblin/plugins/tags/main';
 import { addStrayRows, STRAY_SERVICE, strayCostByDay } from './helpers/stray-rows.js';
 import { at, configYaml, createHarness, FEBRUARY_READABLE_NOW_MS, FIXTURE_AWS_PROVIDER, FIXTURE_GCP_PROVIDER, gcpProviderYaml, list, num, queryStatements, setCostScopeLag, str, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
@@ -41,6 +42,7 @@ afterEach(async () => {
 async function queryApp(options: HarnessOptions = { data: 'synthetic' }): Promise<Harness> {
   const h = await createHarness(options);
   registerQueryHandlers(h.app);
+  registerTagsHandlers(h.app);
   harnesses.push(h);
   return h;
 }

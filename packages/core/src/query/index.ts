@@ -2,9 +2,10 @@ export {
   buildCostQuery,
   buildDailyCostsQuery,
   buildTrendQuery,
-  buildMissingTagsQuery,
-  buildNonResourceCostQuery,
   buildEntityDetailQuery,
+  assertFiniteNumber,
+  buildDateRangeWhere,
+  setupQuery,
   buildBaselineDiscoveryQuery,
   buildBaselineTotalsQuery,
   buildDimCardinalityQuery,
@@ -32,7 +33,7 @@ export {
   usageDateBucketExpr,
   NO_ACCOUNT_SENTINEL,
 } from './builder.js';
-export type { QueryContextOptions, BuildSourceOptions, ProviderSourceSpec, ProviderSourceBranch, BaselineDiscoveryParams, DigestScanParams, ResolvedDimension } from './builder.js';
+export type { CommonQueryArgs, CommonQuerySetup, QueryContextOptions, BuildSourceOptions, ProviderSourceSpec, ProviderSourceBranch, BaselineDiscoveryParams, DigestScanParams, ResolvedDimension } from './builder.js';
 
 export { formatPeriodLabel, periodEnd, periodStart, periodStartsInRange, shiftPeriodStart } from './periods.js';
 export type { PeriodGranularity } from './periods.js';
@@ -60,3 +61,4 @@ export { assertBillingPeriod, assertDateString, assertHourString, assertSafeColu
 
 export type { ParameterizedQuery } from './parameterized.js';
 export { QueryBuilder } from './parameterized.js';
+export { toNum, toStr } from './row-cells.js';

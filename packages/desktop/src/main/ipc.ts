@@ -24,12 +24,13 @@ import { registerTelemetryHandlers } from './handlers/telemetry.js';
 import { registerSyncLogHandlers } from './handlers/sync-log.js';
 import { registerWorkspacesHandlers } from './handlers/workspaces.js';
 import { registerPluginsHandlers } from './handlers/plugins.js';
+import { registerTagsHandlers } from '@costgoblin/plugins/tags/main';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
 /** The handler modules an app registers on `ipcMain`: every channel the
- *  `CostApi` slices map (packages/core/src/api/), and those of the preload's
- *  other bridges. The updater's (handlers/update.ts) are registered by
+ *  `CostApi` slices map (packages/core/src/api/ and each plugin's `api.ts`
+ *  in packages/plugins), and those of the preload's other bridges. The updater's (handlers/update.ts) are registered by
  *  main.ts itself. */
 const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerQueryHandlers,
@@ -57,6 +58,7 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerSyncLogHandlers,
   registerWorkspacesHandlers,
   registerPluginsHandlers,
+  registerTagsHandlers,
 ];
 
 /** Registers every handler module's channels for `app`. */

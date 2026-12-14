@@ -71,7 +71,6 @@ export { CostOverview } from './views/cost-overview.js';
 export { CostTrends } from './views/cost-trends.js';
 export { WhatChanged } from './views/what-changed.js';
 export type { DigestTarget } from './views/what-changed.js';
-export { MissingTags } from './views/missing-tags.js';
 export { Savings } from './views/savings.js';
 export { Commitments } from './views/commitments.js';
 export { Baselines } from './views/baselines.js';

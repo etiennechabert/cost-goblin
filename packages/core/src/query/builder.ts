@@ -1,6 +1,5 @@
 import type { BuiltInDimension, DimensionsConfig, ProviderType, TagDimension } from '../types/config.js';
-import type { CostQueryParams, DailyCostsParams, DateRange, FilterMap, Granularity, TrendQueryParams, MissingTagsParams, EntityDetailParams } from '../types/query.js';
-import { DEFAULT_PLACEHOLDER_PATTERNS } from '../types/query.js';
+import type { CostQueryParams, DailyCostsParams, DateRange, FilterMap, Granularity, TrendQueryParams, EntityDetailParams } from '../types/query.js';
 import type { DimensionId, ProviderName } from '../types/branded.js';
 import { tagDimColumn, tagSqlColumn } from '../types/branded.js';
 import { OU_PATH_SOURCE_KEY } from '../types/config.js';
@@ -44,7 +43,7 @@ export const NO_ACCOUNT_SENTINEL = '(no account)';
  *  'UTC'` would shift the naive one. */
 export const CHARGE_PERIOD_START_UTC_SQL = 'make_timestamp(epoch_us(ChargePeriodStart))';
 
-function assertFiniteNumber(value: number, name: string): void {
+export function assertFiniteNumber(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new Error(`Query parameter "${name}" must be a non-negative finite number, got ${String(value)}`);
   }
@@ -772,7 +771,7 @@ function effectiveTier(requestedTier: string, dateRange: DateRangeLike): string 
  *  hour level (inclusive on both ends) — `usage_hour BETWEEN startHour AND endHour`.
  *  Without them we keep the cheaper day-level filter. Both forms use parameter
  *  placeholders so untrusted values stay out of the SQL string. */
-function buildDateRangeWhere(qb: QueryBuilder, dateRange: DateRangeLike): string {
+export function buildDateRangeWhere(qb: QueryBuilder, dateRange: DateRangeLike): string {
   if (dateRange.startHour !== undefined && dateRange.endHour !== undefined) {
     assertHourString(dateRange.startHour);
     assertHourString(dateRange.endHour);
@@ -785,12 +784,12 @@ function buildDateRangeWhere(qb: QueryBuilder, dateRange: DateRangeLike): string
   return `usage_date BETWEEN ${s} AND ${e}`;
 }
 
-interface CommonQueryArgs {
+export interface CommonQueryArgs {
   readonly filters: FilterMap;
   readonly dateRange: DateRangeLike;
 }
 
-interface CommonQuerySetup {
+export interface CommonQuerySetup {
   readonly qb: QueryBuilder;
   readonly filterClauses: string[];
   readonly exclusionClauses: string[];
@@ -814,7 +813,7 @@ export interface QueryContextOptions {
  *  `BuildSourceOptions.shortDescription`): everything the caller writes around
  *  the source besides the filter and exclusion clauses built here. The source
  *  then has `short_description` only when one of them names it. */
-function setupQuery(
+export function setupQuery(
   params: CommonQueryArgs,
   tier: string,
   opts: QueryContextOptions,
@@ -975,149 +974,6 @@ export function buildTrendQuery(
     FROM agg
     WHERE ABS(current_cost - previous_cost) >= ${deltaThresholdPlaceholder}
     ORDER BY ABS(current_cost - previous_cost) DESC
-  `.trim();
-
-  return { sql, params: qb.build().params };
-}
-
-/**
- * Missing-tags classifier.
- *
- * Pass 1 (resources CTE): aggregate resource-bound usage line items by
- * resource_id. A resource is "tagged" if ANY of its line items in the window
- * has the target tag populated — tags can be added mid-month.
- *
- * Pass 2 (category_coverage CTE): per (service, service_category), compute the
- * cost-weighted ratio of cost that is tagged. A category with ratio = 0 is
- * "likely-untaggable": no resource in it has ever been tagged, so either AWS
- * doesn't allow it or the org never has. A category with ratio > 0 has proof
- * that it IS taggable, so untagged resources in it are "actionable".
- *
- * Returns one row per untagged resource with its category's tagged ratio and
- * bucket. The minCost threshold filters per-resource, after classification —
- * so a small untaggable resource is hidden the same way a small actionable
- * one is.
- */
-export function buildMissingTagsQuery(
-  params: MissingTagsParams,
-  opts: QueryContextOptions,
-): ParameterizedQuery {
-  assertFiniteNumber(Number(params.minCost), 'minCost');
-  const { qb, filterClauses, exclusionClauses, source } = setupQuery(params, 'daily', opts, { includeRawTags: true });
-  const tagResolved = resolveField(params.tagDimension, opts.dimensions);
-
-  // Use the raw_ column (before COALESCE fallback) when available, so that
-  // resources with only an account-level fallback are still reported as untagged.
-  const tagDim = tagResolved.dim !== null && !('field' in tagResolved.dim) ? tagResolved.dim : undefined;
-  const hasRawColumn = tagDim?.accountTagFallback !== undefined && tagDim.tagName !== undefined && tagDim.tagName.length > 0 && opts.orgAccountsPath !== undefined;
-  const tagCheckField = hasRawColumn ? `raw_${tagResolved.rawField}` : tagResolved.rawField;
-
-  const whereConditions = [
-    buildDateRangeWhere(qb, params.dateRange),
-    // Resource-bound usage. In FOCUS, commitment-covered usage stays
-    // ChargeCategory='Usage' (flagged via PricingCategory), so this covers
-    // the CUR-era Usage/DiscountedUsage/SavingsPlanCoveredUsage slice.
-    `charge_category = 'Usage'`,
-    `resource_id IS NOT NULL AND resource_id != ''`,
-    ...filterClauses,
-    ...exclusionClauses,
-  ];
-
-  // Treat placeholder values (e.g. `unknown-cyber-security`, `none`, `n/a`)
-  // as missing in addition to NULL and empty string. Without this, tagging
-  // pipelines that backfill a placeholder to satisfy "non-empty" downstream
-  // constraints would be counted as tagged and the gap would be understated.
-  const placeholderPatterns = params.placeholderPatterns ?? DEFAULT_PLACEHOLDER_PATTERNS;
-  const placeholderClauses = placeholderPatterns.map(pattern => {
-    const placeholder = qb.addParam(pattern);
-    return `${tagCheckField} NOT ILIKE ${placeholder}`;
-  });
-  const isTaggedExpr = [
-    `${tagCheckField} IS NOT NULL`,
-    `${tagCheckField} != ''`,
-    ...placeholderClauses,
-  ].join(' AND ');
-
-  const sql = `
-    WITH resources AS (
-      SELECT
-        account_id,
-        account_name,
-        service,
-        service_category,
-        resource_id,
-        SUM(cost) AS cost,
-        MAX(CASE WHEN ${isTaggedExpr} THEN 1 ELSE 0 END) AS has_tag,
-        MAX(${tagResolved.rawField}) AS closest_owner
-      FROM ${source}
-      WHERE ${whereConditions.join(' AND ')}
-      GROUP BY account_id, account_name, service, service_category, resource_id
-    ),
-    category_coverage AS (
-      SELECT
-        service,
-        service_category,
-        CASE
-          WHEN SUM(cost) > 0 THEN SUM(CASE WHEN has_tag = 1 THEN cost ELSE 0 END) / SUM(cost)
-          ELSE 0
-        END AS tagged_ratio
-      FROM resources
-      GROUP BY service, service_category
-    )
-    SELECT
-      r.account_id,
-      r.account_name,
-      r.resource_id,
-      r.service,
-      r.service_category,
-      r.cost,
-      r.closest_owner,
-      c.tagged_ratio,
-      CASE WHEN c.tagged_ratio > 0 THEN 'actionable' ELSE 'likely-untaggable' END AS bucket
-    FROM resources r
-    JOIN category_coverage c USING (service, service_category)
-    WHERE r.has_tag = 0
-    ORDER BY r.cost DESC
-  `.trim();
-
-  return { sql, params: qb.build().params };
-}
-
-/**
- * Non-resource cost: everything that's NOT a resource-bound Usage line.
- *   - charge_category != 'Usage': tax, support/commitment purchases,
- *     credits, adjustments.
- *   - resource_id empty on a Usage line: some data-transfer and misc charges
- *     are Usage but have no resource to attach tags to.
- *
- * Returns cost by (service, service_category, charge_category) for a sidebar
- * breakdown. These totals reconcile against the cost overview but are
- * inherently un-taggable at the resource level.
- */
-export function buildNonResourceCostQuery(
-  params: MissingTagsParams,
-  opts: QueryContextOptions,
-): ParameterizedQuery {
-  const { qb, filterClauses, exclusionClauses, source } = setupQuery(params, 'daily', opts);
-
-  const whereConditions = [
-    buildDateRangeWhere(qb, params.dateRange),
-    `(charge_category != 'Usage' OR resource_id IS NULL OR resource_id = '')`,
-    ...filterClauses,
-    ...exclusionClauses,
-  ];
-
-  const sql = `
-    SELECT
-      service,
-      service_category,
-      charge_category,
-      SUM(cost) AS cost
-    FROM ${source}
-    WHERE ${whereConditions.join(' AND ')}
-    GROUP BY service, service_category, charge_category
-    HAVING SUM(cost) > 0
-    ORDER BY cost DESC
   `.trim();
 
   return { sql, params: qb.build().params };
