@@ -16,6 +16,7 @@ import { deleteLocalPeriodFiles, cascadeRollupForDeletedMonth, changedRollupMont
 import { providerInventoryStore } from '../sources/registry.js';
 import { resolveProvider, syncStatusKey } from '../sync-id.js';
 import { type AppContext, isAnyCredentialError, prefsPath, toUserFriendlyError } from './context.js';
+import { pluginRuns } from './plugin-statuses.js';
 import { type SyncClient, SYNC_ALREADY_RUNNING } from '../sync-client.js';
 import { recordSyncLog } from '../sync-log.js';
 
@@ -64,7 +65,11 @@ export function registerAutoSyncHandlers(app: AppContext): void {
       getConfig: async () => {
         await getConfig();
         const source = await app.getSource();
-        return { providers: source === null ? [] : [source] };
+        if (source === null) return { providers: [] };
+        // With Findings off, the scheduler neither downloads the Cost
+        // Optimization Hub export nor prunes what was kept of it.
+        if (await pluginRuns(app, 'findings')) return { providers: [source] };
+        return { providers: [{ ...source, sync: { ...source.sync, costOptimization: undefined } }] };
       },
       getInventory: async (providerName: string, tier: string) => {
         const provider = await providerByName(app, providerName);

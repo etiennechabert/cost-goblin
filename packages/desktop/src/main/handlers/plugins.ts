@@ -65,6 +65,6 @@ export function registerPluginsHandlers(app: AppContext): void {
       throw err;
     }
     logger.info('plugins:set', { plugin: id, on });
-    return resolvePluginStatuses(await withMcpChoice(app, choices), capabilities);
+    return resolvePluginStatuses(withMcpChoice(app, choices), capabilities);
   }));
 }

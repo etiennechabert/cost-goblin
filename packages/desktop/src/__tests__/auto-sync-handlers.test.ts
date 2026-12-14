@@ -156,6 +156,18 @@ describe('scheduler deps', () => {
     expect((await deps.getConfig()).providers.map(p => p.name)).toEqual([AWS]);
   });
 
+  it('leave the Cost Optimization Hub tier out while the Findings plugin is off', async () => {
+    const h = await autoSyncApp('single');
+    const deps = await schedulerDeps(h);
+    const [on] = (await deps.getConfig()).providers;
+    expect(on?.sync.costOptimization).toBeDefined();
+    await writeFile(join(h.ws.configDir, 'plugins.yaml'), 'plugins:\n  findings: false\n');
+    const [off] = (await deps.getConfig()).providers;
+    expect(off?.name).toBe(AWS);
+    expect(off?.sync.costOptimization).toBeUndefined();
+    expect(off?.sync.daily).toEqual(on?.sync.daily);
+  });
+
   it('give the scheduler nothing to sync or prune in a workspace that lists several sources', async () => {
     const deps = await schedulerDeps(await autoSyncApp());
     expect((await deps.getConfig()).providers).toEqual([]);

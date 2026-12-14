@@ -397,6 +397,16 @@ describe('sync hooks', () => {
     await vi.waitFor(() => { expect(scan).toHaveBeenCalledOnce(); });
     await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('digest: scan failed: engine stopped'); });
   });
+
+  it('does not scan while the Digest plugin is off', async () => {
+    const h = await harness();
+    newIpcScope();
+    await writeFile(join(h.ws.configDir, 'plugins.yaml'), 'plugins:\n  digest: false\n');
+    const scan = vi.spyOn(h.app.digestStore, 'scan');
+    h.app.scanDigest();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(scan).not.toHaveBeenCalled();
+  });
 });
 
 describe('digestCoverage', () => {

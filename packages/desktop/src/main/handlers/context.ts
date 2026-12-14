@@ -48,6 +48,7 @@ import { desktopSource, desktopSourceOfAuth } from '../sources/registry.js';
 import { applyAccountNameTransforms } from './account-name-transforms.js';
 import { CostScopeLoadError, costScopeForQueries } from './cost-scope-load.js';
 import { mergeDefaultBuiltIns } from './dimensions-merge.js';
+import { pluginRuns } from './plugin-statuses.js';
 import type {
   Clock,
   CostGoblinConfig,
@@ -866,10 +867,17 @@ export function createAppContext(ctx: IpcContext): AppContext {
     runPreparedQuery: runUncachedPreparedQuery,
     rollupStore,
   });
+  // The work after a sync of a plugin the user turned off doesn't run: its
+  // results would show nowhere. What it stored is kept, and it catches up
+  // on the next sync after it is turned back on.
+  const pluginReader = { ctx, getConfig };
   function scanDigest(): void {
     void rollupMaintenance
-      .then(() => digestStore.scan())
+      .then(async () => { if (await pluginRuns(pluginReader, 'digest')) await digestStore.scan(); })
       .catch((err: unknown) => { logger.warn(`digest: scan failed: ${err instanceof Error ? err.message : String(err)}`); });
+  }
+  function recomputeBaselines(): void {
+    void pluginRuns(pluginReader, 'baselines').then(on => (on ? baselineStore.recompute(baselineEngineDeps) : undefined));
   }
 
   return {
@@ -921,7 +929,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     rollupBuildsPaused: () => rollupBuildsPaused,
     baselineStore,
     baselineEngineDeps,
-    recomputeBaselines: () => { void baselineStore.recompute(baselineEngineDeps); },
+    recomputeBaselines,
     digestStore,
     scanDigest,
     awaitWarmup: async (timeoutMs: number): Promise<boolean> => {
