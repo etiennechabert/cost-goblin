@@ -58,7 +58,6 @@ function mapIds<T>(f: (id: PluginId) => T): { readonly [K in PluginId]: T } {
     commitments: f('commitments'),
     findings: f('findings'),
     'ai-assistant': f('ai-assistant'),
-    sharing: f('sharing'),
   };
 }
 

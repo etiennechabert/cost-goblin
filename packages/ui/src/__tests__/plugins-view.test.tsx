@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CostGoblinConfig } from '@costgoblin/core/browser';
@@ -19,15 +19,19 @@ function NavProbe() {
   return <p data-testid="nav">{pages.map(p => p.id).join(',')}</p>;
 }
 
-function renderView(api: MockCostApi) {
-  return render(
+function tree(api: MockCostApi, revision = '') {
+  return (
     <CostApiProvider value={api}>
-      <WorkspaceCapabilitiesProvider>
+      <WorkspaceCapabilitiesProvider revision={revision}>
         <PluginsView />
         <NavProbe />
       </WorkspaceCapabilitiesProvider>
-    </CostApiProvider>,
+    </CostApiProvider>
   );
+}
+
+function renderView(api: MockCostApi) {
+  return render(tree(api));
 }
 
 const pluginSwitch = (name: string): HTMLElement => screen.getByRole('switch', { name });
@@ -36,7 +40,7 @@ describe('Settings › Plugins', () => {
   it('lists every plugin with its switch, Dashboards locked on and the AI assistant off', async () => {
     renderView(new MockCostApi());
     const list = await screen.findByRole('list', { name: 'Plugins' });
-    expect(within(list).getAllByRole('switch')).toHaveLength(12);
+    expect(within(list).getAllByRole('switch')).toHaveLength(11);
     expect(pluginSwitch('Dashboards').getAttribute('aria-checked')).toBe('true');
     expect(pluginSwitch('Dashboards').hasAttribute('disabled')).toBe(true);
     expect(within(list).getByText('Always on.')).toBeDefined();
@@ -51,6 +55,31 @@ describe('Settings › Plugins', () => {
     await user.click(await screen.findByRole('switch', { name: 'Trends' }));
     await waitFor(() => { expect(pluginSwitch('Trends').getAttribute('aria-checked')).toBe('false'); });
     expect(api.pluginChoices).toEqual({ trends: false });
+    expect(screen.getByTestId('nav').textContent).not.toContain('trends');
+  });
+
+  it('keeps what a switch answered over a re-read that began before it', async () => {
+    const api = new MockCostApi();
+    const user = userEvent.setup();
+    const { rerender } = render(tree(api, 'a'));
+    await waitFor(() => { expect(screen.getByTestId('nav').textContent).toContain('trends'); });
+    // The shell's next read answers what plugins.yaml held when it began, and
+    // lands after the switch.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = api.getPlugins.bind(api);
+    vi.spyOn(api, 'getPlugins').mockImplementationOnce(async () => {
+      const before = await read();
+      await held;
+      return before;
+    });
+    rerender(tree(api, 'b'));
+    await user.click(pluginSwitch('Trends'));
+    await waitFor(() => { expect(screen.getByTestId('nav').textContent).not.toContain('trends'); });
+    await act(async () => {
+      release();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
     expect(screen.getByTestId('nav').textContent).not.toContain('trends');
   });
 

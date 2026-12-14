@@ -53,9 +53,9 @@ describe('plugins:get and plugins:set', () => {
     await Promise.all([
       h.ipc.invoke('plugins:set', 'trends', false),
       h.ipc.invoke('plugins:set', 'digest', false),
-      h.ipc.invoke('plugins:set', 'sharing', false),
+      h.ipc.invoke('plugins:set', 'explorer', false),
     ]);
-    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { trends: false, digest: false, sharing: false } });
+    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { explorer: false, trends: false, digest: false } });
   });
 
   it('refuses a plugin the source cannot serve, one that is always on, and what is not a plugin or a switch', async () => {

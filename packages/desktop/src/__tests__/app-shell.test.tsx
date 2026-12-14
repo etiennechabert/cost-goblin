@@ -580,6 +580,18 @@ describe('App shell — analysis pages', () => {
     await waitFor(() => { expect(screen.queryByRole('button', { name: 'Trends' })).toBeNull(); });
     expect(pageButton('Budgets')).toBeDefined();
   });
+
+  it('opens a page whose plugin is off from a notification as the panel that says so, and says nothing of its cost scope', async () => {
+    const api = new AppApi();
+    api.pluginChoices = { digest: false };
+    vi.spyOn(api, 'getCostScope').mockRejectedValue(new Error('cost-scope.yaml: unexpected end of stream'));
+    await bootApp(api);
+    await waitFor(() => { expect(screen.queryByRole('button', { name: /^Digest/ })).toBeNull(); });
+    act(() => { api.emitDigestEvent({ type: 'open', granularity: 'weekly', day: asDateString('2026-03-04') }); });
+    const panel = await screen.findByRole('region', { name: 'Digest is not available' });
+    expect(panel.textContent).toContain('This plugin is off');
+    expect(screen.queryByText('Couldn\'t load your cost scope')).toBeNull();
+  });
 });
 
 describe('App shell — header tooltips', () => {

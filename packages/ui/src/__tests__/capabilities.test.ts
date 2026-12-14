@@ -36,9 +36,10 @@ describe('checkRequirement', () => {
 });
 
 describe('checkPlugin', () => {
-  it('is on outside a shell, and waits while the sources are read', () => {
+  it('is on outside a shell, and waits while the sources are read, unless nothing can turn it off', () => {
     expect(checkPlugin({ status: 'ungated' }, 'findings')).toEqual({ status: 'on' });
     expect(checkPlugin(LOADING, 'trends')).toEqual({ status: 'loading' });
+    expect(checkPlugin(LOADING, 'dashboards')).toEqual({ status: 'on' });
   });
 
   it('follows the statuses the main process answered', () => {

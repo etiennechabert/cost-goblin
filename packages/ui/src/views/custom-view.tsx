@@ -388,11 +388,12 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
             <div key={row.widgets.map(w => w.id).join('-')} className="flex flex-wrap gap-4 items-stretch min-w-0">
               {row.widgets.map((w, colIdx) => {
                 const Renderer = WIDGET_REGISTRY[w.type];
-                // A widget the workspace's source can't serve fires no query:
-                // its place says why instead. One that requires something
-                // waits, empty, until the sources are known.
+                // A widget the workspace's source can't serve, or whose plugin
+                // is off, fires no query: its place says why instead. One that
+                // requires something, or whose plugin can be turned off, waits,
+                // empty, until the sources and plugins are known.
                 const plugin = checkPlugin(capabilities, widgetPlugin(w.type));
-                const check = plugin.status === 'off' ? plugin : checkRequirement(capabilities, WIDGETS[w.type].requires);
+                const check = plugin.status === 'on' ? checkRequirement(capabilities, WIDGETS[w.type].requires) : plugin;
                 return (
                   <LazyWidgetSlot
                     key={w.id}

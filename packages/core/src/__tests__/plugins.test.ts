@@ -100,7 +100,7 @@ describe('withPluginChoice', () => {
   });
 
   it('keeps the other choices, in the manifest order', () => {
-    expect(Object.keys(withPluginChoice({ sharing: false, trends: false }, 'digest', false))).toEqual(['trends', 'digest', 'sharing']);
+    expect(Object.keys(withPluginChoice({ tags: false, trends: false }, 'digest', false))).toEqual(['trends', 'digest', 'tags']);
   });
 });
 
@@ -146,8 +146,8 @@ describe('plugins.yaml', () => {
   });
 
   it('writes the choices in the manifest order, then the ones set aside, and reads them back', () => {
-    const yaml = pluginChoicesToYaml({ sharing: false, trends: true }, [['later-plugin', true]]);
-    expect(Object.keys(yaml.plugins)).toEqual(['trends', 'sharing', 'later-plugin']);
-    expect(validatePluginsFile(yaml)).toEqual({ choices: { trends: true, sharing: false }, others: [['later-plugin', true]] });
+    const yaml = pluginChoicesToYaml({ tags: false, trends: true }, [['later-plugin', true]]);
+    expect(Object.keys(yaml.plugins)).toEqual(['trends', 'tags', 'later-plugin']);
+    expect(validatePluginsFile(yaml)).toEqual({ choices: { trends: true, tags: false }, others: [['later-plugin', true]] });
   });
 });

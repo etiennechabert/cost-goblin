@@ -98,10 +98,4 @@ export const PLUGINS: PluginRegistry = {
     description: 'A local MCP server that lets an AI assistant read your costs.',
     defaultOn: false,
   },
-  sharing: {
-    id: 'sharing',
-    label: 'Sharing',
-    description: 'Share this workspace\'s config, or its data on your network.',
-    defaultOn: true,
-  },
 };
