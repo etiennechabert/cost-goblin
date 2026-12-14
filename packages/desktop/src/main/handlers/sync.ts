@@ -20,6 +20,8 @@ import {
   gcloudSpawnShape,
   logger,
   providerAuth,
+  SeveralSourcesError,
+  workspaceSource,
 } from '@costgoblin/core';
 import type {
   DataInventoryResult,
@@ -137,9 +139,9 @@ export async function deleteLocalPeriodFiles(
  *  tier only — hourly / cost-opt don't feed the daily rollup. Shared by the
  *  manual delete/prune handlers and auto-prune. */
 export async function cascadeRollupForDeletedMonth(app: AppContext, month: string): Promise<void> {
-  const provider = await app.getFirstProviderName();
-  if (provider === null) return;
-  const monthsLeft = await listLocalMonths(app.ctx.dataDir, provider, 'daily');
+  const source = await app.getSource();
+  if (source === null) return;
+  const monthsLeft = await listLocalMonths(app.ctx.dataDir, source.name, 'daily');
   if (monthsLeft.includes(month)) app.maintainRollup([month]);
   else {
     await app.rollupStore.deletePeriod(month);
@@ -160,6 +162,11 @@ export function registerSyncHandlers(app: AppContext): void {
     // While onboarding (no config / no providers) nothing was ever synced.
     const config = await getConfig().catch(() => null);
     if (config === null || config.providers.length === 0) return { status: 'idle', lastSync: null };
+    // A workspace that lists several sources syncs nothing in the background,
+    // and the shell's tier-only ids name none of them.
+    if (parseSyncId(syncId).providerName === null && workspaceSource(config.providers).kind === 'several') {
+      return { status: 'idle', lastSync: null };
+    }
     const { provider, tier, key } = resolveSyncId(syncId, config.providers);
     const current = state.syncStatuses[key];
     if (current === undefined) {
@@ -237,42 +244,35 @@ export function registerSyncHandlers(app: AppContext): void {
     const config = await getConfig();
     const provider = resolveProvider(config.providers, providerName);
     await deleteLocalPeriodFiles(ctx.dataDir, provider.name, period, tier);
-    // The RollupStore is bound to the FIRST provider — cascade only its daily
-    // deletes; other providers' queries read raw.
-    if (tier === 'daily' && provider.name === config.providers[0]?.name) {
+    // The rollup is built from the workspace's source (none in a workspace
+    // that lists several): cascade its daily deletes.
+    if (tier === 'daily' && provider.name === (await app.getSource())?.name) {
       await cascadeRollupForDeletedMonth(app, period.slice(0, 7));
     }
   });
 
-  // Manual prune: drop every local period that has fallen outside its tier's
-  // retention window, across ALL configured providers × their configured tiers
-  // (the same providers × configuredTierRetentions loop as the auto-prune pass
-  // and the auto-sync download cutoff, so the three can't drift). Local-only —
+  // Manual prune: drop every local period of the workspace's source that has
+  // fallen outside its tier's retention window, across its configured tiers
+  // (the same configuredTierRetentions loop as the auto-prune pass and the
+  // auto-sync download cutoff, so the three can't drift). Local-only —
   // derives the on-disk period list from getLocalDataInventory, so it works
   // without any S3 access. Returns what was removed so the UI can report it.
   ipcMain.handle('data:prune', async (): Promise<PruneResult> => {
     const config = await getConfig();
-    const first = config.providers[0];
-    if (first === undefined) throw new Error('No provider configured');
+    const provider = resolveProvider(config.providers);
 
     const deleted: { tier: DataTier; period: string; provider: string }[] = [];
-    for (const provider of config.providers) {
-      for (const { tier, retentionDays } of configuredTierRetentions(provider.sync)) {
-        const local = await getLocalDataInventory(ctx.dataDir, provider.name, tier);
-        const expired = periodsOutsideRetention(local.local.periods, retentionDays, ctx.now());
-        for (const period of expired) {
-          const removed = await deleteLocalPeriodFiles(ctx.dataDir, provider.name, period, tier);
-          if (removed) deleted.push({ tier, period, provider: provider.name });
-        }
+    for (const { tier, retentionDays } of configuredTierRetentions(provider.sync)) {
+      const local = await getLocalDataInventory(ctx.dataDir, provider.name, tier);
+      const expired = periodsOutsideRetention(local.local.periods, retentionDays, ctx.now());
+      for (const period of expired) {
+        const removed = await deleteLocalPeriodFiles(ctx.dataDir, provider.name, period, tier);
+        if (removed) deleted.push({ tier, period, provider: provider.name });
       }
     }
-    // Cascade the prune into the rollup, once per unique daily month removed —
-    // FIRST provider only (the RollupStore is bound to it; other providers'
-    // queries read raw).
-    const firstDailyMonths = deleted
-      .filter(d => d.provider === first.name && d.tier === 'daily')
-      .map(d => d.period);
-    for (const month of changedRollupMonths(firstDailyMonths)) {
+    // Cascade the prune into the rollup, once per unique daily month removed.
+    const dailyMonths = deleted.filter(d => d.tier === 'daily').map(d => d.period);
+    for (const month of changedRollupMonths(dailyMonths)) {
       await cascadeRollupForDeletedMonth(app, month);
     }
     if (deleted.length > 0) {
@@ -284,6 +284,10 @@ export function registerSyncHandlers(app: AppContext): void {
 
   ipcMain.handle('data:sync-periods', async (_event, fileEntries: ManifestFileEntry[], syncId: string = 'default'): Promise<{ filesDownloaded: number; rowsProcessed: number }> => {
     const config = await getConfig();
+    // Nothing reads a workspace that lists several sources, so nothing is
+    // downloaded into it either: the user recreates it as one per source.
+    const source = workspaceSource(config.providers);
+    if (source.kind === 'several') throw new SeveralSourcesError(source.names);
     const { provider, tier, key } = resolveSyncId(syncId, config.providers);
 
     // Coalesce with an already-running sync of this exact provider/tier. Without
@@ -333,16 +337,11 @@ export function registerSyncHandlers(app: AppContext): void {
       await writeTierLastSync(ctx.dataDir, provider.name, tier, now.toISOString()).catch(() => { /* cosmetic */ });
       if (result.filesDownloaded > 0) {
         if (tier === 'daily') {
-          if (provider.name === config.providers[0]?.name) {
-            // Re-roll only the daily partitions this sync touched (file replace).
-            // FIRST provider only — the RollupStore is bound to its tree; other
-            // providers' daily data is queried raw.
-            app.maintainRollup(changedRollupMonths(fileEntries.map(e => extractPeriod(e.key))));
-          } else {
-            app.warmupBase();
-          }
-          // Then re-discover + recompute baselines against the refreshed data —
-          // baselines read ALL providers, so every daily sync recomputes.
+          // Re-roll only the daily partitions this sync touched (file replace).
+          // The provider is the workspace's source: a workspace that lists
+          // several was refused above.
+          app.maintainRollup(changedRollupMonths(fileEntries.map(e => extractPeriod(e.key))));
+          // Then re-discover + recompute baselines against the refreshed data.
           app.recomputeBaselines();
           // And look for unusual spend in the days it brought.
           app.scanDigest();
@@ -372,6 +371,9 @@ export function registerSyncHandlers(app: AppContext): void {
     const config = await getConfig().catch(() => null);
     const providers = config?.providers ?? [];
     if (providers.length === 0) return; // nothing configured → nothing running
+    // A workspace that lists several sources syncs nothing, and a tier-only
+    // id names none of them: nothing to cancel (as sync:status answers idle).
+    if (parseSyncId(syncId).providerName === null && workspaceSource(providers).kind === 'several') return;
     const { key } = resolveSyncId(syncId, providers);
     // Cancel by the same {provider}:{tier} key the sync was started under. The
     // SyncClient owns the mapping to the live worker request id, so this always

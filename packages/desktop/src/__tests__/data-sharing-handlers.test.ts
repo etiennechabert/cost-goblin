@@ -501,6 +501,16 @@ describe('data-sharing: consumer pull', () => {
     expect((await readFile(rawFile(con, 'team-aws', 'daily-2026-02'))).length).toBeGreaterThan(0);
   });
 
+  it('pulls no file into a workspace that lists several sources, saying why', async () => {
+    const pub = await publisher();
+    const key = await enable(pub);
+    const con = await app('multi', 'none');
+    const result = await con.ipc.invoke('data-sharing:add-source', key, { sources: ['daily'], periods: ['2026-02'] });
+    expect(at(result, 'status')).toBe('error');
+    expect(String(at(result, 'message'))).toContain('reads 2 billing sources');
+    await expect(readFile(rawFile(con, FIXTURE_AWS_PROVIDER, 'daily-2026-02'))).rejects.toThrow();
+  });
+
   it('stamps an imported config with the first AWS provider\'s profile, never a GCP provider\'s', async () => {
     const pub = await publisher();
     const key = await enable(pub);

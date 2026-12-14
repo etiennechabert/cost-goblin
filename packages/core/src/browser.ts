@@ -44,6 +44,8 @@ export { COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from './commitments/req
 export { SAVINGS_REQUIREMENT } from './savings/requirement.js';
 export { ConfigValidationError } from './config/validator.js';
 export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './config/focus-folder-path.js';
+export { workspaceSource } from './config/workspace-source.js';
+export type { WorkspaceSource } from './config/workspace-source.js';
 // The wizard seeds its per-tier retention pickers from the same defaults the
 // writer and prune paths use. Pure leaf module (type-only import).
 export { DEFAULT_RETENTION_DAYS } from './sync/retention.js';

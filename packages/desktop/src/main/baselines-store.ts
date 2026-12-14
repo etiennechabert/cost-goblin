@@ -77,9 +77,9 @@ import { columnForDimension, providersWithoutDataForRange, resolveRollupSource }
 export interface BaselineEngineDeps {
   readonly dataDir: string;
   readonly stateDir: string;
-  /** First configured provider, or null while onboarding — queries are
-   *  provider-scoped (#516 phase-2 single-provider semantics). */
-  readonly getFirstProviderName: () => Promise<ProviderName | null>;
+  /** The workspace's source with its on-disk months, or [] while
+   *  onboarding. Rejects with a SeveralSourcesError for a workspace that
+   *  lists several, which a recompute reports as its error. */
   readonly getQueryProviders: (tier: 'daily' | 'hourly') => Promise<readonly ProviderSourceSpec[]>;
   readonly getQueryDimensions: () => Promise<DimensionsConfig>;
   readonly getCostScope: () => Promise<CostScopeConfig>;

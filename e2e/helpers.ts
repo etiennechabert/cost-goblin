@@ -41,10 +41,6 @@ export const QUERY_ENGINE_PROCESS_NAME = 'CostGoblin query engine';
 
 export const FIXTURE_DATA_DIR = join(ROOT, 'packages', 'core', 'src', '__fixtures__', 'synthetic');
 export const FIXTURE_CONFIG_DIR = join(ROOT, 'packages', 'core', 'src', '__fixtures__', 'config');
-/** Same synthetic data tree, but a config listing BOTH provider arms. The
- *  baseline config above names only `aws-main`, so the `gcp-main/` directory in
- *  the tree is invisible to every other suite's totals. */
-export const FIXTURE_MULTI_CONFIG_DIR = join(ROOT, 'packages', 'core', 'src', '__fixtures__', 'config-multi');
 
 /** A throwaway copy of the active config dir, without the files in `skip`.
  *  Dimensions + data come from the active config, so widgets still populate.

@@ -16,9 +16,9 @@ export function registerRollupHandlers(app: AppContext): void {
     if (stats === null) return null;
     let rawBytes = 0;
     try {
-      const provider = await app.getFirstProviderName();
-      if (provider !== null) {
-        rawBytes = (await getLocalDataInventory(app.ctx.dataDir, provider, 'daily')).local.diskBytes;
+      const source = await app.getSource();
+      if (source !== null) {
+        rawBytes = (await getLocalDataInventory(app.ctx.dataDir, source.name, 'daily')).local.diskBytes;
       }
     } catch { /* raw size is best-effort — fall back to 0 (compression hidden) */ }
     return { months: stats.months, rollupRows: stats.rows, rollupBytes: stats.bytes, rawBytes };

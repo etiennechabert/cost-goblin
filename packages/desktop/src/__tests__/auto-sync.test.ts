@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LocalSyncStateError } from '@costgoblin/core';
+import { LocalSyncStateError, SeveralSourcesError } from '@costgoblin/core';
 import {
   runOnce,
   getAutoSyncStatus,
@@ -39,12 +39,15 @@ describe('sync-id (composite syncId convention)', () => {
     expect(parseSyncId('bogus').tier).toBe('daily');
   });
 
-  it('resolveSyncId resolves legacy ids to the FIRST provider and normalizes the key', () => {
-    const resolved = resolveSyncId('default', providers);
+  it('resolveSyncId resolves legacy ids to the workspace source and normalizes the key', () => {
+    const source = [{ name: 'aws-a' }];
+    const resolved = resolveSyncId('default', source);
     expect(resolved.provider.name).toBe('aws-a');
     expect(resolved.tier).toBe('daily');
     expect(resolved.key).toBe('aws-a:daily');
-    expect(resolveSyncId('hourly', providers).key).toBe('aws-a:hourly');
+    expect(resolveSyncId('hourly', source).key).toBe('aws-a:hourly');
+    // A workspace that lists several sources has none to resolve them to.
+    expect(() => resolveSyncId('default', providers)).toThrow(SeveralSourcesError);
   });
 
   it('resolveSyncId resolves a composite id by exact provider name', () => {
@@ -60,8 +63,9 @@ describe('sync-id (composite syncId convention)', () => {
     expect(() => resolveSyncId('default', [])).toThrow('No provider configured');
   });
 
-  it('resolveProvider defaults to the first provider and looks up by name', () => {
-    expect(resolveProvider(providers).name).toBe('aws-a');
+  it('resolveProvider defaults to the workspace source and looks up by name', () => {
+    expect(resolveProvider([{ name: 'aws-a' }]).name).toBe('aws-a');
+    expect(() => resolveProvider(providers)).toThrow(SeveralSourcesError);
     expect(resolveProvider(providers, 'aws-b').name).toBe('aws-b');
     expect(() => resolveProvider(providers, 'gone')).toThrow('Unknown provider "gone"');
     expect(() => resolveProvider([])).toThrow('No provider configured');

@@ -25,6 +25,8 @@ import {
   verifyManifestSignature,
   PACK_MANIFEST_VERSION,
   SHARING_KEY_VERSION,
+  SeveralSourcesError,
+  workspaceSource,
 } from '@costgoblin/core';
 import type {
   ConfigBundleSummary,
@@ -90,7 +92,7 @@ function extractPeriodFromPath(path: string): string | null {
 
 /** Rewrite a pack path's leading provider segment — the publisher's provider
  *  name in a v2 pack, or the fixed `aws` of a legacy v1 pack — onto THIS
- *  machine's first configured provider, so imported data lands in the local
+ *  workspace's source, so imported data lands in the local
  *  `{dataDir}/{provider}/raw/…` tree whatever the publisher called theirs.
  *  Paths are isSafePackPath-validated at manifest parse (anchored grammar, no
  *  `..`), so slicing at the first `/` cannot escape the data tree. With no
@@ -234,10 +236,10 @@ export function registerDataSharingHandlers(app: AppContext): void {
     const configBundle = serializeConfigBundle(await buildCurrentBundle(app, { brokenViews: 'skip' }));
     const fs = await import('node:fs/promises');
     const path = await import('node:path');
-    // Single-provider semantics (#516 phase 2): the export root is the FIRST
-    // configured provider's raw tree, and its (real) name is the leading
-    // segment of every v2 pack path. No provider yet → nothing to serve.
-    const provider = await app.getFirstProviderName();
+    // The export root is the workspace's source's raw tree, and its (real)
+    // name is the leading segment of every v2 pack path. No source yet, or a
+    // workspace that lists several → nothing to serve.
+    const provider = (await app.getSource())?.name ?? null;
     const files: PackFileEntry[] = [];
     if (provider !== null) {
       const rawDir = providerRawDir(ctx.dataDir, provider);
@@ -341,9 +343,9 @@ export function registerDataSharingHandlers(app: AppContext): void {
           const path = await import('node:path');
           // `p` is already string-validated by isSafePackPath, but a symlink in
           // the data tree could still redirect the read off-tree — confine the
-          // resolved path to the first provider's raw tree (the only root the
+          // resolved path to the source's raw tree (the only root the
           // manifest advertises; a `p` under any other segment fails here).
-          const provider = await app.getFirstProviderName();
+          const provider = (await app.getSource())?.name ?? null;
           if (provider === null) throw new Error('No provider configured');
           const rawRoot = providerRawDir(ctx.dataDir, provider);
           return readFileWithinRoot(rawRoot, path.join(ctx.dataDir, p));
@@ -453,8 +455,13 @@ export function registerDataSharingHandlers(app: AppContext): void {
         app.invalidateConfig();
       }
       // Every incoming provider segment (v2 real names, v1 'aws') maps onto
-      // the first LOCAL provider's directory — single-provider semantics.
-      const localProvider = await app.getFirstProviderName();
+      // the workspace's source's directory. A workspace that lists several
+      // has no source to land files under, and nothing reads it: no file is
+      // pulled into it (a config-only pull still applies).
+      const localConfig = await app.getConfig().catch(() => null);
+      const localSource = workspaceSource(localConfig?.providers ?? []);
+      if (localSource.kind === 'several' && files.length > 0) throw new SeveralSourcesError(localSource.names);
+      const localProvider = localSource.kind === 'one' ? localSource.provider.name : null;
       const total = files.length;
       const bytesTotal = files.reduce((n, f) => n + f.size, 0);
       pullProgress = { active: true, phase: 'downloading', filesDone: 0, filesTotal: total, currentPeriod: null, bytesDone: 0, bytesTotal, error: null };

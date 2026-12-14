@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LocalSyncStateError,
+  SeveralSourcesError,
   findAwsCli,
   findGcloudCli,
   getDataInventory,
@@ -237,7 +238,7 @@ describe('data:inventory', () => {
     );
     const plain = new Error('NoSuchBucket: The specified bucket does not exist');
     vi.mocked(getDataInventory).mockRejectedValueOnce(plain);
-    await expect(h.ipc.invoke('data:inventory')).rejects.toBe(plain);
+    await expect(h.ipc.invoke('data:inventory', 'daily', AWS)).rejects.toBe(plain);
   });
 
   it('rejects an unknown provider name', async () => {
@@ -284,17 +285,28 @@ describe('data:delete-period and data:prune', () => {
     expect(maintain).toHaveBeenCalledWith(['2026-01']);
   });
 
-  it('does not cascade a non-daily tier or a non-first provider into the rollup', async () => {
-    const h = await syncApp('multi');
+  it('does not cascade a non-daily tier into the rollup', async () => {
+    const h = await syncApp();
     const deletePeriod = vi.spyOn(h.app.rollupStore, 'deletePeriod');
     const { maintain } = stubMaintenance(h);
     await h.ipc.invoke('data:delete-period', '2026-02', 'hourly');
     expect(await exists(rawDir(h, AWS, 'hourly-2026-02'))).toBe(false);
-    await h.ipc.invoke('data:delete-period', '2026-01', 'daily', FIXTURE_GCP_PROVIDER);
-    expect(await exists(rawDir(h, FIXTURE_GCP_PROVIDER, 'daily-2026-01'))).toBe(false);
-    expect(await exists(rawDir(h, AWS, 'daily-2026-01'))).toBe(true);
     expect(deletePeriod).not.toHaveBeenCalled();
     expect(maintain).not.toHaveBeenCalled();
+  });
+
+  it('deletes a named source\'s month in a workspace that lists several, with no rollup to cascade into', async () => {
+    const h = await syncApp('multi');
+    const deletePeriod = vi.spyOn(h.app.rollupStore, 'deletePeriod');
+    const { maintain } = stubMaintenance(h);
+    await h.ipc.invoke('data:delete-period', '2026-01', 'daily', FIXTURE_GCP_PROVIDER);
+    await h.ipc.invoke('data:delete-period', '2026-01', 'daily', AWS);
+    expect(await exists(rawDir(h, FIXTURE_GCP_PROVIDER, 'daily-2026-01'))).toBe(false);
+    expect(await exists(rawDir(h, AWS, 'daily-2026-01'))).toBe(false);
+    expect(deletePeriod).not.toHaveBeenCalled();
+    expect(maintain).not.toHaveBeenCalled();
+    // Unnamed, a period has no source to be deleted from.
+    await expect(h.ipc.invoke('data:delete-period', '2026-02')).rejects.toThrow(SeveralSourcesError);
   });
 
   it('still deletes the raw data when the etag sidecar cannot be pruned', async () => {
@@ -305,8 +317,8 @@ describe('data:delete-period and data:prune', () => {
     expect(await exists(rawDir(h, AWS, 'cost-opt-2026-02'))).toBe(false);
   });
 
-  it('prunes every provider\'s expired periods per tier retention, cascading only the first provider\'s daily months', async () => {
-    const h = await syncApp('multi', 'synthetic', Date.parse('2027-06-15T00:00:00Z'));
+  it('prunes the source\'s expired periods per tier retention, cascading its daily months', async () => {
+    const h = await syncApp('single', 'synthetic', Date.parse('2027-06-15T00:00:00Z'));
     const deletePeriod = vi.spyOn(h.app.rollupStore, 'deletePeriod');
     const result = await h.ipc.invoke('data:prune');
     const deleted = at(result, 'deleted');
@@ -315,12 +327,16 @@ describe('data:delete-period and data:prune', () => {
       { tier: 'daily', period: '2026-02', provider: AWS },
       { tier: 'hourly', period: '2026-02', provider: AWS },
       { tier: 'cost-optimization', period: '2026-02', provider: AWS },
-      { tier: 'daily', period: '2026-01', provider: FIXTURE_GCP_PROVIDER },
-      { tier: 'daily', period: '2026-02', provider: FIXTURE_GCP_PROVIDER },
     ]));
-    expect(Array.isArray(deleted) ? deleted.length : 0).toBe(6);
+    expect(Array.isArray(deleted) ? deleted.length : 0).toBe(4);
     expect(deletePeriod.mock.calls.map(c => c[0]).sort()).toEqual(['2026-01', '2026-02']);
-    expect(await exists(rawDir(h, FIXTURE_GCP_PROVIDER, 'daily-2026-02'))).toBe(false);
+  });
+
+  it('prunes nothing in a workspace that lists several sources', async () => {
+    const h = await syncApp('multi', 'synthetic', Date.parse('2027-06-15T00:00:00Z'));
+    await expect(h.ipc.invoke('data:prune')).rejects.toThrow(SeveralSourcesError);
+    expect(await exists(rawDir(h, AWS, 'daily-2026-01'))).toBe(true);
+    expect(await exists(rawDir(h, FIXTURE_GCP_PROVIDER, 'daily-2026-01'))).toBe(true);
   });
 
   it('prunes nothing inside the retention window', async () => {
@@ -381,24 +397,32 @@ describe('data:sync-periods', () => {
     expect(warmup).not.toHaveBeenCalled();
   });
 
-  it('refreshes caches only for hourly / non-first-provider syncs, and nothing when no file changed', async () => {
-    const h = await syncApp('multi');
+  it('refreshes caches only for hourly syncs, and nothing when no file changed', async () => {
+    const h = await syncApp();
     const { maintain, recompute, warmup } = stubMaintenance(h);
     h.sync.syncPeriods.mockResolvedValue({ filesDownloaded: 1, rowsProcessed: 1 });
 
     await h.ipc.invoke('data:sync-periods', DAILY_FILES, 'hourly');
     expect(h.sync.syncPeriods.mock.calls[0]?.[0]).toMatchObject({ tier: 'hourly', bucketPath: 's3://test-cur-bucket/hourly/' });
     expect(warmup).toHaveBeenCalledTimes(1);
-
-    await h.ipc.invoke('data:sync-periods', DAILY_FILES, `${FIXTURE_GCP_PROVIDER}:daily`);
-    expect(h.sync.syncPeriods.mock.calls[1]?.[0]).toMatchObject({ providerName: FIXTURE_GCP_PROVIDER, auth: { kind: 'gcp' } });
-    expect(warmup).toHaveBeenCalledTimes(2);
-    expect(recompute).toHaveBeenCalledTimes(1);
+    expect(recompute).not.toHaveBeenCalled();
 
     h.sync.syncPeriods.mockResolvedValue({ filesDownloaded: 0, rowsProcessed: 0 });
     await h.ipc.invoke('data:sync-periods', DAILY_FILES);
     expect(maintain).not.toHaveBeenCalled();
-    expect(warmup).toHaveBeenCalledTimes(2);
+    expect(warmup).toHaveBeenCalledTimes(1);
+  });
+
+  it('downloads nothing into a workspace that lists several sources', async () => {
+    const h = await syncApp('multi');
+    await expect(h.ipc.invoke('data:sync-periods', DAILY_FILES, `${FIXTURE_GCP_PROVIDER}:daily`)).rejects.toThrow(SeveralSourcesError);
+    await expect(h.ipc.invoke('data:sync-periods', DAILY_FILES)).rejects.toThrow(SeveralSourcesError);
+    expect(h.sync.syncPeriods).not.toHaveBeenCalled();
+    // The shell's tier-only status polls name no source there: idle, and
+    // nothing to cancel.
+    expect(await h.ipc.invoke('sync:status', 'daily')).toEqual({ status: 'idle', lastSync: null });
+    await expect(h.ipc.invoke('data:cancel-sync', 'daily')).resolves.toBeUndefined();
+    expect(h.sync.cancelSync).not.toHaveBeenCalled();
   });
 
   it('traces a sync as a transaction of its own, with what it downloaded', async () => {

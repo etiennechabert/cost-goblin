@@ -20,6 +20,7 @@ import { GcpIdentityPanel } from '../components/gcp-identity-panel.js';
 import { GcloudLoginButton, RetryButton, SsoLoginButton } from '../components/sso-login-button.js';
 import { SchedulerControls } from '../components/scheduler-controls.js';
 import { CreateWorkspaceModal } from './workspaces.js';
+import { joinNames } from '../components/join-names.js';
 
 function syncStatusToState(s: SyncStatus): SyncState | null {
   if (s.status === 'syncing') {
@@ -485,12 +486,6 @@ function AddSourceModal({ onClose }: Readonly<{ onClose: () => void }>): React.J
   );
 }
 
-/** "A and B", "A, B and C". */
-function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
-}
-
 /** A workspace made before workspaces held one source, and still reading
  *  several: says why that changed and how to move to one source each. */
 function MultipleSourcesNotice({ providers }: Readonly<{ providers: readonly ProviderConfig[] }>): React.JSX.Element {
@@ -499,7 +494,7 @@ function MultipleSourcesNotice({ providers }: Readonly<{ providers: readonly Pro
     <section aria-label="One source per workspace" className="flex flex-col gap-2 rounded-xl border border-accent/40 bg-accent/5 px-4 py-3">
       <h3 className="text-sm font-semibold text-text-primary">This workspace reads {String(names.length)} billing sources</h3>
       <p className="text-xs text-text-secondary">
-        Workspaces now hold one source each. With several, dashboards can&apos;t use the summaries that make them fast, and some pages read only the first source.
+        Workspaces now hold one source each, so the dashboards and pages of this one stay closed, and it syncs nothing.
       </p>
       <p className="text-xs text-text-secondary">
         Recreate it as one workspace per source: use Add Source above for each of <span className="font-mono">{joinNames(names)}</span>, then delete this workspace from Settings → Workspaces.

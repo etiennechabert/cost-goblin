@@ -7,6 +7,8 @@ import {
   loadSavingsRecommendations,
   logger,
   asDollars,
+  SeveralSourcesError,
+  workspaceSource,
 } from '@costgoblin/core';
 import type {
   MissingTagsParams,
@@ -72,6 +74,10 @@ export function registerRecommendationHandlers(app: AppContext): void {
 
   ipcMain.handle('query:savings', (): Promise<SavingsResult> => originStore.run('savings', async () => {
     const [config, accountMap] = await Promise.all([getConfig(), getAccountMap()]);
+    // Reads the snapshots, not the billing files getQueryProviders lists, so
+    // it refuses a workspace that lists several sources itself.
+    const source = workspaceSource(config.providers);
+    if (source.kind === 'several') throw new SeveralSourcesError(source.names);
     // Each provider's latest Cost Optimization Hub snapshot only: an older
     // day still lists what has since been implemented or superseded.
     const { recommendations, snapshots, unreadSnapshots, currency } = await loadSavingsRecommendations(ctx.dataDir, config.providers, runQuery, accountMap);

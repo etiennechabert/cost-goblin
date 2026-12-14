@@ -102,6 +102,7 @@ export type { PageDefinition, PageHostProps, PageNavContext, PageShellProps } fr
 export type { DigestPageState } from './plugins/digest/page.js';
 export { WorkspaceCapabilitiesProvider, useRequirement, useWorkspaceCapabilities } from './plugins/capabilities.js';
 export type { CapabilityState } from './plugins/capabilities.js';
+export { SeveralSourcesGate, SeveralSourcesPanel } from './plugins/several-sources-gate.js';
 export { useKeyboardShortcuts, matchesShortcut, formatShortcutLabel } from './hooks/use-keyboard-shortcuts.js';
 export type { Shortcut } from './hooks/use-keyboard-shortcuts.js';
 

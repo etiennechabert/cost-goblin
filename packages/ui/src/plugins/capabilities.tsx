@@ -8,14 +8,21 @@ import { useCostApi } from '../hooks/use-cost-api.js';
 export type CapabilityState =
   | { readonly status: 'ungated' }
   | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly capabilities: WorkspaceCapabilities };
+  | {
+      readonly status: 'ready';
+      readonly capabilities: WorkspaceCapabilities;
+      /** The configured sources' names, in config order. More than one is a
+       *  workspace made before workspaces held one source: the shell shows
+       *  nothing of it until the user recreates it (`SeveralSourcesGate`). */
+      readonly sourceNames: readonly string[];
+    };
 
 const UNGATED: CapabilityState = { status: 'ungated' };
 
 const CapabilityContext = createContext<CapabilityState>(UNGATED);
 
-function sameSources(a: WorkspaceCapabilities, b: WorkspaceCapabilities): boolean {
-  return a.sources.length === b.sources.length && a.sources.every((type, i) => b.sources[i] === type);
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, i) => b[i] === item);
 }
 
 /** Reads the workspace's sources from its config once, and again whenever
@@ -30,9 +37,12 @@ export function WorkspaceCapabilitiesProvider({ revision = '', children }: Reado
     api.getConfig().then((config) => {
       if (cancelled) return;
       const next = workspaceCapabilities(config.providers.map(p => p.type));
+      const names = config.providers.map(p => String(p.name));
       // The same sources keep the same state, so a re-read that changes
       // nothing renders nothing again.
-      setState(prev => (prev.status === 'ready' && sameSources(prev.capabilities, next) ? prev : { status: 'ready', capabilities: next }));
+      setState(prev => (prev.status === 'ready' && sameList(prev.capabilities.sources, next.sources) && sameList(prev.sourceNames, names)
+        ? prev
+        : { status: 'ready', capabilities: next, sourceNames: names }));
     }).catch(() => {
       // A config that doesn't load holds nothing back: the pages say why.
       if (!cancelled) setState(prev => (prev.status === 'ready' ? prev : UNGATED));

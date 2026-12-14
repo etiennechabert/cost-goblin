@@ -34,7 +34,6 @@ import { tmpdir } from 'node:os';
 import { setup } from '../../packages/core/src/__fixtures__/setup.js';
 import {
   FIXTURE_CONFIG_DIR,
-  FIXTURE_MULTI_CONFIG_DIR,
   FIXTURE_DATA_DIR,
   FIXTURE_NOW,
   HEADLESS,
@@ -450,7 +449,7 @@ test.describe('clickability sweep', () => {
       const root = join(userDataDir, 'workspaces', ws);
       mkdirSync(join(root, 'state'), { recursive: true });
       mkdirSync(join(root, 'temp'), { recursive: true });
-      cpSync(ws === 'default' ? FIXTURE_MULTI_CONFIG_DIR : FIXTURE_CONFIG_DIR, join(root, 'config'), { recursive: true });
+      cpSync(FIXTURE_CONFIG_DIR, join(root, 'config'), { recursive: true });
       cpSync(FIXTURE_DATA_DIR, join(root, 'data'), { recursive: true });
     }
     writeFileSync(

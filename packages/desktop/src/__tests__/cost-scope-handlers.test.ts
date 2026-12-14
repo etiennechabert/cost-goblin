@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 import { DEFAULT_COST_SCOPE } from '@costgoblin/core';
 import { registerCostScopeHandlers } from '../main/handlers/cost-scope.js';
 import { resetElectronFakes, shell } from './helpers/electron-fake.js';
-import { at, configYaml, createHarness, FEBRUARY_READABLE_NOW_MS, gcpProviderYaml, list, num, queryStatements, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
+import { at, configYaml, createHarness, FEBRUARY_READABLE_NOW_MS, FIXTURE_GCP_PROVIDER, gcpProviderYaml, list, num, queryStatements, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
 /** The Cost Scope editor's IPC surface: seeding a missing config, validated
  *  saves (including the dangling-dimension guard), and the live preview —
@@ -188,14 +188,13 @@ describe('cost-scope:preview', () => {
     expect(num(at(none, 'scopedTotalCost'))).toBeCloseTo(num(at(none, 'unscopedTotalCost')), 6);
   });
 
-  it('previews every provider with data in the window, blanking columns a provider leaves empty', async () => {
+  it('blanks the columns a GCP source leaves empty', async () => {
     const h = await scopeApp({ config: 'multi', data: 'synthetic' });
+    await writeFile(h.ws.configPath, configYaml(gcpProviderYaml(FIXTURE_GCP_PROVIDER)));
     const result = await h.ipc.invoke('cost-scope:preview', scope([]), FEBRUARY);
-    const single = await scopeApp();
-    const aws = await single.ipc.invoke('cost-scope:preview', scope([]), FEBRUARY);
-    expect(num(at(result, 'sampleTotalRowCount'))).toBeGreaterThan(num(at(aws, 'sampleTotalRowCount')));
-    // GCP's FOCUS export has no x_Operation: those rows carry no operation.
-    expect(list(at(result, 'sampleRows')).some(r => at(r, 'operation') === '')).toBe(true);
+    expect(num(at(result, 'sampleTotalRowCount'))).toBeGreaterThan(0);
+    // GCP's FOCUS export has no x_Operation: its rows carry no operation.
+    expect(list(at(result, 'sampleRows')).every(r => at(r, 'operation') === '')).toBe(true);
   });
 
   // DuckDB keeps the short-description join under the sample's row listing,

@@ -4,7 +4,7 @@
  * A syncId addresses one (provider, tier) sync: `'{providerName}:{tier}'`
  * where tier is daily | hourly | cost-optimization. Legacy tier-only ids
  * ('default' | 'daily' | 'hourly' | 'cost-optimization') remain accepted and
- * resolve against the FIRST configured provider.
+ * resolve against the workspace's source.
  *
  * `state.syncStatuses` and the sync-worker map are ALWAYS keyed by the
  * normalized `${provider}:${tier}` — every read and write goes through
@@ -14,11 +14,13 @@
  * Pure (no Electron / no I/O) so it can be unit-tested directly.
  */
 
+import { SeveralSourcesError, workspaceSource } from '@costgoblin/core';
+
 export type SyncTier = 'daily' | 'hourly' | 'cost-optimization';
 
 export interface ParsedSyncId {
   /** Provider segment, or null for a legacy tier-only id (which resolves
-   *  against the first configured provider). */
+   *  against the workspace's source). */
   readonly providerName: string | null;
   readonly tier: SyncTier;
 }
@@ -45,16 +47,18 @@ export function syncStatusKey(providerName: string, tier: SyncTier): string {
 }
 
 /** Resolve an optional provider-name argument against the configured
- *  providers: undefined → first provider; otherwise exact name lookup.
+ *  providers: undefined → the workspace's source (a SeveralSourcesError in a
+ *  workspace that lists several); otherwise exact name lookup.
  *  Generic over the provider shape so pure tests can inject fakes. */
 export function resolveProvider<P extends { readonly name: string }>(
   providers: readonly P[],
   providerName?: string,
 ): P {
   if (providerName === undefined) {
-    const first = providers[0];
-    if (first === undefined) throw new Error('No provider configured');
-    return first;
+    const source = workspaceSource(providers);
+    if (source.kind === 'one') return source.provider;
+    if (source.kind === 'none') throw new Error('No provider configured');
+    throw new SeveralSourcesError(source.names);
   }
   const provider = providers.find(p => p.name === providerName);
   if (provider === undefined) throw new Error(`Unknown provider "${providerName}"`);
@@ -69,7 +73,7 @@ export interface ResolvedSyncId<P> {
 }
 
 /** Parse + normalize a syncId against the configured providers. Legacy ids
- *  resolve to the first provider; an unknown provider segment throws. */
+ *  resolve to the workspace's source; an unknown provider segment throws. */
 export function resolveSyncId<P extends { readonly name: string }>(
   syncId: string,
   providers: readonly P[],

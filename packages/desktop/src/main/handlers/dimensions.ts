@@ -63,12 +63,12 @@ const PREVIEW_COLUMNS: ReadonlySet<string> = new Set(
 export const TAG_SAMPLE_VALUE_LIMIT = 500;
 
 export function registerDimensionsHandlers(app: AppContext): void {
-  const { ctx, getConfig, getDimensions, getQueryDimensions, getQueryCostScope, getFirstProviderName, getQueryProviders, getOrgAccountsPath, getAccountReverseMap, getRegionMap, signatureForDimensions, invalidateDimensions, rollupStore, runQuery } = app;
+  const { ctx, getConfig, getDimensions, getQueryDimensions, getQueryCostScope, getSource, getQueryProviders, getOrgAccountsPath, getAccountReverseMap, getRegionMap, signatureForDimensions, invalidateDimensions, rollupStore, runQuery } = app;
 
   ipcMain.handle('dimensions:discover-tags', async (): Promise<{ tags: { key: string; sampleValues: string[]; rowCount: number; distinctCount: number; coveragePct: number }[]; samplePeriod: string }> => {
-    const config = await getConfig();
-    const provider = config.providers[0];
-    if (provider === undefined) return { tags: [], samplePeriod: '' };
+    await getConfig();
+    const provider = await getSource();
+    if (provider === null) return { tags: [], samplePeriod: '' };
 
     const fs = await import('node:fs/promises');
     const path = await import('node:path');
@@ -155,13 +155,12 @@ export function registerDimensionsHandlers(app: AppContext): void {
     const empty: ColumnValuesPreview = { values: [], distinctCount: 0, period: '', stripIssues: NO_STRIP_ISSUES };
     if (!PREVIEW_COLUMNS.has(field)) return empty;
 
-    const providers = await getQueryProviders('daily');
-    const firstProvider = providers[0];
-    if (firstProvider === undefined) return empty;
+    const [spec] = await getQueryProviders('daily');
+    if (spec === undefined) return empty;
 
     const fs = await import('node:fs/promises');
     const path = await import('node:path');
-    const rawDir = path.join(ctx.dataDir, String(firstProvider.name), 'raw');
+    const rawDir = path.join(ctx.dataDir, String(spec.name), 'raw');
     let dirs: string[] = [];
     try {
       dirs = (await fs.readdir(rawDir)).filter(d => /^daily-\d{4}-(0[1-9]|1[0-2])$/.test(d)).sort((a, b) => a.localeCompare(b));
@@ -192,7 +191,7 @@ export function registerDimensionsHandlers(app: AppContext): void {
     const source = buildSource({
       dataDir: ctx.dataDir, tier: 'daily', dimensions,
       orgAccountsPath,
-      providers: [{ name: firstProvider.name, type: firstProvider.type, periods: [period], convertTo: firstProvider.convertTo }],
+      providers: [{ name: spec.name, type: spec.type, periods: [period], convertTo: spec.convertTo }],
       costMetric: 'billed',
       marketplaceAttribution: costScope.marketplaceAttribution,
     });
@@ -255,13 +254,12 @@ export function registerDimensionsHandlers(app: AppContext): void {
     // the probe SQL, which runs in the main process's DuckDB.
     const dims = parseDimensionsPayload(candidate);
     const current = rollupStore.getStats();
-    const providers = await getQueryProviders('daily');
-    const firstProvider = providers[0];
-    if (firstProvider === undefined) return emptyRollupEstimate(current);
+    const [spec] = await getQueryProviders('daily');
+    if (spec === undefined) return emptyRollupEstimate(current);
 
     const fs = await import('node:fs/promises');
     const path = await import('node:path');
-    const rawDir = path.join(ctx.dataDir, String(firstProvider.name), 'raw');
+    const rawDir = path.join(ctx.dataDir, String(spec.name), 'raw');
     let dirs: string[] = [];
     try {
       dirs = (await fs.readdir(rawDir)).filter(d => /^daily-\d{4}-(0[1-9]|1[0-2])$/.test(d)).sort((a, b) => a.localeCompare(b));
@@ -276,11 +274,11 @@ export function registerDimensionsHandlers(app: AppContext): void {
     const costScope = await getQueryCostScope();
     const orgAccountsPath = await getOrgAccountsPath();
     const accountReverseMap = await getAccountReverseMap();
-    // Probe the first provider only — its latest month was listed above, and
-    // the rollup this estimates is itself bound to the first provider.
+    // Probe the workspace's source, whose latest month was listed above and
+    // whose files the rollup this estimates is built from.
     const sql = buildGrainProbeQuery(period, grainColumns, {
       dataDir: ctx.dataDir, dimensions: dims, orgAccountsPath, accountReverseMap, costScope,
-      providers: [firstProvider],
+      providers: [spec],
     });
     const rows = await runQuery(sql);
     const row = rows[0];
@@ -301,7 +299,7 @@ export function registerDimensionsHandlers(app: AppContext): void {
     // against (same signatureForDimensions path getRollupShape uses). When they
     // match, `current` is the real size of this grain, not an estimate.
     const builtSignature = rollupStore.getBuiltSignature();
-    const candidateSignature = await signatureForDimensions(dims, firstProvider.type);
+    const candidateSignature = await signatureForDimensions(dims, spec.type);
     const currentMatchesCandidate = current !== null && builtSignature !== null && builtSignature === candidateSignature;
 
     return computeRollupEstimate({
@@ -323,7 +321,7 @@ export function registerDimensionsHandlers(app: AppContext): void {
     const tag = config.tags.find(t => t.tagName === tagName);
     if (tag === undefined) return [];
 
-    const provider = await getFirstProviderName();
+    const provider = (await getSource())?.name ?? null;
     if (provider === null) return [];
 
     const fs = await import('node:fs/promises');

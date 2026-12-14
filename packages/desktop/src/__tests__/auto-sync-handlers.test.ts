@@ -147,13 +147,18 @@ describe('scheduler start / stop', () => {
 });
 
 describe('scheduler deps', () => {
-  it('carry the app clock, the sync log and every configured provider', async () => {
-    const h = await autoSyncApp();
+  it('carry the app clock, the sync log and the workspace source', async () => {
+    const h = await autoSyncApp('single');
     const deps = await schedulerDeps(h);
     expect(deps.now()).toBe(FIXTURE_NOW_MS);
     expect(deps.onLog).toBe(recordSyncLog);
     expect(await deps.getPrefsPath()).toBe(prefsFile(h));
-    expect((await deps.getConfig()).providers.map(p => p.name)).toEqual([AWS, GCP]);
+    expect((await deps.getConfig()).providers.map(p => p.name)).toEqual([AWS]);
+  });
+
+  it('give the scheduler nothing to sync or prune in a workspace that lists several sources', async () => {
+    const deps = await schedulerDeps(await autoSyncApp());
+    expect((await deps.getConfig()).providers).toEqual([]);
   });
 
   it('getInventory lists a provider\'s tier and keeps only what the scheduler needs', async () => {
@@ -185,8 +190,8 @@ describe('scheduler deps', () => {
     await expect(deps.getInventory('gone', 'daily')).rejects.toThrow('Unknown provider "gone"');
   });
 
-  it('syncPeriods tracks progress and completion, then re-rolls the first provider\'s daily months', async () => {
-    const h = await autoSyncApp();
+  it('syncPeriods tracks progress and completion, then re-rolls the source\'s daily months', async () => {
+    const h = await autoSyncApp('single');
     const { maintain, warmup } = stubMaintenance(h);
     const deps = await schedulerDeps(h);
     const seen: unknown[] = [];
@@ -259,8 +264,8 @@ describe('scheduler deps', () => {
     expect(await deps.getLocalPeriods(GCP, 'hourly')).toEqual([]);
   });
 
-  it('deletePeriods prunes and cascades only the first provider\'s daily months into the rollup', async () => {
-    const h = await autoSyncApp();
+  it('deletePeriods prunes and cascades only the source\'s daily months into the rollup', async () => {
+    const h = await autoSyncApp('single');
     const { maintain } = stubMaintenance(h);
     const deletePeriod = vi.spyOn(h.app.rollupStore, 'deletePeriod');
     const deps = await schedulerDeps(h);
@@ -274,9 +279,7 @@ describe('scheduler deps', () => {
     expect(maintain).toHaveBeenCalledWith(['2026-02']);
 
     await deps.deletePeriods(AWS, ['2026-02'], 'hourly');
-    await deps.deletePeriods(GCP, ['2026-01'], 'daily');
     expect(await exists(raw(AWS, 'hourly-2026-02'))).toBe(false);
-    expect(await exists(raw(GCP, 'daily-2026-01'))).toBe(false);
     expect(deletePeriod).toHaveBeenCalledTimes(1);
     expect(maintain).toHaveBeenCalledTimes(1);
   });
