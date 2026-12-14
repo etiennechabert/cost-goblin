@@ -16,6 +16,7 @@ import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CustomView } from '../views/custom-view.js';
+import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import { setReducedMotion } from './setup.js';
 import { pinDate } from './helpers/pin-date.js';
 
@@ -366,6 +367,34 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
       expect([...new Set(api.dailyCalls.map(c => c.origin))].sort()).toEqual(['widget:burndown', 'widget:burndown/forecast', 'widget:burndown/prev']);
     });
     expect(new Set(api.dailyCalls.map(c => String(c.groupBy)))).toEqual(new Set(['service']));
+  });
+
+  it('shows a widget whose plugin is off as a notice, and reads nothing for it, not even while the plugins are read', async () => {
+    const api = new ViewApi();
+    api.pluginChoices = { forecast: false };
+    // The plugins are answered only once Dashboards' own widget has queried:
+    // that one doesn't wait for them, the burndown does.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = api.getPlugins.bind(api);
+    vi.spyOn(api, 'getPlugins').mockImplementation(async () => { await held; return read(); });
+    render(
+      <PaletteProvider>
+        <CostApiProvider value={api}>
+          <WorkspaceCapabilitiesProvider>
+            <CustomView spec={view([
+              { id: 'bars', type: 'stackedBar', size: 'full', groupBy: asDimensionId('service') },
+              { id: 'pacing', type: 'burndown', size: 'large', title: 'Pacing' },
+            ])} />
+          </WorkspaceCapabilitiesProvider>
+        </CostApiProvider>
+      </PaletteProvider>,
+    );
+    await waitFor(() => { expect(api.dailyCalls.length).toBeGreaterThan(0); });
+    release();
+    expect(await screen.findByText('Plugin off. The Forecast plugin is off. Turn it on in Settings › Plugins.')).toBeDefined();
+    expect(api.dailyCalls.filter(c => c.origin?.startsWith('widget:burndown') === true)).toEqual([]);
+    expect(api.forecastCalls).toEqual([]);
   });
 
   it('hands the burndown the calendar period picked with This month, until another range is picked', async () => {

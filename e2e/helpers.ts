@@ -601,6 +601,7 @@ const SETTINGS_ITEMS: Record<string, string> = {
   'Import': 'Import',
   'Performance': 'Performance',
   'Workspaces': 'Workspaces',
+  'Plugins': 'Plugins',
 };
 const NAV_ALIASES: Record<string, string> = { Views: 'Views Editor' };
 // Both top-bar <nav> elements have aria-labels — scope direct-nav lookups
@@ -613,6 +614,11 @@ const NAV_SIDE: Record<string, 'left' | 'right'> = {
   Digest: 'left', Trends: 'left', Findings: 'left', Commitments: 'left', Tags: 'left', Explorer: 'left',
   Dashboards: 'left', Home: 'left',
 };
+
+/** The top bar's button for an analysis page, whether or not it is there. */
+export function analysisNavButton(page: Page, name: string): ReturnType<Page['getByRole']> {
+  return topNav(page, 'left').getByRole('button', { name, exact: false });
+}
 
 function topNav(page: Page, side: 'left' | 'right'): ReturnType<Page['getByRole']> {
   return page.getByRole('navigation', { name: side === 'left' ? LEFT_NAV_LABEL : RIGHT_NAV_LABEL });

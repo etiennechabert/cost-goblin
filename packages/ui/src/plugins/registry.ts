@@ -1,10 +1,11 @@
-import { createElement } from 'react';
+import { createElement, Fragment, type ReactNode } from 'react';
 import { baselinesPage } from './baselines/page.js';
 import { budgetsPage } from './budgets/page.js';
 import { commitmentsPage } from './commitments/page.js';
 import { digestPage } from './digest/page.js';
 import { explorerPage } from './explorer/page.js';
 import { findingsPage } from './findings/page.js';
+import { isPluginOffered, useWorkspaceCapabilities, type CapabilityState } from './capabilities.js';
 import { PageGate } from './page-gate.js';
 import type { PageDefinition, PageShellProps } from './page.js';
 import { tagsPage } from './tags/page.js';
@@ -69,4 +70,20 @@ export function analysisPage(id: PageId): AnalysisPage {
  *  open page. */
 export function renderAnalysisPage<K extends PageId>(view: AnalysisViewOf<K>, shell: PageShellProps): React.JSX.Element {
   return createElement(PageGate<PageStates[K]>, { page: REGISTRY[view.id], host: { ...shell, state: view.state } });
+}
+
+/** The analysis pages whose plugin is offered in this workspace, in the top
+ *  bar's order: what the nav and the command palette list. */
+export function shownAnalysisPages(state: CapabilityState): readonly AnalysisPage[] {
+  return ANALYSIS_PAGES.filter(page => isPluginOffered(state, page.plugin));
+}
+
+export function useShownAnalysisPages(): readonly AnalysisPage[] {
+  return shownAnalysisPages(useWorkspaceCapabilities());
+}
+
+/** Renders `children` with the shown pages, for a shell that reads them
+ *  above the capabilities provider it mounts. */
+export function ShownAnalysisPages({ children }: Readonly<{ children: (pages: readonly AnalysisPage[]) => ReactNode }>) {
+  return createElement(Fragment, null, children(useShownAnalysisPages()));
 }

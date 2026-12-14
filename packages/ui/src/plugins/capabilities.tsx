@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { unmetRequirement, workspaceCapabilities, type Requirement, type WorkspaceCapabilities } from '@costgoblin/core/browser';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PLUGINS, unmetRequirement, workspaceCapabilities, type PluginId, type PluginStatuses, type Requirement, type WorkspaceCapabilities } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
 
 /** What the shell knows of the workspace's sources. `ungated` outside a
@@ -15,11 +15,19 @@ export type CapabilityState =
        *  workspace made before workspaces held one source: the shell shows
        *  nothing of it until the user recreates it (`SeveralSourcesGate`). */
       readonly sourceNames: readonly string[];
+      /** Which plugins run here (plugins.yaml read against the source), or
+       *  null when the file could not be read: then only what the source
+       *  can't serve is held back, and Settings › Plugins says why. */
+      readonly plugins: PluginStatuses | null;
     };
 
 const UNGATED: CapabilityState = { status: 'ungated' };
 
 const CapabilityContext = createContext<CapabilityState>(UNGATED);
+
+/** Hands the provider the statuses a plugin switch answered, so the nav, the
+ *  widget catalog and the pages follow it without a re-read. */
+const PluginStatusesUpdate = createContext<(statuses: PluginStatuses) => void>(() => undefined);
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, i) => b[i] === item);
@@ -31,18 +39,31 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 export function WorkspaceCapabilitiesProvider({ revision = '', children }: Readonly<{ revision?: string; children: ReactNode }>) {
   const api = useCostApi();
   const [state, setState] = useState<CapabilityState>({ status: 'loading' });
+  // Counts the statuses switches handed in, so a read that began before one
+  // doesn't put back the statuses it replaced.
+  const switches = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
-    api.getConfig().then((config) => {
+    const switchesBefore = switches.current;
+    // A plugins.yaml that doesn't load gates nothing by choice: the pages
+    // still show, and Settings › Plugins reports the file.
+    const plugins = api.getPlugins().catch(() => null);
+    Promise.all([api.getConfig(), plugins]).then(([config, read]) => {
       if (cancelled) return;
       const next = workspaceCapabilities(config.providers.map(p => p.type));
       const names = config.providers.map(p => String(p.name));
-      // The same sources keep the same state, so a re-read that changes
-      // nothing renders nothing again.
-      setState(prev => (prev.status === 'ready' && sameList(prev.capabilities.sources, next.sources) && sameList(prev.sourceNames, names)
-        ? prev
-        : { status: 'ready', capabilities: next, sourceNames: names }));
+      setState((prev) => {
+        const statuses = prev.status === 'ready' && switches.current !== switchesBefore ? prev.plugins : read;
+        // The same sources and plugins keep the same state, so a re-read
+        // that changes nothing renders nothing again.
+        return prev.status === 'ready'
+          && sameList(prev.capabilities.sources, next.sources)
+          && sameList(prev.sourceNames, names)
+          && samePlugins(prev.plugins, statuses)
+          ? prev
+          : { status: 'ready', capabilities: next, sourceNames: names, plugins: statuses };
+      });
     }).catch(() => {
       // A config that doesn't load holds nothing back: the pages say why.
       if (!cancelled) setState(prev => (prev.status === 'ready' ? prev : UNGATED));
@@ -50,7 +71,25 @@ export function WorkspaceCapabilitiesProvider({ revision = '', children }: Reado
     return () => { cancelled = true; };
   }, [api, revision]);
 
-  return <CapabilityContext.Provider value={state}>{children}</CapabilityContext.Provider>;
+  const updatePlugins = useCallback((statuses: PluginStatuses) => {
+    switches.current += 1;
+    setState(prev => (prev.status === 'ready' && !samePlugins(prev.plugins, statuses) ? { ...prev, plugins: statuses } : prev));
+  }, []);
+
+  return (
+    <PluginStatusesUpdate.Provider value={updatePlugins}>
+      <CapabilityContext.Provider value={state}>{children}</CapabilityContext.Provider>
+    </PluginStatusesUpdate.Provider>
+  );
+}
+
+function samePlugins(a: PluginStatuses | null, b: PluginStatuses | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** What Settings › Plugins calls with the statuses a switch answered. */
+export function usePluginStatusesUpdate(): (statuses: PluginStatuses) => void {
+  return useContext(PluginStatusesUpdate);
 }
 
 export function useWorkspaceCapabilities(): CapabilityState {
@@ -73,4 +112,56 @@ export function checkRequirement(state: CapabilityState, requirement: Requiremen
 
 export function useRequirement(requirement: Requirement | undefined): RequirementCheck {
   return checkRequirement(useWorkspaceCapabilities(), requirement);
+}
+
+/** Whether a plugin's parts show: `on` (also outside a shell, and while
+ *  plugins.yaml can't be read, for a plugin the source serves; and at once
+ *  for a plugin that is always on and needs nothing), `loading` until the
+ *  sources are known, `unmet` when the source can't serve it, and `off` when
+ *  the user turned it off or a plugin it needs is off (`blockedBy`). */
+export type PluginCheck =
+  | { readonly status: 'loading' }
+  | { readonly status: 'on' }
+  | { readonly status: 'unmet'; readonly reason: string }
+  | { readonly status: 'off'; readonly blockedBy: PluginId | null };
+
+export function checkPlugin(state: CapabilityState, plugin: PluginId): PluginCheck {
+  if (state.status === 'ungated') return { status: 'on' };
+  if (state.status === 'loading') {
+    // Nothing the sources or plugins.yaml say can turn such a plugin off, so
+    // its parts (Dashboards' widgets) don't wait for them.
+    const { alwaysOn, requires } = PLUGINS[plugin];
+    return alwaysOn === true && requires === undefined ? { status: 'on' } : { status: 'loading' };
+  }
+  if (state.plugins === null) {
+    const reason = unmetRequirement(PLUGINS[plugin].requires, state.capabilities);
+    return reason === null ? { status: 'on' } : { status: 'unmet', reason };
+  }
+  const status = state.plugins[plugin];
+  switch (status.status) {
+    case 'on': return { status: 'on' };
+    case 'unavailable': return { status: 'unmet', reason: status.reason };
+    case 'off': return { status: 'off', blockedBy: null };
+    case 'blocked': return { status: 'off', blockedBy: status.by };
+  }
+}
+
+export function usePlugin(plugin: PluginId): PluginCheck {
+  return checkPlugin(useWorkspaceCapabilities(), plugin);
+}
+
+/** Whether a plugin's entry points (a nav button, a palette entry, a widget
+ *  type in the editor) are offered. While the sources are read every one is:
+ *  most plugins are on, and hiding them first would make the nav jump in. */
+export function isPluginOffered(state: CapabilityState, plugin: PluginId): boolean {
+  const check = checkPlugin(state, plugin);
+  return check.status === 'on' || check.status === 'loading';
+}
+
+/** The line a part of a plugin that is off shows in its place. */
+export function pluginOffReason(plugin: PluginId, blockedBy: PluginId | null): string {
+  const { label } = PLUGINS[plugin];
+  return blockedBy === null
+    ? `The ${label} plugin is off. Turn it on in Settings › Plugins.`
+    : `The ${label} plugin needs ${PLUGINS[blockedBy].label}, which is off. Turn it on in Settings › Plugins.`;
 }

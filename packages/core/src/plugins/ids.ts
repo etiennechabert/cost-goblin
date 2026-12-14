@@ -14,7 +14,6 @@ export const PLUGIN_IDS = [
   'commitments',
   'findings',
   'ai-assistant',
-  'sharing',
 ] as const;
 
 export type PluginId = (typeof PLUGIN_IDS)[number];

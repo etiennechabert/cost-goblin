@@ -4,6 +4,7 @@ import type {
   CostGoblinConfig,
   CostScopeConfig,
   DimensionsConfig,
+  PluginStatuses,
   ProviderSourceSpec,
 } from '@costgoblin/core';
 
@@ -35,6 +36,9 @@ export interface McpContext {
    *  months themselves and a range reads the months it touches only (see
    *  `periodsForRange` in core). */
   readonly getQueryProviders?: (tier: 'daily' | 'hourly') => Promise<readonly ProviderSourceSpec[]>;
+  /** Which plugins run in the workspace. A new MCP session lists the tools of
+   *  those that are on; without it (or when it rejects) every tool is listed. */
+  readonly getPluginStatuses?: () => Promise<PluginStatuses>;
   readonly materializedBase: { getSource(dateRange: { readonly start: string; readonly end: string }, tier: string): string | undefined };
   readonly warmup: () => Promise<void>;
   /** The host app's clock: default date ranges and the data-lag figure anchor

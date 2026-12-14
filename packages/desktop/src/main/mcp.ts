@@ -6,6 +6,7 @@ import type { McpContext, McpHttpServer } from '@costgoblin/mcp';
 import { createDuckDBClient } from './duckdb-client.js';
 import type { DuckDBClient } from './duckdb-client.js';
 import { readBudgets } from './handlers/budgets.js';
+import { readPluginStatuses } from './handlers/plugin-statuses.js';
 import type { AppContext } from './handlers/context.js';
 import { prepareMcpSandbox, sandboxedQueryFns } from './mcp-sandbox.js';
 import { loadOrCreateMcpToken, regenerateMcpToken as rotateTokenFile } from './mcp-token.js';
@@ -37,6 +38,7 @@ export function adaptAppContext(app: AppContext, mcpDb: DuckDBClient): McpContex
     getAccountReverseMap: () => app.getAccountReverseMap(),
     getOrgAccountsPath: () => app.getOrgAccountsPath(),
     getQueryProviders: (tier) => app.getQueryProviders(tier),
+    getPluginStatuses: () => readPluginStatuses(app),
     // The rollup is daily/dashboard-shaped; MCP queries are arbitrary SQL, so
     // they always read raw. (McpContext wants a structural getSource provider.)
     materializedBase: { getSource: () => undefined },

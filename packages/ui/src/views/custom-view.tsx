@@ -5,6 +5,7 @@ import {
   asTagValue,
   isPeriodGranularity,
   previousPeriodRange,
+  widgetPlugin,
 } from '@costgoblin/core/browser';
 import { resolveZoomDrag, shouldAutoSwitchToHourly } from '../lib/drag-select.js';
 import { useHourlyConfigured } from '../hooks/use-hourly-configured.js';
@@ -47,7 +48,7 @@ import { DateRangePicker } from '../components/date-range-picker.js';
 import type { DateRange, Granularity } from '../components/date-range-picker.js';
 import { WIDGET_REGISTRY } from '../widgets/registry.js';
 import { WIDGETS } from '../plugins/dashboards/widget-registry.js';
-import { checkRequirement, useWorkspaceCapabilities } from '../plugins/capabilities.js';
+import { checkPlugin, checkRequirement, pluginOffReason, useWorkspaceCapabilities } from '../plugins/capabilities.js';
 import { WidgetUnavailableNotice } from '../components/source-unavailable.js';
 import { widgetFlex } from '../widgets/widget.js';
 import { withEnabledGroupBys } from '../widgets/enabled-group-by.js';
@@ -387,10 +388,12 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
             <div key={row.widgets.map(w => w.id).join('-')} className="flex flex-wrap gap-4 items-stretch min-w-0">
               {row.widgets.map((w, colIdx) => {
                 const Renderer = WIDGET_REGISTRY[w.type];
-                // A widget the workspace's source can't serve fires no query:
-                // its place says why instead. One that requires something
-                // waits, empty, until the sources are known.
-                const check = checkRequirement(capabilities, WIDGETS[w.type].requires);
+                // A widget the workspace's source can't serve, or whose plugin
+                // is off, fires no query: its place says why instead. One that
+                // requires something, or whose plugin can be turned off, waits,
+                // empty, until the sources and plugins are known.
+                const plugin = checkPlugin(capabilities, widgetPlugin(w.type));
+                const check = plugin.status === 'on' ? checkRequirement(capabilities, WIDGETS[w.type].requires) : plugin;
                 return (
                   <LazyWidgetSlot
                     key={w.id}
@@ -403,6 +406,7 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
                     {reRolling && <UpdatingBadge />}
                     {check.status === 'loading' && <div aria-hidden="true" style={{ minHeight: placeholderMinHeight(w.type) }} />}
                     {check.status === 'unmet' && <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} reason={check.reason} />}
+                    {check.status === 'off' && <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} lead="Plugin off." reason={pluginOffReason(widgetPlugin(w.type), check.blockedBy)} />}
                     {check.status === 'met' && (
                       <Renderer
                         spec={w}

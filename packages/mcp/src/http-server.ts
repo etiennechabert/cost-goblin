@@ -112,7 +112,10 @@ export async function createMcpHttpServer(ctx: McpContext, options: McpHttpServe
       // results are untrusted billing/config data (#602).
       { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
     );
-    registerTools(mcpServer, ctx);
+    // Read per session, so a plugin switched in Settings › Plugins shows in
+    // the next session's tool list without a restart.
+    const plugins = ctx.getPluginStatuses === undefined ? null : await ctx.getPluginStatuses().catch(() => null);
+    registerTools(mcpServer, ctx, plugins);
     await mcpServer.connect(transport);
   }
 

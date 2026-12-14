@@ -222,8 +222,9 @@ export function digestCoverage(providers: readonly ProviderPeriods[], cutoff: Da
   };
 }
 
-/** Told what a scan after a sync found, and the currency its amounts are in. */
-type FoundListener = (fresh: readonly DigestUnusualSpend[], status: DigestStatus, currency: WorkspaceCurrency) => void;
+/** Told what a scan after a sync found, and the currency its amounts are in.
+ *  The scan waits for it. */
+type FoundListener = (fresh: readonly DigestUnusualSpend[], status: DigestStatus, currency: WorkspaceCurrency) => Promise<void>;
 
 interface ScanContext {
   readonly dimensions: DimensionsConfig;
@@ -500,7 +501,15 @@ export class DigestStore {
     if (fresh.length > 0) {
       const status = this.emit(state);
       const currency = workspaceCurrencyOf(ctx.providers);
-      for (const listener of this.foundListeners) listener(fresh, status, currency);
+      for (const listener of this.foundListeners) {
+        // What was found is already remembered: a listener that fails
+        // fails no scan.
+        try {
+          await listener(fresh, status, currency);
+        } catch (err: unknown) {
+          logger.warn(`digest: a listener failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
     }
     return fresh;
   }

@@ -27,7 +27,7 @@ function withSources(providers: readonly ProviderConfig[] | null): MockCostApi {
   return api;
 }
 
-function renderPage(id: 'commitments' | 'savings', api: MockCostApi, shell = true) {
+function renderPage(id: 'commitments' | 'savings' | 'budgets', api: MockCostApi, shell = true) {
   const page = renderAnalysisPage<PageId>({ page: 'plugin', id }, SHELL);
   return render(
     <CostApiProvider value={api}>
@@ -102,5 +102,20 @@ describe('a page the workspace\'s source cannot serve', () => {
     vi.spyOn(api, 'getConfig').mockRejectedValue(new Error('No config found'));
     renderPage('savings', api);
     expect(await screen.findByText('AWS cost optimization recommendations')).toBeDefined();
+  });
+});
+
+describe('a page whose plugin is off', () => {
+  pinDate('2026-03-20T12:00:00Z');
+
+  it('shows the panel that says how to turn it back on, and reads nothing', async () => {
+    const api = new MockCostApi();
+    api.pluginChoices = { forecast: false };
+    const status = vi.spyOn(api, 'queryBudgetStatus');
+    renderPage('budgets', api);
+    const panel = await screen.findByRole('region', { name: 'Budgets is not available' });
+    expect(panel.textContent).toContain('This plugin is off');
+    expect(panel.textContent).toContain('The Budgets plugin needs Forecast, which is off. Turn it on in Settings › Plugins.');
+    expect(status).not.toHaveBeenCalled();
   });
 });

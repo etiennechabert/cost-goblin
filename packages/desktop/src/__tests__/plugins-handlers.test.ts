@@ -53,9 +53,9 @@ describe('plugins:get and plugins:set', () => {
     await Promise.all([
       h.ipc.invoke('plugins:set', 'trends', false),
       h.ipc.invoke('plugins:set', 'digest', false),
-      h.ipc.invoke('plugins:set', 'ai-assistant', true),
+      h.ipc.invoke('plugins:set', 'explorer', false),
     ]);
-    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { trends: false, digest: false, 'ai-assistant': true } });
+    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { explorer: false, trends: false, digest: false } });
   });
 
   it('refuses a plugin the source cannot serve, one that is always on, and what is not a plugin or a switch', async () => {
@@ -82,6 +82,20 @@ describe('plugins:get and plugins:set', () => {
     await writeFile(pluginsFile(h), 'plugins:\n  later-plugin: false\n');
     await h.ipc.invoke('plugins:set', 'trends', false);
     expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { trends: false, 'later-plugin': false } });
+  });
+
+  it('reads and sets the AI assistant through the MCP server\'s own opt-in, never plugins.yaml', async () => {
+    const h = await pluginsApp();
+    const prefs = join(h.ws.stateDir, 'ui-preferences.json');
+    await writeFile(prefs, JSON.stringify({ mcp: { enabled: true } }));
+    // A stale entry in plugins.yaml is not what decides, and a switch drops it.
+    await writeFile(pluginsFile(h), 'plugins:\n  ai-assistant: false\n');
+    expect(await h.ipc.invoke('plugins:get')).toMatchObject({ 'ai-assistant': { status: 'on' } });
+
+    expect(await h.ipc.invoke('plugins:set', 'ai-assistant', false)).toMatchObject({ 'ai-assistant': { status: 'off' } });
+    expect(JSON.parse(await readFile(prefs, 'utf-8'))).toMatchObject({ mcp: { enabled: false } });
+    await h.ipc.invoke('plugins:set', 'trends', false);
+    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { trends: false } });
   });
 
   it('rejects on a plugins.yaml that does not load, and does not write over it', async () => {

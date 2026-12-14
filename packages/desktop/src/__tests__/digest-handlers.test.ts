@@ -270,6 +270,22 @@ describe('the scan after a sync', () => {
     expect(await h.ipc.invoke('digest:set-notifications', 'yes')).toEqual({ notificationsEnabled: false, unseen: 0 });
   });
 
+  it('notifies nothing while the Digest plugin is off, and does once it is back on', async () => {
+    const h = await harness();
+    const plugins = join(h.ws.configDir, 'plugins.yaml');
+    await writeFile(plugins, 'plugins:\n  digest: false\n');
+    await addSpike(h);
+    const fresh = await h.app.digestStore.scan();
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(shownNotifications).toEqual([]);
+    expect(await h.ipc.invoke('digest:status')).toEqual({ notificationsEnabled: true, unseen: fresh.length });
+
+    await writeFile(plugins, 'plugins:\n  digest: true\n');
+    await addLineItem(h, { day: '2026-02-26', service: 'Another Spike Service', cost: SPIKE_COST, file: 'another-spike' });
+    expect((await h.app.digestStore.scan()).length).toBeGreaterThan(0);
+    expect(shownNotifications).toHaveLength(1);
+  });
+
   it('shows nothing where no notification can be shown or the window is hidden', async () => {
     const h = await harness();
     await addSpike(h);

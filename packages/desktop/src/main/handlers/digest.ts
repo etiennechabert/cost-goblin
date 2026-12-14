@@ -3,6 +3,7 @@ import { addDays, asDateString, digestNotificationText, isDateString, isDigestGr
 import type { DigestEvent, DigestParams, DigestResult, DigestStatus, DigestUnusualSpend, WorkspaceCurrency } from '@costgoblin/core';
 import { DIGEST_EVENT } from '@costgoblin/core/api';
 import type { AppContext } from './context.js';
+import { readPluginStatuses } from './plugin-statuses.js';
 import { originStore } from '../query-log.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,8 +69,13 @@ export function registerDigestHandlers(app: AppContext): void {
   const store = app.digestStore;
 
   store.onStatusChanged((status) => { broadcast({ type: 'status', status }); });
-  store.onFound((fresh, status, currency) => {
-    if (status.notificationsEnabled) notify(fresh, currency);
+  store.onFound(async (fresh, status, currency) => {
+    if (!status.notificationsEnabled) return;
+    // A Digest turned off in Settings › Plugins sends no notification. A
+    // plugins.yaml or config that doesn't load holds nothing back, as in the
+    // shell.
+    const on = await readPluginStatuses(app).then(plugins => plugins.digest.status === 'on', () => true);
+    if (on) notify(fresh, currency);
   });
 
   ipcMain.handle('digest:get', (_event, raw: unknown): Promise<DigestResult> => {
