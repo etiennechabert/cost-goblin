@@ -274,8 +274,8 @@ export function registerDimensionsHandlers(app: AppContext): void {
     const costScope = await getQueryCostScope();
     const orgAccountsPath = await getOrgAccountsPath();
     const accountReverseMap = await getAccountReverseMap();
-    // Probe the first provider only — its latest month was listed above, and
-    // the rollup this estimates is itself bound to the first provider.
+    // Probe the workspace's source, whose latest month was listed above and
+    // whose files the rollup this estimates is built from.
     const sql = buildGrainProbeQuery(period, grainColumns, {
       dataDir: ctx.dataDir, dimensions: dims, orgAccountsPath, accountReverseMap, costScope,
       providers: [spec],

@@ -418,8 +418,11 @@ describe('data:sync-periods', () => {
     await expect(h.ipc.invoke('data:sync-periods', DAILY_FILES, `${FIXTURE_GCP_PROVIDER}:daily`)).rejects.toThrow(SeveralSourcesError);
     await expect(h.ipc.invoke('data:sync-periods', DAILY_FILES)).rejects.toThrow(SeveralSourcesError);
     expect(h.sync.syncPeriods).not.toHaveBeenCalled();
-    // The shell's tier-only status polls name no source there: idle.
+    // The shell's tier-only status polls name no source there: idle, and
+    // nothing to cancel.
     expect(await h.ipc.invoke('sync:status', 'daily')).toEqual({ status: 'idle', lastSync: null });
+    await expect(h.ipc.invoke('data:cancel-sync', 'daily')).resolves.toBeUndefined();
+    expect(h.sync.cancelSync).not.toHaveBeenCalled();
   });
 
   it('traces a sync as a transaction of its own, with what it downloaded', async () => {

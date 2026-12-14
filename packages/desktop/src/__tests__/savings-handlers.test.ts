@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sqlEscapeString } from '@costgoblin/core';
+import { SeveralSourcesError, sqlEscapeString } from '@costgoblin/core';
 import { registerQueryHandlers } from '../main/handlers/query.js';
 import { at, createHarness, FIXTURE_AWS_PROVIDER, list, num, str, type Harness } from './helpers/ipc-harness.js';
 
@@ -18,8 +18,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
-async function savingsApp(): Promise<Harness> {
-  const h = await createHarness({ data: 'none' });
+async function savingsApp(config: 'single' | 'multi' = 'single'): Promise<Harness> {
+  const h = await createHarness({ config, data: 'none' });
   registerQueryHandlers(h.app);
   harnesses.push(h);
   return h;
@@ -107,6 +107,12 @@ function ids(result: unknown): string[] {
 }
 
 describe('query:savings', () => {
+  it('says why it has none in a workspace that lists several sources', async () => {
+    const h = await savingsApp('multi');
+    await expect(h.ipc.invoke('query:savings')).rejects.toThrow(SeveralSourcesError);
+    expect(h.db.statements).toEqual([]);
+  });
+
   it('reads only the latest snapshot: a recommendation missing from it is gone', async () => {
     const h = await savingsApp();
     await writeSnapshot(h, 'cost-opt-2026-10-12', OCT_12);

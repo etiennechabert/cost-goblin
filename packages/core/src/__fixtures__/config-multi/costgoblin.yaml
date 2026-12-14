@@ -1,5 +1,7 @@
-# Mixed AWS + GCP workspace, for the e2e that has to prove the app boots and
-# queries with both provider arms configured at once.
+# A workspace that lists two sources (AWS + GCP), as one made before a
+# workspace held one source can. The desktop tests use it to prove that such
+# a workspace is read by nothing (no query, sync or rollup), and that the
+# handlers taking a provider by name still find each of the two.
 #
 # Kept SEPARATE from ../config/costgoblin.yaml on purpose. That file is the
 # single-provider baseline a dozen suites assert exact totals against; adding a

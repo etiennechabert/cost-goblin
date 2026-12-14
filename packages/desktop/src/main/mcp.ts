@@ -1,6 +1,6 @@
 import { app as electronApp } from 'electron';
 import { join } from 'node:path';
-import { logger } from '@costgoblin/core';
+import { logger, SeveralSourcesError, workspaceSource } from '@costgoblin/core';
 import { createMcpHttpServer } from '@costgoblin/mcp';
 import type { McpContext, McpHttpServer } from '@costgoblin/mcp';
 import { createDuckDBClient } from './duckdb-client.js';
@@ -12,14 +12,23 @@ import { loadOrCreateMcpToken, regenerateMcpToken as rotateTokenFile } from './m
 
 /** MCP tools run SQL an AI client controls, so every MCP query goes to the
  *  dedicated sandboxed instance (`mcpDb`), never the app's shared one. */
-function adaptAppContext(app: AppContext, mcpDb: DuckDBClient): McpContext {
+export function adaptAppContext(app: AppContext, mcpDb: DuckDBClient): McpContext {
   const { runQuery, runPreparedQuery } = sandboxedQueryFns(mcpDb);
   return {
     dataDir: app.ctx.dataDir,
     stateDir: app.ctx.stateDir,
     runQuery,
     runPreparedQuery,
-    getConfig: () => app.getConfig(),
+    // A workspace that lists several sources is read by nothing, an MCP
+    // tool's answer included. getQueryProviders refuses it for the queries;
+    // this refuses it for the tools that read the config instead (the
+    // savings recommendations, and the requirement check a gated tool runs).
+    getConfig: async () => {
+      const config = await app.getConfig();
+      const source = workspaceSource(config.providers);
+      if (source.kind === 'several') throw new SeveralSourcesError(source.names);
+      return config;
+    },
     getDimensions: () => app.getDimensions(),
     getQueryDimensions: () => app.getQueryDimensions(),
     getCostScope: () => app.getQueryCostScope(),

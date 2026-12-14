@@ -501,7 +501,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
   function cachedSourceName(): ProviderName {
     const source = workspaceSource(state.config?.providers ?? []);
     if (source.kind === 'one') return source.provider.name;
-    throw new Error(source.kind === 'none' ? 'No provider configured' : 'This workspace reads several sources');
+    throw source.kind === 'none' ? new Error('No provider configured') : new SeveralSourcesError(source.names);
   }
 
   // Which days each billing period's files hold: a period holds days of other

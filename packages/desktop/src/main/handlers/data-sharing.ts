@@ -25,6 +25,8 @@ import {
   verifyManifestSignature,
   PACK_MANIFEST_VERSION,
   SHARING_KEY_VERSION,
+  SeveralSourcesError,
+  workspaceSource,
 } from '@costgoblin/core';
 import type {
   ConfigBundleSummary,
@@ -90,7 +92,7 @@ function extractPeriodFromPath(path: string): string | null {
 
 /** Rewrite a pack path's leading provider segment — the publisher's provider
  *  name in a v2 pack, or the fixed `aws` of a legacy v1 pack — onto THIS
- *  machine's first configured provider, so imported data lands in the local
+ *  workspace's source, so imported data lands in the local
  *  `{dataDir}/{provider}/raw/…` tree whatever the publisher called theirs.
  *  Paths are isSafePackPath-validated at manifest parse (anchored grammar, no
  *  `..`), so slicing at the first `/` cannot escape the data tree. With no
@@ -453,8 +455,13 @@ export function registerDataSharingHandlers(app: AppContext): void {
         app.invalidateConfig();
       }
       // Every incoming provider segment (v2 real names, v1 'aws') maps onto
-      // the workspace's source's directory.
-      const localProvider = (await app.getSource())?.name ?? null;
+      // the workspace's source's directory. A workspace that lists several
+      // has no source to land files under, and nothing reads it: no file is
+      // pulled into it (a config-only pull still applies).
+      const localConfig = await app.getConfig().catch(() => null);
+      const localSource = workspaceSource(localConfig?.providers ?? []);
+      if (localSource.kind === 'several' && files.length > 0) throw new SeveralSourcesError(localSource.names);
+      const localProvider = localSource.kind === 'one' ? localSource.provider.name : null;
       const total = files.length;
       const bytesTotal = files.reduce((n, f) => n + f.size, 0);
       pullProgress = { active: true, phase: 'downloading', filesDone: 0, filesTotal: total, currentPeriod: null, bytesDone: 0, bytesTotal, error: null };

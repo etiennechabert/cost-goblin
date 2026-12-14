@@ -371,6 +371,9 @@ export function registerSyncHandlers(app: AppContext): void {
     const config = await getConfig().catch(() => null);
     const providers = config?.providers ?? [];
     if (providers.length === 0) return; // nothing configured → nothing running
+    // A workspace that lists several sources syncs nothing, and a tier-only
+    // id names none of them: nothing to cancel (as sync:status answers idle).
+    if (parseSyncId(syncId).providerName === null && workspaceSource(providers).kind === 'several') return;
     const { key } = resolveSyncId(syncId, providers);
     // Cancel by the same {provider}:{tier} key the sync was started under. The
     // SyncClient owns the mapping to the live worker request id, so this always
