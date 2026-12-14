@@ -8,7 +8,7 @@ import ts from 'typescript';
  *  kept (under verbatimModuleSyntax the import statement survives), and so are
  *  side-effect imports (`import './x.js'`). Dynamic `import('…')` specifiers
  *  are collected apart. */
-function runtimeSpecifiers(filePath: string): { staticSpecifiers: string[]; dynamicSpecifiers: string[] } {
+export function runtimeSpecifiers(filePath: string): { staticSpecifiers: string[]; dynamicSpecifiers: string[] } {
   const source = ts.createSourceFile(filePath, readFileSync(filePath, 'utf-8'), ts.ScriptTarget.ES2022, true);
   const staticSpecifiers: string[] = [];
   const dynamicSpecifiers: string[] = [];
@@ -27,7 +27,9 @@ function runtimeSpecifiers(filePath: string): { staticSpecifiers: string[]; dyna
   return { staticSpecifiers, dynamicSpecifiers };
 }
 
-function resolveRelative(fromFile: string, specifier: string): string {
+/** The file a relative specifier loads from `fromFile`: its `.js` written as
+ *  the `.ts` or `.tsx` source, or a folder's `index.ts`. */
+export function resolveRelative(fromFile: string, specifier: string): string {
   const base = resolve(dirname(fromFile), specifier);
   const candidates = [base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'), `${base}.ts`, join(base, 'index.ts')];
   const found = candidates.find(c => existsSync(c));

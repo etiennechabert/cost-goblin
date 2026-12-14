@@ -8,7 +8,7 @@ import { Budgets } from '../views/budgets.js';
 import { Commitments } from '../views/commitments.js';
 import { CostTrends } from '../views/cost-trends.js';
 import { ExplorerView } from '../views/explorer.js';
-import { MissingTags } from '../views/missing-tags.js';
+import { MissingTags } from '@costgoblin/plugins/tags/ui';
 import { Savings } from '../views/savings.js';
 import { WhatChanged } from '../views/what-changed.js';
 

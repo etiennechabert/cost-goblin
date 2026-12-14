@@ -63,8 +63,9 @@ lint: deps ## Run tsc + eslint (npm run check without vitest)
 	npx tsc --noEmit -p packages/ui/tsconfig.json
 	npx tsc --noEmit -p packages/desktop/tsconfig.json
 	npx tsc --noEmit -p packages/mcp/tsconfig.json
+	npx tsc --noEmit -p packages/plugins/tsconfig.json
 	npx tsc --noEmit -p e2e/tsconfig.json
-	npx eslint packages/core/src/ packages/ui/src/ packages/desktop/src/ packages/mcp/src/
+	npx eslint packages/core/src/ packages/ui/src/ packages/desktop/src/ packages/mcp/src/ packages/plugins/src/
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'

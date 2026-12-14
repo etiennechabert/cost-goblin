@@ -3,6 +3,12 @@
   "version": "0.11.0",
   "type": "module",
   "main": "out/main/main.js",
+  "exports": {
+    "./plugin-kit": {
+      "import": "./src/main/plugin-kit.ts",
+      "types": "./src/main/plugin-kit.ts"
+    }
+  },
   "scripts": {
     "build": "electron-vite build --sourcemap && npm run build:worker && npm run build:preload",
     "build:worker": "esbuild src/main/duckdb-worker.ts --bundle --platform=node --format=cjs --sourcemap --outfile=out/worker/duckdb-worker.cjs --external:@duckdb/node-api --external:electron && esbuild src/main/sync-worker.ts --bundle --platform=node --format=cjs --sourcemap --outfile=out/worker/sync-worker.cjs --external:@duckdb/node-api --external:@aws-sdk/client-s3 --external:@google-cloud/storage --external:google-auth-library --external:electron",
@@ -27,6 +33,7 @@
   "devDependencies": {
     "@costgoblin/core": "*",
     "@costgoblin/mcp": "*",
+    "@costgoblin/plugins": "*",
     "@costgoblin/ui": "*",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",

@@ -11,6 +11,8 @@ import {
   sqlStringLiteral,
   tagDimColumn,
   tagSqlColumnsById,
+  toNum,
+  toStr,
   trendPercentChange,
 } from '@costgoblin/core';
 import type {
@@ -20,10 +22,6 @@ import type {
   DimensionsConfig,
   TrendResult,
   TrendRow,
-  MissingTagsResult,
-  MissingTagRow,
-  MissingTagBucket,
-  NonResourceCostRow,
   EntityDetailResult,
   DailyCost,
   DistributionSlice,
@@ -118,20 +116,7 @@ export function providersWithoutDataForRange(
   return providers.filter(p => p.availablePeriods !== undefined && periodsForRange(p, dateRange).length === 0);
 }
 
-export function toNum(v: unknown): number {
-  if (typeof v === 'number') return v;
-  if (typeof v === 'bigint') return Number(v);
-  return 0;
-}
-
-export function toStr(v: unknown): string {
-  if (typeof v === 'string') return v;
-  if (v === null || v === undefined) return '';
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  if (typeof v === 'object' && 'toString' in v) return (v as { toString(): string }).toString();
-  return '';
-}
+export { toNum, toStr };
 
 export function isOwnerGroupBy(groupBy: string, dimensions: DimensionsConfig): boolean {
   return dimensions.tags.some(
@@ -312,94 +297,6 @@ export function buildTrendResult(rows: RawRow[], deltaThreshold: number, percent
     savings,
     totalIncrease: asDollars(totalIncrease),
     totalSavings: asDollars(totalSavings),
-  };
-}
-
-function toMissingTagBucket(v: unknown): MissingTagBucket {
-  return v === 'likely-untaggable' ? 'likely-untaggable' : 'actionable';
-}
-
-export function buildMissingTagsResult(
-  resourceRows: RawRow[],
-  nonResourceRawRows: RawRow[],
-  minCost: number,
-): MissingTagsResult {
-  const allRows: MissingTagRow[] = [];
-  let unfilteredActionableCost = 0;
-  let unfilteredLikelyUntaggableCost = 0;
-  let unfilteredActionableCount = 0;
-  let unfilteredLikelyUntaggableCount = 0;
-
-  for (const row of resourceRows) {
-    const cost = toNum(row['cost']);
-    const bucket = toMissingTagBucket(row['bucket']);
-    const closestOwner = typeof row['closest_owner'] === 'string' && row['closest_owner'].length > 0
-      ? asEntityRef(row['closest_owner'])
-      : null;
-
-    allRows.push({
-      accountId: toStr(row['account_id']),
-      accountName: toStr(row['account_name']),
-      resourceId: toStr(row['resource_id']),
-      service: toStr(row['service']),
-      serviceCategory: toStr(row['service_category']),
-      cost: asDollars(cost),
-      closestOwner,
-      bucket,
-      categoryTaggedRatio: toNum(row['tagged_ratio']),
-    });
-
-    if (bucket === 'actionable') {
-      unfilteredActionableCost += cost;
-      unfilteredActionableCount += 1;
-    } else {
-      unfilteredLikelyUntaggableCost += cost;
-      unfilteredLikelyUntaggableCount += 1;
-    }
-  }
-
-  const filtered = minCost > 0 ? allRows.filter(r => Number(r.cost) >= minCost) : allRows;
-  let totalActionableCost = 0;
-  let totalLikelyUntaggableCost = 0;
-  let actionableCount = 0;
-  let likelyUntaggableCount = 0;
-  for (const r of filtered) {
-    const cost = Number(r.cost);
-    if (r.bucket === 'actionable') {
-      totalActionableCost += cost;
-      actionableCount += 1;
-    } else {
-      totalLikelyUntaggableCost += cost;
-      likelyUntaggableCount += 1;
-    }
-  }
-
-  const nonResourceRows: NonResourceCostRow[] = [];
-  let totalNonResourceCost = 0;
-  for (const row of nonResourceRawRows) {
-    const cost = toNum(row['cost']);
-    totalNonResourceCost += cost;
-    nonResourceRows.push({
-      service: toStr(row['service']),
-      serviceCategory: toStr(row['service_category']),
-      chargeCategory: toStr(row['charge_category']),
-      cost: asDollars(cost),
-    });
-  }
-
-  return {
-    rows: filtered.slice(0, 5000),
-    totalRows: filtered.length,
-    totalActionableCost: asDollars(totalActionableCost),
-    totalLikelyUntaggableCost: asDollars(totalLikelyUntaggableCost),
-    totalNonResourceCost: asDollars(totalNonResourceCost),
-    actionableCount,
-    likelyUntaggableCount,
-    unfilteredActionableCount,
-    unfilteredActionableCost: asDollars(unfilteredActionableCost),
-    unfilteredLikelyUntaggableCount,
-    unfilteredLikelyUntaggableCost: asDollars(unfilteredLikelyUntaggableCost),
-    nonResourceRows,
   };
 }
 

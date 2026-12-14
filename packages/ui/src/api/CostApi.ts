@@ -5,8 +5,6 @@ export type {
   CostResult,
   TrendQueryParams,
   TrendResult,
-  MissingTagsParams,
-  MissingTagsResult,
   EntityDetailParams,
   EntityDetailResult,
   SyncStatus,

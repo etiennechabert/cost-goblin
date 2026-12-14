@@ -6,7 +6,6 @@ import {
   buildDimCardinalityQuery,
   buildEntityDetailQuery,
   buildFilterClauses,
-  buildMissingTagsQuery,
   buildRuleMatchExpr,
   buildSource,
   buildTrendQuery,
@@ -16,7 +15,7 @@ import { QueryBuilder } from '../query/parameterized.js';
 import { SecurityError } from '../query/identifier-validator.js';
 import type { DimensionsConfig, TagDimension } from '../types/config.js';
 import type { FilterMap } from '../types/query.js';
-import { asDateString, asDimensionId, asDollars, asEntityRef, asHourString, asProviderName, asTagValue, tagDimColumn, tagSqlColumn } from '../types/branded.js';
+import { asDateString, asDimensionId, asDollars, asEntityRef, asHourString, asProviderName, asTagValue, tagSqlColumn } from '../types/branded.js';
 import type { CostScopeConfig } from '../types/cost-scope.js';
 
 // The query builders' input guards and the SQL shape of their less common
@@ -65,12 +64,6 @@ describe('numeric query parameters', () => {
     expect(() => buildTrendQuery({
       groupBy: asDimensionId('service'), dateRange: JAN, filters: noFilters, deltaThreshold: asDollars(-5), percentThreshold: 5,
     }, opts)).toThrow('Query parameter "deltaThreshold" must be a non-negative finite number, got -5');
-  });
-
-  it('buildMissingTagsQuery refuses a non-finite minimum cost', () => {
-    expect(() => buildMissingTagsQuery({
-      tagDimension: asDimensionId('tag_team'), dateRange: JAN, filters: noFilters, minCost: asDollars(Number.POSITIVE_INFINITY),
-    }, opts)).toThrow('Query parameter "minCost" must be a non-negative finite number, got Infinity');
   });
 
   it('buildBaselineDiscoveryQuery refuses a negative minimum total', () => {
@@ -261,35 +254,6 @@ describe('buildEntityDetailQuery account entities', () => {
     );
     expect(sql).toContain(`WHERE usage_date BETWEEN $${String(bound.length + 1)} AND $${String(bound.length + 2)} AND ${clause}`);
     expect(params).toEqual([...bound, '2026-01-01', '2026-01-31']);
-  });
-});
-
-describe('buildMissingTagsQuery tag check column', () => {
-  const withFallbacks: DimensionsConfig = { builtIn: dimensions.builtIn, tags: [TEAM, COST_CENTER, BU] };
-  const orgOpts: QueryContextOptions = { ...opts, dimensions: withFallbacks, orgAccountsPath: '/state/org-accounts.json' };
-
-  function tagCheck(tagDimension: string, o: QueryContextOptions): string {
-    const { sql } = buildMissingTagsQuery({ tagDimension: asDimensionId(tagDimension), dateRange: JAN, filters: noFilters, minCost: asDollars(0) }, o);
-    const match = /MAX\(CASE WHEN (\S+) IS NOT NULL/.exec(sql);
-    if (match === null) throw new Error('no tag check in the missing-tags SQL');
-    return match[1] ?? '';
-  }
-
-  it('checks the resource-level raw column of a tag with an account fallback', () => {
-    expect(tagCheck(tagDimColumn(COST_CENTER), orgOpts)).toBe(`raw_${tagSqlColumn(COST_CENTER)}`);
-  });
-
-  it('checks the resolved column when there is no org join to fall back from', () => {
-    expect(tagCheck(tagDimColumn(COST_CENTER), { ...orgOpts, orgAccountsPath: undefined })).toBe(tagSqlColumn(COST_CENTER));
-  });
-
-  it('checks the resolved column of an account-only dimension', () => {
-    expect(tagCheck(tagDimColumn(BU), orgOpts)).toBe(tagSqlColumn(BU));
-  });
-
-  it('checks a plain tag and a built-in dimension on their own columns', () => {
-    expect(tagCheck(tagDimColumn(TEAM), orgOpts)).toBe(tagSqlColumn(TEAM));
-    expect(tagCheck('service', orgOpts)).toBe('service');
   });
 });
 

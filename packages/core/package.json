@@ -18,6 +18,10 @@
     "./clock": {
       "import": "./src/utils/clock.ts",
       "types": "./src/utils/clock.ts"
+    },
+    "./testing": {
+      "import": "./src/__tests__/helpers/testing.ts",
+      "types": "./src/__tests__/helpers/testing.ts"
     }
   },
   "scripts": {
@@ -27,6 +31,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1181.0",
+    "@costgoblin/plugins": "*",
     "@duckdb/node-api": "^2.0.1-r.1",
     "@google-cloud/storage": "^8.4.0",
     "@smithy/shared-ini-file-loader": "^4.7.2",

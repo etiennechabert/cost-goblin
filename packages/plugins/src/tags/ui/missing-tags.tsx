@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CoinRainLoader } from '../components/coin-rain-loader.js';
-import type {
-  Dimension,
-  DimensionId,
-  MissingTagsResult,
-  MissingTagRow,
-  NonResourceCostRow,
-} from '@costgoblin/core/browser';
+import type { Dimension, DimensionId } from '@costgoblin/core/browser';
 import { asDimensionId, asDollars } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useViewDateRange } from '../hooks/use-view-date-range.js';
-import { useQuery } from '../hooks/use-query.js';
-import { getDimensionId, isTagDimension } from '../lib/dimensions.js';
-import { amountLabel, formatDollars } from '../components/format.js';
-import { DataTable } from '../components/data-table.js';
-import type { TableColumn } from '../lib/table-types.js';
-import { DateRangePicker } from '../components/date-range-picker.js';
-import type { Granularity } from '../components/date-range-picker.js';
 import { ClipboardCopy, Check, ChevronDown, CheckIcon } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
+import {
+  amountLabel,
+  CoinRainLoader,
+  DataTable,
+  DateRangePicker,
+  formatDollars,
+  getDimensionId,
+  isTagDimension,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  useCostApi,
+  useQuery,
+  useViewDateRange,
+} from '@costgoblin/ui/plugin-kit';
+import type { Granularity, TableColumn } from '@costgoblin/ui/plugin-kit';
+import type { MissingTagRow, MissingTagsResult, NonResourceCostRow } from '../api.js';
 
 function buildColumns(showRatio: boolean, dimLabel: string): readonly TableColumn<MissingTagRow>[] {
   const cols: TableColumn<MissingTagRow>[] = [

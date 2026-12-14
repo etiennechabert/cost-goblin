@@ -41,7 +41,6 @@ import {
   type GcsDownloadCheckResult,
   type Dimension,
   type EntityDetailResult,
-  type MissingTagsResult,
   type OrgNode,
   type FocusProviderConfig,
   type GcpProviderConfig,
@@ -115,6 +114,7 @@ import {
   type PluginStatuses,
   type WorkspaceCapabilities,
 } from '@costgoblin/core/browser';
+import type { MissingTagsResult } from '@costgoblin/plugins/tags/api';
 import { daysAgo, daysBetween } from '../lib/dates.js';
 import { commitmentPurchase, resourceAction } from './savings-recommendations.js';
 import { mockCommitmentCoverageResult, mockCommitmentsResult } from './commitments.js';

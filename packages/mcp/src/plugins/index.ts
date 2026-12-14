@@ -2,7 +2,7 @@ import { coreTools } from './core.js';
 import { forecastTools } from './forecast.js';
 import { budgetsTools } from './budgets.js';
 import { trendsTools } from './trends.js';
-import { tagsTools } from './tags.js';
+import { tagsTools } from '@costgoblin/plugins/tags/mcp';
 import { explorerTools } from './explorer.js';
 import { aiAssistantTools } from './ai-assistant.js';
 import { findingsTools } from './findings.js';

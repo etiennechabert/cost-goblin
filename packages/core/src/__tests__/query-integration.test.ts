@@ -3,11 +3,11 @@ import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCostQuery, buildDailyCostsQuery, buildMissingTagsQuery, buildNonResourceCostQuery, buildEntityDetailQuery, buildSource } from '../query/builder.js';
+import { buildCostQuery, buildDailyCostsQuery, buildEntityDetailQuery, buildSource } from '../query/builder.js';
 import { buildSource as rebuildSource } from '../query/builder.js';
 import { FIXTURE_PROVIDER_NAME } from '../__fixtures__/layout.js';
 import type { DimensionsConfig } from '../types/config.js';
-import { asDimensionId, asDateString, asDollars, asEntityRef, asProviderName, asTagValue } from '../types/branded.js';
+import { asDimensionId, asDateString, asEntityRef, asProviderName, asTagValue } from '../types/branded.js';
 import { queryAll, substituteParams } from './helpers/duckdb-rows.js';
 import type { Row } from './helpers/duckdb-rows.js';
 
@@ -127,74 +127,6 @@ describe('DuckDB query integration', () => {
     const allRows = await queryAllPrepared(conn, `SELECT SUM(total_cost) as t FROM (${resultAll.sql})`, resultAll.params);
     const filteredRows = await queryAllPrepared(conn, `SELECT SUM(total_cost) as t FROM (${resultFiltered.sql})`, resultFiltered.params);
     expect(Number(filteredRows[0]?.['t'])).toBeLessThan(Number(allRows[0]?.['t']));
-  });
-
-  it('queries missing tags', async () => {
-    const result = buildMissingTagsQuery(
-      {
-        dateRange: { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') },
-        filters: {},
-        minCost: asDollars(0),
-        tagDimension: asDimensionId('tag_team'),
-      },
-      { dataDir: SYNTHETIC_DIR, dimensions, providers: [{ name: PROVIDER, type: 'aws' }] },
-    );
-    const rows = await queryAllPrepared(conn, result.sql, result.params);
-    expect(rows.length).toBeGreaterThan(0);
-    const firstRow = rows[0];
-    expect(firstRow?.['service']).toBeDefined();
-    expect(Number(firstRow?.['cost'])).toBeGreaterThanOrEqual(0);
-  });
-
-  it('classifies missing tags into actionable vs likely-untaggable buckets', async () => {
-    const result = buildMissingTagsQuery(
-      {
-        dateRange: { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') },
-        filters: {},
-        minCost: asDollars(0),
-        tagDimension: asDimensionId('tag_team'),
-      },
-      { dataDir: SYNTHETIC_DIR, dimensions, providers: [{ name: PROVIDER, type: 'aws' }] },
-    );
-    const rows = await queryAllPrepared(conn, result.sql, result.params);
-    expect(rows.length).toBeGreaterThan(0);
-
-    // Every row carries a bucket and a tagged_ratio.
-    for (const row of rows) {
-      const bucket = String(row['bucket']);
-      expect(['actionable', 'likely-untaggable']).toContain(bucket);
-      const ratio = Number(row['tagged_ratio']);
-      expect(ratio).toBeGreaterThanOrEqual(0);
-      expect(ratio).toBeLessThanOrEqual(1);
-      // Invariant: actionable iff ratio > 0.
-      if (bucket === 'actionable') {
-        expect(ratio).toBeGreaterThan(0);
-      } else {
-        expect(ratio).toBe(0);
-      }
-    }
-  });
-
-  it('non-resource cost query returns rows for non-Usage charge categories', async () => {
-    const result = buildNonResourceCostQuery(
-      {
-        dateRange: { start: asDateString('2026-01-01'), end: asDateString('2026-01-31') },
-        filters: {},
-        minCost: asDollars(0),
-        tagDimension: asDimensionId('tag_team'),
-      },
-      { dataDir: SYNTHETIC_DIR, dimensions, providers: [{ name: PROVIDER, type: 'aws' }] },
-    );
-    const rows = await queryAllPrepared(conn, result.sql, result.params);
-    // FOCUS fixtures guarantee non-resource charges in-window: a month-span
-    // Tax row and marketplace Usage rows with an empty resource_id. (Purchase
-    // has effective cost 0 and Credit is negative — both drop via HAVING.)
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) {
-      expect(typeof row['service']).toBe('string');
-      expect(typeof row['charge_category']).toBe('string');
-      expect(Number(row['cost'])).toBeGreaterThan(0);
-    }
   });
 
   it('queries entity detail by service', async () => {

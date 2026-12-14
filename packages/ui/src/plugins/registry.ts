@@ -8,7 +8,7 @@ import { findingsPage } from './findings/page.js';
 import { isPluginOffered, useWorkspaceCapabilities, type CapabilityState } from './capabilities.js';
 import { PageGate } from './page-gate.js';
 import type { PageDefinition, PageShellProps } from './page.js';
-import { tagsPage } from './tags/page.js';
+import { tagsPage } from '@costgoblin/plugins/tags/ui';
 import { trendsPage } from './trends/page.js';
 
 /** Every analysis page, keyed by its id, in the top bar's order (a string

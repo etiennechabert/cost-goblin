@@ -79,6 +79,10 @@ costgoblin/
         lib/             # Palette, utils, dimension helpers
         __fixtures__/    # MockCostApi + fixture data
         __tests__/       # Component tests
+    mcp/                 # @costgoblin/mcp — the opt-in local MCP server and its tools
+    plugins/             # @costgoblin/plugins — one folder per plugin, holding all its layers
+      src/
+        tags/            # api.ts, core/, ui/, main/, mcp/ (the other plugins move here in turn)
     web-backend/         # (Maybe Later) Express/Fastify server — imports @costgoblin/core
 ```
 
@@ -86,7 +90,7 @@ costgoblin/
 
 The frontend codes against an abstract `CostApi` interface. The desktop app implements it via Electron IPC. A future web mode would implement it via HTTP.
 
-`CostApi` is assembled from one slice per plugin (`BudgetsApi`, `DigestApi`, `QueryApi`, …) in `packages/core/src/api/`. Each slice file also holds the plugin's channel map: the IPC channel and argument count of every method, from which the preload builds the bridge. The sketch below lists the main methods.
+`CostApi` is assembled from one slice per plugin (`BudgetsApi`, `DigestApi`, `QueryApi`, …) in `packages/core/src/api/`, or in the plugin's own `api.ts` once it lives in `packages/plugins` (`TagsApi`). Each slice file also holds the plugin's channel map: the IPC channel and argument count of every method, from which the preload builds the bridge. The sketch below lists the main methods.
 
 ```typescript
 interface CostApi {

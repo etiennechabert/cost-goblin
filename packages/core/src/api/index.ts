@@ -1,13 +1,14 @@
 // The per-plugin slices of `CostApi` and the channel maps the preload
 // bridges them with. Pure data and types: the sandboxed preload bundles this
 // entry (`@costgoblin/core/api`), so nothing here may import a value from
-// outside this folder.
+// outside this folder, except a plugin's own `api.ts` in `packages/plugins`,
+// which is pure data too.
 import type { CostApi } from '../types/api.js';
 import type { BridgeOnlyChannels, ChannelMap } from './channel-map.js';
 import { queryChannels, queryBridgeOnly } from './query.js';
 import { forecastChannels } from './forecast.js';
 import { trendsChannels } from './trends.js';
-import { tagsChannels } from './tags.js';
+import { tagsChannels } from '@costgoblin/plugins/tags/api';
 import { findingsChannels } from './findings.js';
 import { commitmentsChannels } from './commitments.js';
 import { budgetsChannels } from './budgets.js';
@@ -35,7 +36,7 @@ export { DIGEST_EVENT } from './digest.js';
 export type { QueryApi } from './query.js';
 export type { ForecastApi } from './forecast.js';
 export type { TrendsApi } from './trends.js';
-export type { TagsApi } from './tags.js';
+export type { TagsApi } from '@costgoblin/plugins/tags/api';
 export type { FindingsApi } from './findings.js';
 export type { CommitmentsApi } from './commitments.js';
 export type { BudgetsApi } from './budgets.js';
