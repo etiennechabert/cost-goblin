@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { asBucketPath, asProviderName, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core';
+import { asBucketPath, asProviderName, PLUGIN_IDS, PLUGINS, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
-import { PLUGIN_TOOLS } from '../plugins/index.js';
+import { PLUGIN_TOOLS, PLUGIN_TOOLSETS } from '../plugins/index.js';
 import { registerTools } from '../tools/index.js';
 import { isRecord } from './helpers/json-result.js';
 
@@ -100,6 +100,16 @@ describe('plugin tool lists', () => {
   it('name each tool once across the plugins', () => {
     const names = PLUGIN_TOOLS.map(tool => tool.name);
     expect(names).toHaveLength(new Set(names).size);
+  });
+
+  it('give each tool the requirement of the plugin it belongs to, and none where the plugin has none', () => {
+    for (const id of PLUGIN_IDS) {
+      for (const tool of PLUGIN_TOOLSETS[id] ?? []) expect(tool.requires, tool.name).toBe(PLUGINS[id].requires);
+    }
+  });
+
+  it('list the cost tools first, with the overview that tells a client to start there', () => {
+    expect(PLUGIN_TOOLS[0]?.name).toBe('get_cost_overview');
   });
 
   it('declare the requirement of the tools that need one, and of no other', () => {

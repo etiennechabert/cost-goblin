@@ -26,6 +26,7 @@ import { costScopeChannels } from './cost-scope.js';
 import { preferencesChannels } from './preferences.js';
 import { telemetryChannels } from './telemetry.js';
 import { workspacesChannels } from './workspaces.js';
+import { pluginsChannels } from './plugins.js';
 
 export type { BridgeOnlyChannels, BridgeOnlyEntry, ChannelMap, InvokeEntry } from './channel-map.js';
 export { CANCEL_PENDING_QUERIES_CHANNEL, CLEAR_COMPLETED_QUERY_LOG_CHANNEL } from './query.js';
@@ -53,6 +54,7 @@ export type { CostScopeApi } from './cost-scope.js';
 export type { PreferencesApi } from './preferences.js';
 export type { TelemetryApi } from './telemetry.js';
 export type { WorkspacesApi } from './workspaces.js';
+export type { PluginsApi } from './plugins.js';
 
 /** The `CostApi` methods the preload writes by hand. */
 export type CostApiBridgeOnly = 'cancelPendingQueries' | 'subscribeSyncLog' | 'subscribeDigest';
@@ -83,6 +85,7 @@ export const COST_API_CHANNELS = {
   ...preferencesChannels,
   ...telemetryChannels,
   ...workspacesChannels,
+  ...pluginsChannels,
 } satisfies ChannelMap<CostApi, CostApiBridgeOnly>;
 
 export const COST_API_BRIDGE_ONLY = {

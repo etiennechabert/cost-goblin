@@ -388,6 +388,7 @@ Everything lives under Electron `userData`, organized into named **workspaces**
         views.yaml          # Dashboards
         cost-scope.yaml     # Cost scope rules
         budgets.yaml        # Monthly budgets (absent until one is created)
+        plugins.yaml        # Which plugins the user turned on or off (absent until one is switched)
         peer-*.json         # Peer-sharing identity/PSK (never copied between workspaces)
         backups/            # Pre-import config backups
       state/                # JSON — app-managed, per-workspace

@@ -1,4 +1,4 @@
-export { loadConfig, loadDimensions, loadOrgTree, loadViews, loadCostScope, loadBudgets } from './loader.js';
+export { loadConfig, loadDimensions, loadOrgTree, loadViews, loadCostScope, loadBudgets, loadPluginChoices, loadPluginsFile } from './loader.js';
 export { validateConfig, validateDimensions, validateOrgTree, ConfigValidationError, assertObject, assertArray, assertString, assertNumber, hasControlChar } from './validator.js';
 export type { StripPatternLimitMode, TagIdCollisionMode, ValidateDimensionsOptions } from './validator.js';
 export { MAX_NAME_STRIP_PATTERNS, MAX_NAME_STRIP_PATTERN_LENGTH, nameStripPatternViolations } from './strip-pattern-limits.js';
@@ -20,6 +20,9 @@ export { validateCostScope } from './cost-scope-validator.js';
 export { validateBaselines } from './baselines-validator.js';
 export { MAX_BUDGETS, MAX_BUDGET_NAME_LENGTH, validateBudgets } from './budgets-validator.js';
 export { budgetsConfigToYaml } from './budgets-serialize.js';
+export { validatePluginChoices, validatePluginsFile } from './plugins-validator.js';
+export type { PluginsFile } from './plugins-validator.js';
+export { pluginChoicesToYaml } from './plugins-serialize.js';
 export { widgetToYaml, viewToYaml, viewsConfigToYaml } from './views-serialize.js';
 export { migrateRetiredSeedViews } from './retired-seed-views.js';
 export { costScopeToYaml } from './cost-scope-serialize.js';

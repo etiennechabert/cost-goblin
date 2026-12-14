@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { BaselineRecomputeStatus, Requirement, RollupStatus } from '@costgoblin/core/browser';
+import type { BaselineRecomputeStatus, PluginId, Requirement, RollupStatus } from '@costgoblin/core/browser';
 
 /** What the app shell hands every analysis page. Each page takes the parts
  *  it uses. */
@@ -26,6 +26,9 @@ export interface PageNavContext {
  *  `S` is the state the page can be opened with, `never` for none. */
 export interface PageDefinition<Id extends string = string, S = never> {
   readonly id: Id;
+  /** The plugin the page belongs to: the shell shows the page only while
+   *  that plugin is on. */
+  readonly plugin: PluginId;
   /** The button's label and the palette's entry. e2e suites find pages by it. */
   readonly label: string;
   /** The header tooltip's one-line explanation. */

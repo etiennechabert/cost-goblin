@@ -4,6 +4,7 @@ import type { PageDefinition } from '../page.js';
 
 export const trendsPage: PageDefinition<'trends'> = {
   id: 'trends',
+  plugin: 'trends',
   label: 'Trends',
   description: 'Period-over-period changes',
   Icon: TrendingUp,

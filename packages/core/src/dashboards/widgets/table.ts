@@ -10,6 +10,7 @@ export type TableWidgetSpec = WidgetBase & {
 
 export const tableWidgetSpec: WidgetSpecDefinition<TableWidgetSpec> = {
   type: 'table',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => {
     const rawColumns = raw['enabledColumns'];
     if (rawColumns === undefined) return { type: 'table', ...base };

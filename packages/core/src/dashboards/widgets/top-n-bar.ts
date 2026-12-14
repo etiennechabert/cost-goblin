@@ -10,6 +10,7 @@ export type TopNBarWidgetSpec = WidgetBase & {
 
 export const topNBarWidgetSpec: WidgetSpecDefinition<TopNBarWidgetSpec> = {
   type: 'topNBar',
+  plugin: 'dashboards',
   defaultTopN: 12,
   validate: (raw, ctx, base) => ({ type: 'topNBar', ...base, ...parseRankedFields(raw, ctx) }),
   serialize: serializeRankedFields,

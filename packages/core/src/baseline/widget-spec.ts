@@ -11,6 +11,7 @@ export type BaselineWidgetSpec = WidgetBase & {
 
 export const baselineWidgetSpec: WidgetSpecDefinition<BaselineWidgetSpec> = {
   type: 'baseline',
+  plugin: 'baselines',
   defaultTopN: 8,
   validate: (raw, ctx, base) => {
     const topN = parseTopN(raw, ctx);

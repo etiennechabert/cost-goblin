@@ -5,6 +5,7 @@ import type { PageDefinition } from '../page.js';
 
 export const findingsPage: PageDefinition<'savings'> = {
   id: 'savings',
+  plugin: 'findings',
   label: 'Findings',
   description: 'Savings recommendations',
   Icon: Lightbulb,

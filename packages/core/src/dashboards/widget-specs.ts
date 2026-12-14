@@ -1,5 +1,6 @@
 import { baselineWidgetSpec } from '../baseline/widget-spec.js';
 import { burndownWidgetSpec } from '../forecast/widget-spec.js';
+import type { PluginId } from '../plugins/ids.js';
 import type { TopNWidgetType, WidgetSpecOf, WidgetType } from '../types/views.js';
 import type { WidgetSpecDefinition } from './widget-spec.js';
 import { bubbleWidgetSpec } from './widgets/bubble.js';
@@ -43,6 +44,11 @@ export const WIDGET_SPECS: WidgetSpecRegistry = {
 
 /** Every widget type, in the registry's order. */
 export const WIDGET_TYPES: readonly WidgetType[] = Object.values(WIDGET_SPECS).map(d => d.type);
+
+/** The plugin a widget type belongs to. */
+export function widgetPlugin(type: WidgetType): PluginId {
+  return WIDGET_SPECS[type].plugin;
+}
 
 export function isWidgetType(s: string): s is WidgetType {
   return Object.hasOwn(WIDGET_SPECS, s);

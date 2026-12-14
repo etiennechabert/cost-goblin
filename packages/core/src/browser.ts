@@ -32,7 +32,7 @@ export { widgetToYaml, viewToYaml, viewsConfigToYaml } from './config/views-seri
 // The widgets and the views editor show a ranked widget's default Top N, which
 // its spec definition gives, and the UI half of the widget registry covers
 // every type the core half has. No Node imports.
-export { DEFAULT_TOP_N, WIDGET_TYPES } from './dashboards/widget-specs.js';
+export { DEFAULT_TOP_N, WIDGET_TYPES, widgetPlugin } from './dashboards/widget-specs.js';
 // The app shell decides which pages, widgets and MCP tools a workspace's
 // sources can serve, with the requirements each feature declares. No Node
 // imports.
@@ -42,6 +42,9 @@ export type { Capability, Requirement, WorkspaceCapabilities } from './sources/c
 export type { ProviderConfigOf } from './sources/definition.js';
 export { COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from './commitments/requirement.js';
 export { SAVINGS_REQUIREMENT } from './savings/requirement.js';
+// The Settings tab lists the plugins, and the shell shows only those on. No
+// Node imports.
+export * from './plugins/index.js';
 export { ConfigValidationError } from './config/validator.js';
 export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './config/focus-folder-path.js';
 export { workspaceSource } from './config/workspace-source.js';

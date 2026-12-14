@@ -96,8 +96,25 @@ import {
   type ExplorerPreferences,
   type ExplorerPreferencesUpdate,
   type UIPreferences,
+  DEFAULT_COST_SCOPE,
+  DEFAULT_EXPLORER_HIDDEN_COLUMNS,
+  DEFAULT_LAG_DAYS,
+  SAVINGS_PREFERENCES_DEFAULTS,
+  computeBudgetStatuses,
+  computeForecast,
+  computeRollupEstimate,
+  pluginSwitchRefusal,
+  resolvePluginStatuses,
+  tagSqlColumn,
+  validateBudgets,
+  validateCostScope,
+  withPluginChoice,
+  workspaceCapabilities,
+  type PluginChoices,
+  type PluginId,
+  type PluginStatuses,
+  type WorkspaceCapabilities,
 } from '@costgoblin/core/browser';
-import { DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS, DEFAULT_LAG_DAYS, SAVINGS_PREFERENCES_DEFAULTS, computeBudgetStatuses, computeForecast, computeRollupEstimate, tagSqlColumn, validateBudgets, validateCostScope } from '@costgoblin/core/browser';
 import { daysAgo, daysBetween } from '../lib/dates.js';
 import { commitmentPurchase, resourceAction } from './savings-recommendations.js';
 import { mockCommitmentCoverageResult, mockCommitmentsResult } from './commitments.js';
@@ -793,6 +810,25 @@ export class MockCostApi implements CostApi {
         return days.filter(d => d.date >= dateRange.start && d.date <= dateRange.end);
       },
     );
+  }
+  /** What plugins.yaml holds: what `getPlugins` reads against this API's
+   *  config, and what `setPluginEnabled` changes. A test seeds it. */
+  pluginChoices: PluginChoices = {};
+  private async pluginCapabilities(): Promise<WorkspaceCapabilities> {
+    return workspaceCapabilities((await this.getConfig()).providers.map(p => p.type));
+  }
+  async getPlugins(): Promise<PluginStatuses> {
+    return resolvePluginStatuses(this.pluginChoices, await this.pluginCapabilities());
+  }
+  /** Refuses what the main process refuses: a plugin the source can't serve,
+   *  and one that is always on. The message carries the prefix Electron puts
+   *  on a main-process rejection, as the renderer receives it. */
+  async setPluginEnabled(id: PluginId, on: boolean): Promise<PluginStatuses> {
+    const capabilities = await this.pluginCapabilities();
+    const refusal = pluginSwitchRefusal(id, on, capabilities);
+    if (refusal !== null) throw new Error(`Error invoking remote method 'plugins:set': ConfigValidationError: ${refusal}`);
+    this.pluginChoices = withPluginChoice(this.pluginChoices, id, on);
+    return resolvePluginStatuses(this.pluginChoices, capabilities);
   }
   /** The period of every preview requested, oldest first. */
   readonly costScopePreviewRanges: CostScopePreviewRange[] = [];

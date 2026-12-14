@@ -10,6 +10,7 @@ export type PieWidgetSpec = WidgetBase & {
 
 export const pieWidgetSpec: WidgetSpecDefinition<PieWidgetSpec> = {
   type: 'pie',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => {
     const groupBy = parseDimension(raw, 'groupBy', ctx);
     // A non-boolean is ignored rather than rejected, like a view's `builtIn`:

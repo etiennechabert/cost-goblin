@@ -11,6 +11,7 @@ export type BurndownWidgetSpec = WidgetBase & {
 
 export const burndownWidgetSpec: WidgetSpecDefinition<BurndownWidgetSpec> = {
   type: 'burndown',
+  plugin: 'forecast',
   validate: (raw, ctx, base) => {
     const budget = parseOptionalNumber(raw, 'budget', ctx);
     return { type: 'burndown', ...base, ...(budget === undefined ? {} : { budget }) };

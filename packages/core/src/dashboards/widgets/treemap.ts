@@ -10,6 +10,7 @@ export type TreemapWidgetSpec = WidgetBase & {
 
 export const treemapWidgetSpec: WidgetSpecDefinition<TreemapWidgetSpec> = {
   type: 'treemap',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => {
     const groupBy = parseDimension(raw, 'groupBy', ctx);
     const drillTo = raw['drillTo'] === undefined ? undefined : parseDimension(raw, 'drillTo', ctx);
