@@ -11,6 +11,7 @@ export type WaterfallWidgetSpec = WidgetBase & {
 
 export const waterfallWidgetSpec: WidgetSpecDefinition<WaterfallWidgetSpec> = {
   type: 'waterfall',
+  plugin: 'dashboards',
   defaultTopN: 8,
   validate: (raw, ctx, base) => ({ type: 'waterfall', ...base, ...parseRankedFields(raw, ctx) }),
   serialize: serializeRankedFields,

@@ -13,6 +13,7 @@ export * from './digest/index.js';
 export * from './forecast/index.js';
 export * from './budgets/index.js';
 export * from './sources/index.js';
+export * from './plugins/index.js';
 export * from './savings/index.js';
 export * from './commitments/index.js';
 export * from './peer/index.js';

@@ -5,6 +5,7 @@ import type { TagsApi } from '../api/tags.js';
 import type { FindingsApi } from '../api/findings.js';
 import type { CommitmentsApi } from '../api/commitments.js';
 import type { BudgetsApi } from '../api/budgets.js';
+import type { PluginsApi } from '../api/plugins.js';
 import type { ExplorerApi } from '../api/explorer.js';
 import type { DashboardsApi } from '../api/dashboards.js';
 import type { BaselinesCostApi } from '../api/baselines.js';
@@ -302,7 +303,8 @@ export interface CostApi extends
   CostScopeApi,
   PreferencesApi,
   TelemetryApi,
-  WorkspacesApi {}
+  WorkspacesApi,
+  PluginsApi {}
 
 export interface AccountMappingEntry {
   readonly accountId: string;

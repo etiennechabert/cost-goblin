@@ -11,6 +11,7 @@ export type PriceVolumeWidgetSpec = WidgetBase & {
 
 export const priceVolumeWidgetSpec: WidgetSpecDefinition<PriceVolumeWidgetSpec> = {
   type: 'priceVolume',
+  plugin: 'dashboards',
   defaultTopN: 6,
   validate: (raw, ctx, base) => ({ type: 'priceVolume', ...base, ...parseRankedFields(raw, ctx) }),
   serialize: serializeRankedFields,

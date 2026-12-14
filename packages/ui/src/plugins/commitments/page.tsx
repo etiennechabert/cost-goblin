@@ -5,6 +5,7 @@ import type { PageDefinition } from '../page.js';
 
 export const commitmentsPage: PageDefinition<'commitments'> = {
   id: 'commitments',
+  plugin: 'commitments',
   label: 'Commitments',
   description: 'Reservation and savings plan coverage',
   Icon: BadgePercent,

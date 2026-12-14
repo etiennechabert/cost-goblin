@@ -1,3 +1,4 @@
+import type { PluginId } from '../plugins/ids.js';
 import { logger } from '../logger/logger.js';
 import { asDimensionId, type DimensionId } from '../types/branded.js';
 import type { WidgetBase } from '../types/views.js';
@@ -38,6 +39,9 @@ type WidgetSpecArm = WidgetBase & { readonly type: string };
  *  both read that default, through `DEFAULT_TOP_N`. */
 export type WidgetSpecDefinition<T extends WidgetSpecArm> = {
   readonly type: T['type'];
+  /** The plugin the widget belongs to: the views editor offers it only while
+   *  that plugin is on. Dashboards' own widgets name 'dashboards'. */
+  readonly plugin: PluginId;
   /** Reads the widget's own fields. `parseWidgetBase` has already read and
    *  checked `id`, `type`, `size` and `title` into `base`. Error messages
    *  surface to users and tests pin them. */

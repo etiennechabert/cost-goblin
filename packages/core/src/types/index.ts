@@ -133,6 +133,7 @@ export type {
   FindingsApi,
   ForecastApi,
   OrgApi,
+  PluginsApi,
   PreferencesApi,
   QueryApi,
   SetupApi,

@@ -27,6 +27,7 @@ function parseLogScale(raw: Record<string, unknown>, path: string): number | 'li
 
 export const bubbleWidgetSpec: WidgetSpecDefinition<BubbleWidgetSpec> = {
   type: 'bubble',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => {
     const groupBy = parseDimension(raw, 'groupBy', ctx);
     const logScale = parseLogScale(raw, ctx.path);

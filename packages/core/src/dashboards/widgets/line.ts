@@ -10,6 +10,7 @@ export type LineWidgetSpec = WidgetBase & {
 
 export const lineWidgetSpec: WidgetSpecDefinition<LineWidgetSpec> = {
   type: 'line',
+  plugin: 'dashboards',
   defaultTopN: 6,
   validate: (raw, ctx, base) => ({ type: 'line', ...base, ...parseRankedFields(raw, ctx) }),
   serialize: serializeRankedFields,

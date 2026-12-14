@@ -9,6 +9,7 @@ export type StackedBarWidgetSpec = WidgetBase & {
 
 export const stackedBarWidgetSpec: WidgetSpecDefinition<StackedBarWidgetSpec> = {
   type: 'stackedBar',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => ({ type: 'stackedBar', ...base, groupBy: parseDimension(raw, 'groupBy', ctx) }),
   serialize: serializeGroupBy,
 };

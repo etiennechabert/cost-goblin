@@ -23,6 +23,7 @@ import { registerDigestHandlers } from './handlers/digest.js';
 import { registerTelemetryHandlers } from './handlers/telemetry.js';
 import { registerSyncLogHandlers } from './handlers/sync-log.js';
 import { registerWorkspacesHandlers } from './handlers/workspaces.js';
+import { registerPluginsHandlers } from './handlers/plugins.js';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
@@ -55,6 +56,7 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerTelemetryHandlers,
   registerSyncLogHandlers,
   registerWorkspacesHandlers,
+  registerPluginsHandlers,
 ];
 
 /** Registers every handler module's channels for `app`. */

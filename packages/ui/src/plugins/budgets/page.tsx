@@ -4,6 +4,7 @@ import type { PageDefinition } from '../page.js';
 
 export const budgetsPage: PageDefinition<'budgets'> = {
   id: 'budgets',
+  plugin: 'budgets',
   label: 'Budgets',
   description: 'Monthly budgets against the forecast',
   Icon: Wallet,

@@ -7,7 +7,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { asBucketPath, asProviderName, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
-import { PLUGIN_TOOLS } from '../plugins/index.js';
+import { PLUGIN_IDS, PLUGINS } from '@costgoblin/core';
+import { PLUGIN_TOOLS, PLUGIN_TOOLSETS } from '../plugins/index.js';
 import { registerTools } from '../tools/index.js';
 import { isRecord } from './helpers/json-result.js';
 
@@ -100,6 +101,15 @@ describe('plugin tool lists', () => {
   it('name each tool once across the plugins', () => {
     const names = PLUGIN_TOOLS.map(tool => tool.name);
     expect(names).toHaveLength(new Set(names).size);
+  });
+
+  it('give a tool the requirement of the plugin it belongs to, when the plugin has one', () => {
+    for (const id of PLUGIN_IDS) {
+      const requires = PLUGINS[id].requires;
+      for (const tool of PLUGIN_TOOLSETS[id] ?? []) {
+        if (tool.requires !== undefined) expect(tool.requires, tool.name).toBe(requires);
+      }
+    }
   });
 
   it('declare the requirement of the tools that need one, and of no other', () => {

@@ -8,6 +8,8 @@ import { validateConfig, validateDimensions, validateOrgTree } from './validator
 import { validateViews } from './views-validator.js';
 import { validateCostScope } from './cost-scope-validator.js';
 import { validateBudgets } from './budgets-validator.js';
+import { validatePluginChoices } from './plugins-validator.js';
+import type { PluginChoices } from '../plugins/state.js';
 
 export async function loadConfig(path: string): Promise<CostGoblinConfig> {
   const content = await readFile(path, 'utf-8');
@@ -65,4 +67,20 @@ export async function loadBudgets(path: string, liveDimensionIds?: ReadonlySet<s
   const raw: unknown = parse(content);
   // An empty file parses to null: no budgets, like no file.
   return raw === null || raw === undefined ? { budgets: [] } : validateBudgets(raw, liveDimensionIds);
+}
+
+/** plugins.yaml. A workspace without the file runs each plugin in its default
+ *  state; one that can't be read or doesn't validate rejects, so a save never
+ *  writes over it. */
+export async function loadPluginChoices(path: string): Promise<PluginChoices> {
+  let content: string;
+  try {
+    content = await readFile(path, 'utf-8');
+  } catch (err) {
+    if (isMissingFile(err)) return {};
+    throw err;
+  }
+  const raw: unknown = parse(content);
+  // An empty file parses to null: every plugin in its default state.
+  return raw === null || raw === undefined ? {} : validatePluginChoices(raw);
 }

@@ -10,6 +10,7 @@ export type HeatmapWidgetSpec = WidgetBase & {
 
 export const heatmapWidgetSpec: WidgetSpecDefinition<HeatmapWidgetSpec> = {
   type: 'heatmap',
+  plugin: 'dashboards',
   defaultTopN: 12,
   validate: (raw, ctx, base) => ({ type: 'heatmap', ...base, ...parseRankedFields(raw, ctx) }),
   serialize: serializeRankedFields,

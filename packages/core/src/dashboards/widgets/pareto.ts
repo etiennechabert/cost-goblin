@@ -9,6 +9,7 @@ export type ParetoWidgetSpec = WidgetBase & {
 
 export const paretoWidgetSpec: WidgetSpecDefinition<ParetoWidgetSpec> = {
   type: 'pareto',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => ({ type: 'pareto', ...base, groupBy: parseDimension(raw, 'groupBy', ctx) }),
   serialize: serializeGroupBy,
 };

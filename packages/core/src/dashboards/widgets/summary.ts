@@ -24,6 +24,7 @@ function parseMetric(raw: Record<string, unknown>, path: string): SummaryMetric 
 
 export const summaryWidgetSpec: WidgetSpecDefinition<SummaryWidgetSpec> = {
   type: 'summary',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => {
     const metric = parseMetric(raw, ctx.path);
     return { type: 'summary', ...base, ...(metric === undefined ? {} : { metric }) };

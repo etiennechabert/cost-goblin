@@ -13,6 +13,7 @@ export interface DigestPageState {
 
 export const digestPage: PageDefinition<'digest', DigestPageState> = {
   id: 'digest',
+  plugin: 'digest',
   label: 'Digest',
   description: 'Unusual days and the biggest moves',
   Icon: Activity,
