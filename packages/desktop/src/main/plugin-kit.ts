@@ -4,9 +4,8 @@
 // registers the plugins' handlers, so a plugin reaching back into that would
 // be an import cycle (`packages/plugins/src/__tests__/import-graph.test.ts`).
 export type { AppContext } from './handlers/context.js';
-export { originStore } from './query-log.js';
-export { providersEmptyForRange, resolveEntityName } from './handlers/query-utils.js';
-export { columnForDimension, resolveRollupSource } from './handlers/query-utils.js';
-export { isEnoent } from './fs-errors.js';
 export { prefsPath } from './handlers/context.js';
+export { originStore } from './query-log.js';
+export { columnForDimension, providersEmptyForRange, resolveEntityName, resolveRollupSource } from './handlers/query-utils.js';
+export { isEnoent } from './fs-errors.js';
 export { updatePrefsFile } from './handlers/prefs-file.js';

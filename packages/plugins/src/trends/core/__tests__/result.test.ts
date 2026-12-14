@@ -78,51 +78,7 @@ describe('buildTrendResult', () => {
     const result = await newSpendWindow(0, 5);
     expect(find([...result.increases, ...result.savings], 'Purchase')).toBeUndefined();
   });
-});
 
-describe('mergeTrendRowsByEntity', () => {
-  it('signs the ±100% of a merged entity new this period like its change', () => {
-    const [credit] = mergeTrendRowsByEntity([trendRow('Prod', -75, 0, -100)]);
-    expect(credit?.percentChange).toBe(-100);
-    const [spend] = mergeTrendRowsByEntity([trendRow('Prod', 250, 0, 100)]);
-    expect(spend?.percentChange).toBe(100);
-  });
-});
-
-// The rows a trend result is folded from, before any DuckDB.
-
-function shapedRow(entity: string, currentCost: number, previousCost: number): TrendRow {
-  return {
-    entity: asEntityRef(entity),
-    currentCost: asDollars(currentCost),
-    previousCost: asDollars(previousCost),
-    delta: asDollars(currentCost - previousCost),
-    percentChange: 0,
-  };
-}
-
-describe('mergeTrendRowsByEntity', () => {
-  it('recomputes percentChange against the merged previous total instead of averaging percentages', () => {
-    const [merged] = mergeTrendRowsByEntity([shapedRow('team-a', 110, 100), shapedRow('team-a', 30, 10)]);
-    expect(merged?.currentCost).toBe(140);
-    expect(merged?.previousCost).toBe(110);
-    expect(merged?.delta).toBe(30);
-    expect(merged?.percentChange).toBeCloseTo((30 / 110) * 100, 10);
-  });
-
-  it('reads a brand-new spend as +100% and an all-zero entity as 0%', () => {
-    const rows = mergeTrendRowsByEntity([shapedRow('new', 50, 0), shapedRow('idle', 0, 0)]);
-    expect(rows.find(r => r.entity === 'new')?.percentChange).toBe(100);
-    expect(rows.find(r => r.entity === 'idle')?.percentChange).toBe(0);
-  });
-
-  it('orders by absolute delta so the largest saving can outrank a smaller increase', () => {
-    const rows = mergeTrendRowsByEntity([shapedRow('up', 120, 100), shapedRow('down', 20, 100), shapedRow('flat', 5, 5)]);
-    expect(rows.map(r => r.entity)).toEqual(['down', 'up', 'flat']);
-  });
-});
-
-describe('buildTrendResult', () => {
   const rows = [
     { entity: 'grew', current_cost: 300, previous_cost: 100, delta: 200, percent_change: 200 },
     { entity: 'shrank', current_cost: 50, previous_cost: 150, delta: -100, percent_change: -66.7 },
@@ -150,5 +106,32 @@ describe('buildTrendResult', () => {
     expect(result.increases).toHaveLength(3);
     expect(result.savings).toHaveLength(1);
     expect(result.totalIncrease).toBe(251);
+  });
+});
+
+describe('mergeTrendRowsByEntity', () => {
+  it('signs the ±100% of a merged entity new this period like its change', () => {
+    const [credit] = mergeTrendRowsByEntity([trendRow('Prod', -75, 0, -100)]);
+    expect(credit?.percentChange).toBe(-100);
+    const [spend] = mergeTrendRowsByEntity([trendRow('Prod', 250, 0, 100)]);
+    expect(spend?.percentChange).toBe(100);
+  });
+
+  it('recomputes percentChange against the merged previous total instead of averaging percentages', () => {
+    const [merged] = mergeTrendRowsByEntity([trendRow('team-a', 110, 100, 10), trendRow('team-a', 30, 10, 200)]);
+    expect(merged?.currentCost).toBe(140);
+    expect(merged?.previousCost).toBe(110);
+    expect(merged?.delta).toBe(30);
+    expect(merged?.percentChange).toBeCloseTo((30 / 110) * 100, 10);
+  });
+
+  it('reads an entity with no cost in either period as 0%', () => {
+    const [idle] = mergeTrendRowsByEntity([trendRow('idle', 0, 0, 0)]);
+    expect(idle?.percentChange).toBe(0);
+  });
+
+  it('orders by absolute delta so the largest saving can outrank a smaller increase', () => {
+    const rows = mergeTrendRowsByEntity([trendRow('up', 120, 100, 20), trendRow('down', 20, 100, -80), trendRow('flat', 5, 5, 0)]);
+    expect(rows.map(r => r.entity)).toEqual(['down', 'up', 'flat']);
   });
 });

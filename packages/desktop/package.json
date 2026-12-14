@@ -7,10 +7,6 @@
     "./plugin-kit": {
       "import": "./src/main/plugin-kit.ts",
       "types": "./src/main/plugin-kit.ts"
-    },
-    "./testing": {
-      "import": "./src/__tests__/helpers/testing.ts",
-      "types": "./src/__tests__/helpers/testing.ts"
     }
   },
   "scripts": {

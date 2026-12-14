@@ -83,8 +83,8 @@ costgoblin/
     plugins/             # @costgoblin/plugins — one folder per plugin, holding all its layers
       src/
         tags/            # api.ts, core/, ui/, main/, mcp/
-        trends/
-        findings/        # (the other plugins move here in turn)
+        trends/          # api.ts, core/, ui/, main/, mcp/
+        findings/        # api.ts, ui/, main/, mcp/ (the other plugins move here in turn)
     web-backend/         # (Maybe Later) Express/Fastify server — imports @costgoblin/core
 ```
 
