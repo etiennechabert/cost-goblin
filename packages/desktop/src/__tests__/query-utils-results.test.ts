@@ -9,16 +9,14 @@ import {
   asEntityRef,
   asProviderName,
 } from '@costgoblin/core';
-import type { CostResult, CostRow, DimensionsConfig, OrgNode, TrendRow } from '@costgoblin/core';
+import type { CostResult, CostRow, DimensionsConfig, OrgNode } from '@costgoblin/core';
 import {
   applyOrgTreeRollup,
   buildAccountReverseMap,
   buildCostResult,
   buildEntityDetailResult,
-  buildTrendResult,
   isOwnerGroupBy,
   mergeCostRowsByEntity,
-  mergeTrendRowsByEntity,
   resolveAvailablePeriods,
   resolveEntityName,
   toNum,
@@ -36,16 +34,6 @@ function costRow(entity: string, totalCost: number, serviceCosts: Record<string,
     totalCost: asDollars(totalCost),
     serviceCosts: Object.fromEntries(Object.entries(serviceCosts).map(([k, v]) => [k, asDollars(v)])),
     ...(isVirtual ? { isVirtual: true } : {}),
-  };
-}
-
-function trendRow(entity: string, currentCost: number, previousCost: number): TrendRow {
-  return {
-    entity: asEntityRef(entity),
-    currentCost: asDollars(currentCost),
-    previousCost: asDollars(previousCost),
-    delta: asDollars(currentCost - previousCost),
-    percentChange: 0,
   };
 }
 
@@ -199,27 +187,6 @@ describe('mergeCostRowsByEntity', () => {
   });
 });
 
-describe('mergeTrendRowsByEntity', () => {
-  it('recomputes percentChange against the merged previous total instead of averaging percentages', () => {
-    const [merged] = mergeTrendRowsByEntity([trendRow('team-a', 110, 100), trendRow('team-a', 30, 10)]);
-    expect(merged?.currentCost).toBe(140);
-    expect(merged?.previousCost).toBe(110);
-    expect(merged?.delta).toBe(30);
-    expect(merged?.percentChange).toBeCloseTo((30 / 110) * 100, 10);
-  });
-
-  it('reads a brand-new spend as +100% and an all-zero entity as 0%', () => {
-    const rows = mergeTrendRowsByEntity([trendRow('new', 50, 0), trendRow('idle', 0, 0)]);
-    expect(rows.find(r => r.entity === 'new')?.percentChange).toBe(100);
-    expect(rows.find(r => r.entity === 'idle')?.percentChange).toBe(0);
-  });
-
-  it('orders by absolute delta so the largest saving can outrank a smaller increase', () => {
-    const rows = mergeTrendRowsByEntity([trendRow('up', 120, 100), trendRow('down', 20, 100), trendRow('flat', 5, 5)]);
-    expect(rows.map(r => r.entity)).toEqual(['down', 'up', 'flat']);
-  });
-});
-
 describe('buildCostResult', () => {
   it('folds one row per (entity, service) into entity rows, the grand total and the top services', () => {
     const result = buildCostResult([
@@ -250,37 +217,6 @@ describe('buildCostResult', () => {
     const services = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
     const rows = services.map((service, i) => ({ entity: 'e', total_cost: 100, service, service_cost: i + 1 }));
     expect(buildCostResult(rows, RANGE).topServices).toEqual(['G', 'F', 'E', 'D', 'C']);
-  });
-});
-
-describe('buildTrendResult', () => {
-  const rows = [
-    { entity: 'grew', current_cost: 300, previous_cost: 100, delta: 200, percent_change: 200 },
-    { entity: 'shrank', current_cost: 50, previous_cost: 150, delta: -100, percent_change: -66.7 },
-    { entity: 'tiny-delta', current_cost: 101, previous_cost: 100, delta: 1, percent_change: 1 },
-    { entity: 'tiny-percent', current_cost: 10_050, previous_cost: 10_000, delta: 50, percent_change: 0.5 },
-  ];
-
-  it('splits rows past both thresholds into increases and savings, totalling each side', () => {
-    const result = buildTrendResult(rows, 10, 5);
-    expect(result.increases.map(r => r.entity)).toEqual(['grew']);
-    expect(result.savings.map(r => r.entity)).toEqual(['shrank']);
-    expect(result.totalIncrease).toBe(200);
-    expect(result.totalSavings).toBe(100);
-    expect(result.savings[0]).toEqual({
-      entity: asEntityRef('shrank'),
-      currentCost: asDollars(50),
-      previousCost: asDollars(150),
-      delta: asDollars(-100),
-      percentChange: -66.7,
-    });
-  });
-
-  it('keeps every row when both thresholds are zero', () => {
-    const result = buildTrendResult(rows, 0, 0);
-    expect(result.increases).toHaveLength(3);
-    expect(result.savings).toHaveLength(1);
-    expect(result.totalIncrease).toBe(251);
   });
 });
 

@@ -23,3 +23,8 @@ export {
   toStr,
   withinLagResult,
 } from './tools/tool-helpers.js';
+export { formatDollars } from './formatters/cost.js';
+export { lookupDimension } from './tools/tool-helpers.js';
+export { redactHome, toSingleLine } from './formatters/neutralize.js';
+export type { MetaField } from './formatters/result.js';
+export { toolResult } from './tools/tool-helpers.js';

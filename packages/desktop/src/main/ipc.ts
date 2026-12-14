@@ -4,7 +4,6 @@ import { registerSyncHandlers } from './handlers/sync.js';
 import { registerConfigHandlers } from './handlers/config.js';
 import { registerSetupHandlers } from './handlers/setup.js';
 import { registerDimensionsHandlers } from './handlers/dimensions.js';
-import { registerSavingsHandlers } from './handlers/savings.js';
 import { registerUIHandlers } from './handlers/ui.js';
 import { registerOrgHandlers } from './handlers/org.js';
 import { registerAutoSyncHandlers } from './handlers/auto-sync.js';
@@ -25,6 +24,8 @@ import { registerSyncLogHandlers } from './handlers/sync-log.js';
 import { registerWorkspacesHandlers } from './handlers/workspaces.js';
 import { registerPluginsHandlers } from './handlers/plugins.js';
 import { registerTagsHandlers } from '@costgoblin/plugins/tags/main';
+import { registerTrendHandlers } from '@costgoblin/plugins/trends/main';
+import { registerFindingsHandlers } from '@costgoblin/plugins/findings/main';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
@@ -38,7 +39,6 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerConfigHandlers,
   registerSetupHandlers,
   registerDimensionsHandlers,
-  registerSavingsHandlers,
   registerUIHandlers,
   registerOrgHandlers,
   registerAutoSyncHandlers,
@@ -59,6 +59,8 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerWorkspacesHandlers,
   registerPluginsHandlers,
   registerTagsHandlers,
+  registerTrendHandlers,
+  registerFindingsHandlers,
 ];
 
 /** Registers every handler module's channels for `app`. */

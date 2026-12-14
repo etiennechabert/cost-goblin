@@ -6,3 +6,7 @@
 export type { AppContext } from './handlers/context.js';
 export { originStore } from './query-log.js';
 export { providersEmptyForRange, resolveEntityName } from './handlers/query-utils.js';
+export { columnForDimension, resolveRollupSource } from './handlers/query-utils.js';
+export { isEnoent } from './fs-errors.js';
+export { prefsPath } from './handlers/context.js';
+export { updatePrefsFile } from './handlers/prefs-file.js';

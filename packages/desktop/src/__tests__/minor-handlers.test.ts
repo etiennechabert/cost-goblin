@@ -6,7 +6,7 @@ import { SEED_VIEWS_CONFIG } from '@costgoblin/core';
 import { registerBaselinesHandlers } from '../main/handlers/baselines.js';
 import { registerMcpHandlers } from '../main/handlers/mcp-handler.js';
 import { registerRollupHandlers } from '../main/handlers/rollup.js';
-import { registerSavingsHandlers } from '../main/handlers/savings.js';
+import { registerFindingsHandlers } from '@costgoblin/plugins/findings/main';
 import { POST_SETUP_FLAG } from '../main/handlers/setup.js';
 import { registerSyncLogHandlers } from '../main/handlers/sync-log.js';
 import { registerTelemetryHandlers } from '../main/handlers/telemetry.js';
@@ -94,7 +94,7 @@ describe('savings preferences', () => {
 
   it('defaults to nothing hidden and the highest-savings commitment, and round-trips a save', async () => {
     const h = await harness();
-    registerSavingsHandlers(h.app);
+    registerFindingsHandlers(h.app);
     expect(await h.ipc.invoke('savings:get-preferences')).toEqual({ hiddenActionTypes: [], preferredCommitment: HIGHEST });
     await h.ipc.invoke('savings:save-preferences', { hiddenActionTypes: ['Delete', 'Upgrade'] });
     expect(await h.ipc.invoke('savings:get-preferences')).toEqual({ hiddenActionTypes: ['Delete', 'Upgrade'], preferredCommitment: HIGHEST });
@@ -102,7 +102,7 @@ describe('savings preferences', () => {
 
   it('merges each save into the file, so saving one field keeps the other', async () => {
     const h = await harness();
-    registerSavingsHandlers(h.app);
+    registerFindingsHandlers(h.app);
     await h.ipc.invoke('savings:save-preferences', { hiddenActionTypes: ['Delete'] });
     await h.ipc.invoke('savings:save-preferences', { preferredCommitment: { term: 'OneYear', paymentOption: 'NoUpfront' } });
     expect(await h.ipc.invoke('savings:get-preferences')).toEqual({
@@ -118,7 +118,7 @@ describe('savings preferences', () => {
 
   it('writes only the valid fields of a save payload', async () => {
     const h = await harness();
-    registerSavingsHandlers(h.app);
+    registerFindingsHandlers(h.app);
     await h.ipc.invoke('savings:save-preferences', { hiddenActionTypes: ['Delete'] });
     await h.ipc.invoke('savings:save-preferences', {
       hiddenActionTypes: 'Delete',
@@ -133,7 +133,7 @@ describe('savings preferences', () => {
 
   it('rejects a preferences file that is there but cannot be read, rather than reporting defaults', async () => {
     const h = await harness();
-    registerSavingsHandlers(h.app);
+    registerFindingsHandlers(h.app);
     // A directory where the file should be: EISDIR, like EACCES, is not "absent".
     await mkdir(join(h.ws.stateDir, 'savings-preferences.json'));
     await expect(h.ipc.invoke('savings:get-preferences')).rejects.toThrow(/EISDIR/);
@@ -141,7 +141,7 @@ describe('savings preferences', () => {
 
   it('ignores a malformed saved list and an unknown commitment term', async () => {
     const h = await harness();
-    registerSavingsHandlers(h.app);
+    registerFindingsHandlers(h.app);
     await writeFile(join(h.ws.stateDir, 'savings-preferences.json'), JSON.stringify({
       hiddenActionTypes: ['Delete', 3],
       preferredCommitment: { term: 'ThreeYears', paymentOption: 'Monthly' },

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeveralSourcesError, sqlEscapeString } from '@costgoblin/core';
-import { registerQueryHandlers } from '../main/handlers/query.js';
+import { registerFindingsHandlers } from '@costgoblin/plugins/findings/main';
 import { at, createHarness, FIXTURE_AWS_PROVIDER, list, num, str, type Harness } from './helpers/ipc-harness.js';
 
 /** query:savings over Cost Optimization Hub snapshots written into a fresh
@@ -20,7 +20,7 @@ afterEach(async () => {
 
 async function savingsApp(config: 'single' | 'multi' = 'single'): Promise<Harness> {
   const h = await createHarness({ config, data: 'none' });
-  registerQueryHandlers(h.app);
+  registerFindingsHandlers(h.app);
   harnesses.push(h);
   return h;
 }

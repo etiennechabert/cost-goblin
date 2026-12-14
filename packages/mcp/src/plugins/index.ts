@@ -1,11 +1,11 @@
 import { coreTools } from './core.js';
 import { forecastTools } from './forecast.js';
 import { budgetsTools } from './budgets.js';
-import { trendsTools } from './trends.js';
+import { trendsTools } from '@costgoblin/plugins/trends/mcp';
 import { tagsTools } from '@costgoblin/plugins/tags/mcp';
 import { explorerTools } from './explorer.js';
 import { aiAssistantTools } from './ai-assistant.js';
-import { findingsTools } from './findings.js';
+import { findingsTools } from '@costgoblin/plugins/findings/mcp';
 import { baselinesTools } from './baselines.js';
 import { PLUGIN_IDS, type PluginId } from '@costgoblin/core';
 import type { PluginTool } from '../tools/define-tool.js';
