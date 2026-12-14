@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildCostQuery, buildDailyCostsQuery, buildTrendQuery, buildMissingTagsQuery, buildNonResourceCostQuery, buildEntityDetailQuery, buildSource, computePeriodsInRange } from '../query/builder.js';
 import { periodDaysKnown, periodsForRange } from '../query/period-days.js';
+import { SeveralSourcesError } from '../config/workspace-source.js';
 import type { ProviderSourceSpec } from '../query/builder.js';
 import type { DimensionsConfig } from '../types/config.js';
 import { asDimensionId, asDateString, asDollars, asEntityRef, asHourString, asProviderName, asTagValue, tagSqlColumn } from '../types/branded.js';
@@ -25,7 +26,8 @@ const dimensions: DimensionsConfig = {
 
 // Single provider named 'aws' keeps the pre-#516 '/data/aws/raw/...' path
 // literals valid: the path segment is now the provider name.
-const providers: ProviderSourceSpec[] = [{ name: asProviderName('aws'), type: 'aws' }];
+const source = { name: asProviderName('aws'), type: 'aws' as const };
+const providers: ProviderSourceSpec[] = [source];
 
 describe('buildCostQuery', () => {
   it('generates valid SQL for built-in dimension', () => {
@@ -181,32 +183,31 @@ describe('periodsForRange', () => {
   });
 });
 
-// A provider's branch with no period is the tier wildcard: every file it has.
-describe('the providers a range reads', () => {
+// The source read with no period is the tier wildcard: every file it has.
+describe('the periods a range reads', () => {
   const dims: DimensionsConfig = { builtIn: [{ name: asDimensionId('service'), label: 'Service', field: 'service' }], tags: [] };
   const aws = { name: asProviderName('aws-main'), type: 'aws' as const, availablePeriods: ['2026-10', '2026-11'], periodDays: { '2026-10': ['2026-10-31'], '2026-11': ['2026-11-01', '2026-11-16'] } };
   const gcp = { name: asProviderName('gcp-main'), type: 'gcp' as const, availablePeriods: ['2026-10', '2026-11'], periodDays: { '2026-10': ['2026-10-31'], '2026-11': ['2026-11-01', '2026-11-14'] } };
   const sqlFor = (providers: readonly ProviderSourceSpec[], day: string): string =>
     buildCostQuery({ groupBy: asDimensionId('service'), dateRange: { start: asDateString(day), end: asDateString(day) }, filters: {} }, { dataDir: '/data', dimensions: dims, providers }).sql;
 
-  it('leaves out a provider whose files hold no day of the range, rather than read all of them', () => {
-    const sql = sqlFor([aws, gcp], '2026-11-16');
-    expect(sql).toContain('/data/aws-main/raw/daily-2026-11/*.parquet');
-    expect(sql).not.toContain('gcp-main');
+  it('reads the periods whose files hold a day of the range', () => {
+    expect(sqlFor([aws], '2026-11-16')).toContain('/data/aws-main/raw/daily-2026-11/*.parquet');
+    expect(sqlFor([aws], '2026-10-31')).toContain("'/data/aws-main/raw/daily-2026-10/*.parquet'");
   });
 
-  it('still reads a provider by wildcard when its days are not all known, or when no provider holds the range', () => {
-    const unknown = { ...gcp, periodDays: { '2026-11': gcp.periodDays['2026-11'] } };
-    expect(sqlFor([aws, unknown], '2026-09-30')).toContain('/data/gcp-main/raw/daily-*/*.parquet');
-    const nothing = sqlFor([aws, gcp], '2026-12-25');
-    expect(nothing).toContain('/data/aws-main/raw/daily-*/*.parquet');
-    expect(nothing).toContain('/data/gcp-main/raw/daily-*/*.parquet');
+  it('reads the source by wildcard when no period holds the range', () => {
+    expect(sqlFor([aws], '2026-12-25')).toContain('/data/aws-main/raw/daily-*/*.parquet');
+  });
+
+  it('refuses a workspace that lists several sources', () => {
+    expect(() => sqlFor([aws, gcp], '2026-11-16')).toThrow(SeveralSourcesError);
   });
 });
 
 describe('buildSource narrowed paths', () => {
   it('emits read_parquet with a list of month paths when periods are given', () => {
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions, providers: [{ name: asProviderName('aws'), type: 'aws', periods: ['2026-03', '2026-04'] }] });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions, provider: { name: asProviderName('aws'), type: 'aws', periods: ['2026-03', '2026-04'] } });
     expect(sql).toContain("'/data/aws/raw/daily-2026-03/*.parquet'");
     expect(sql).toContain("'/data/aws/raw/daily-2026-04/*.parquet'");
     expect(sql).not.toContain("daily-*/*.parquet");
@@ -219,14 +220,14 @@ describe('buildSource narrowed paths', () => {
   });
 
   it('falls back to the wildcard when periods are empty or omitted', () => {
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions, providers: [{ name: asProviderName('aws'), type: 'aws', periods: [] }] });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions, provider: { name: asProviderName('aws'), type: 'aws', periods: [] } });
     expect(sql).toContain("read_parquet('/data/aws/raw/daily-*/*.parquet', union_by_name=true)");
-    const sql2 = buildSource({ dataDir: '/data', tier: 'daily', dimensions, providers });
+    const sql2 = buildSource({ dataDir: '/data', tier: 'daily', dimensions, provider: source });
     expect(sql2).toContain("read_parquet('/data/aws/raw/daily-*/*.parquet', union_by_name=true)");
   });
 
   it('uses the hourly prefix when tier is hourly', () => {
-    const sql = buildSource({ dataDir: '/data', tier: 'hourly', dimensions, providers: [{ name: asProviderName('aws'), type: 'aws', periods: ['2026-04'] }] });
+    const sql = buildSource({ dataDir: '/data', tier: 'hourly', dimensions, provider: { name: asProviderName('aws'), type: 'aws', periods: ['2026-04'] } });
     expect(sql).toContain("'/data/aws/raw/hourly-2026-04/*.parquet'");
   });
 });
@@ -418,7 +419,7 @@ describe('buildSource with account tag fallback', () => {
       builtIn: [{ name: asDimensionId('account'), label: 'Account', field: 'account_id' }],
       tags: [{ tagName: 'system', label: 'System', concept: 'product', accountTagFallback: 'sb:system' }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     expect(sql).toContain('COALESCE(NULLIF(');
     expect(sql).toContain(`fallback_${tagSqlColumn({ tagName: 'system' })}`);
     expect(sql).not.toContain('unknown');
@@ -429,7 +430,7 @@ describe('buildSource with account tag fallback', () => {
       builtIn: [{ name: asDimensionId('account'), label: 'Account', field: 'account_id' }],
       tags: [{ tagName: 'system', label: 'System', concept: 'product', accountTagFallback: 'sb:owner', missingValueTemplate: 'unknown-{fallback}' }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     expect(sql).toContain("'unknown-'");
     expect(sql).toContain(`fallback_${tagSqlColumn({ tagName: 'system' })}`);
     expect(sql).toContain('COALESCE');
@@ -440,7 +441,7 @@ describe('buildSource with account tag fallback', () => {
       builtIn: [{ name: asDimensionId('account'), label: 'Account', field: 'account_id' }],
       tags: [{ tagName: 'team', label: 'Team', accountTagFallback: 'sb:team', missingValueTemplate: '{fallback}' }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     expect(sql).toContain('COALESCE(NULLIF(');
     expect(sql).toContain(`fallback_${tagSqlColumn({ tagName: 'team' })}`);
     // Should NOT contain string concatenation — {fallback} is passthrough
@@ -452,7 +453,7 @@ describe('buildSource with account tag fallback', () => {
       builtIn: [{ name: asDimensionId('account'), label: 'Account', field: 'account_id' }],
       tags: [{ tagName: 'system', label: 'System', accountTagFallback: 'sb:system' }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, provider: source });
     // The source's one join is then the short descriptions'.
     expect(sql).not.toContain('acct_tags');
     expect(sql).not.toContain('read_json');
@@ -464,7 +465,7 @@ describe('buildSource with account tag fallback', () => {
       builtIn: [{ name: asDimensionId('account'), label: 'Account', field: 'account_id' }],
       tags: [{ tagName: 'team', label: 'Team', accountTagFallback: '__ouPath__' }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     expect(sql).toContain(`ouPath AS fallback_${tagSqlColumn({ tagName: 'team' })}`);
     expect(sql).toContain('COALESCE(NULLIF(');
   });
@@ -474,7 +475,7 @@ describe('buildSource with account tag fallback', () => {
       builtIn: [{ name: asDimensionId('account'), label: 'Account', field: 'account_id' }],
       tags: [{ label: 'Department', accountTagFallback: '__ouPath__' }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     // Column name derives from "ou_path" since no tagName was provided.
     expect(ouColumn).toMatch(/^tag_ou_path_[0-9a-f]{8}$/);
     expect(sql).toContain(`acct_tags.fallback_${ouColumn} AS ${ouColumn}`);
@@ -493,7 +494,7 @@ describe('buildSource with account tag fallback', () => {
         pathSegment: { separator: ' / ', index: 1 },
       }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     const departmentColumn = tagSqlColumn({ tagName: 'department' });
     expect(sql).toContain(`split_part(COALESCE(NULLIF(element_at(src.Tags, 'department')[1], ''), acct_tags.fallback_${departmentColumn}), ' / ', 1)`);
     expect(sql).toContain(`AS ${departmentColumn}`);
@@ -508,7 +509,7 @@ describe('buildSource with account tag fallback', () => {
         pathSegment: { separator: ' / ', index: 1 },
       }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     expect(sql).toContain(`split_part(acct_tags.fallback_${ouColumn}, ' / ', 1)`);
     expect(sql).toContain(`AS ${ouColumn}`);
   });
@@ -522,7 +523,7 @@ describe('buildSource with account tag fallback', () => {
         pathSegment: { separator: ' / ', index: -1 },
       }],
     };
-    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', providers });
+    const sql = buildSource({ dataDir: '/data', tier: 'daily', dimensions: dims, orgAccountsPath: '/org-tags.json', provider: source });
     expect(sql).toContain(`split_part(acct_tags.fallback_${ouColumn}, ' / ', -1)`);
   });
 });

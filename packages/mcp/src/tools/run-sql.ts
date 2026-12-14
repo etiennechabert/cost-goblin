@@ -1,7 +1,7 @@
 import {
   assertDateString,
   buildSource,
-  providerBranchesForRange,
+  providerBranchForRange,
   logger,
 } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
@@ -234,10 +234,10 @@ async function buildCostsCte(ctx: McpContext, dateRange: { start: string; end: s
     return `costs AS (SELECT * FROM ${matSource} WHERE usage_date BETWEEN '${dateRange.start}' AND '${dateRange.end}')`;
   }
   const allProviders = await getQueryProviders(ctx, 'daily');
-  // The billing periods holding a day of the range, per provider; providers
-  // with nothing in range are dropped (a zero-match glob fails the whole union).
-  const branches = providerBranchesForRange(allProviders, dateRange);
-  if (branches.length === 0) return null;
+  // The source's billing periods holding a day of the range; with none,
+  // nothing to read.
+  const branch = providerBranchForRange(allProviders, dateRange);
+  if (branch === null) return null;
   // Mirror the dashboards: the active Cost Scope's metric backs `cost`.
   const scopeMetric = (await ctx.getCostScope()).costMetric;
   const source = buildSource({
@@ -245,7 +245,7 @@ async function buildCostsCte(ctx: McpContext, dateRange: { start: string; end: s
     tier: 'daily',
     dimensions: await ctx.getQueryDimensions(),
     orgAccountsPath: await ctx.getOrgAccountsPath(),
-    providers: branches,
+    provider: branch,
     costMetric: scopeMetric,
   });
   return `costs AS (SELECT * FROM ${source} WHERE usage_date BETWEEN '${dateRange.start}' AND '${dateRange.end}')`;

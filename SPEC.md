@@ -215,8 +215,8 @@ and analysis pages, Data & Sync shows the same notice, nothing is synced into
 it (auto-sync, manual sync and prune refuse it), it gets no rollup, digest or
 baselines, and a query, an MCP tool's included, fails with
 `SeveralSourcesError`, whose message says how to recreate it. There is no
-automatic split and no migration. The multi-provider machinery below is being
-removed (plugin migration step 7).
+automatic split and no migration. Queries read the source alone (one SELECT,
+no union of providers).
 
 **Providers are first-class (#516).** A workspace configures N provider
 *instances* — including N of the same type, e.g. two AWS payer accounts. Each
@@ -224,35 +224,19 @@ instance has a validated `name` (same rules as workspace names, reserved:
 `raw`/`rollup`/`meta`) that keys its on-disk tree
 `{dataDir}/{providerName}/{raw,rollup,meta}` and appears as the value of the
 built-in `provider` dimension. Providers sync independently (own etags,
-timestamps, failure state — one payer's expired credentials never block the
-others) and queries UNION one SELECT branch per provider, each with its own
-Parquet globs and cost expression, plus an injected constant `provider`
-column. The *ingest contract*: a provider adapter's only job is keeping its
-`raw/{tier}-{YYYY-MM}/` dirs populated with valid FOCUS 1.2 Parquet carrying
-the required columns below. Everything above `raw/` is provider-agnostic.
-Multi-provider caveats (v1): the pre-aggregated rollup accelerates only
-single-provider workspaces (multi-provider queries read raw via the union).
+timestamps, failure state). Queries read the source's Parquet globs, with an
+injected constant `provider` column. The *ingest contract*: a provider
+adapter's only job is keeping its `raw/{tier}-{YYYY-MM}/` dirs populated with
+valid FOCUS 1.2 Parquet carrying the required columns below. Everything above
+`raw/` is provider-agnostic.
 
-**Currency.** The app reads each provider's `BillingCurrency` (one
+**Currency.** The app reads the source's `BillingCurrency` (one
 distinct-value read per billing period, kept while its files stay the same)
-and shows every amount in the workspace's currency, in the views and in the
-MCP answers alike:
-
-- A workspace whose files are in one currency shows it, as billed. Nothing is
-  converted: a GCP workspace billed in EUR is in euros.
-- A workspace whose providers bill in different currencies (AWS in USD beside
-  GCP in EUR) is converted to US dollars where its files are read
-  (`buildSource`): the amounts of each provider that bills in anything else
-  are divided by the exchange rate in its own export. Google writes one per
-  invoice month (`currency_conversion_rate`, dollars to the billing currency)
-  and bills with it. A header notice and the MCP coverage banner say whose
-  amounts are converted, since they no longer match that provider's bill.
-- Where a provider that would need converting has no rate in its export (an
-  AWS account billed in another currency), or some of its rows carry none
-  (a Google export without the column), nothing is converted and the
-  workspace is *mixed*: a total across providers adds unlike amounts, so no
-  sign is shown and the notice says which provider bills in what. A single
-  provider whose own files hold two currencies is mixed too.
+and shows every amount in that currency, as billed, in the views and in the
+MCP answers alike: a GCP workspace billed in EUR is in euros. Nothing is
+converted. A source whose own files hold two currencies is *mixed*: a total
+adds unlike amounts, so no sign is shown, and a header notice and the MCP
+coverage banner say what it bills in.
 
 A file with no `BillingCurrency` says nothing, and a workspace where none
 names one keeps the dollar sign.
@@ -1421,7 +1405,7 @@ Aliases and normalization rules are applied in SQL WHERE clauses and GROUP BY ex
 
 ### Sync Layout: Per-Period, No Repartitioning
 
-CostGoblin downloads the export's Parquet directly into `{providerName}/raw/{tier}-{period}/` and queries them as-is via `read_parquet('.../raw/daily-*/*.parquet')` glob patterns (one glob list per provider, unioned). No staging, no DuckDB-side rewrite.
+CostGoblin downloads the export's Parquet directly into `{providerName}/raw/{tier}-{period}/` and queries them as-is via `read_parquet('.../raw/daily-*/*.parquet')` glob patterns. No staging, no DuckDB-side rewrite.
 
 **Why no repartitioning:**
 - DuckDB pushes date filters down to row groups within Parquet files via column statistics. For typical monthly files (~1GB), filtering "last 7 days" still reads only the relevant row groups, not the full file.

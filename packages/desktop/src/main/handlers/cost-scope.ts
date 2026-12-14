@@ -12,7 +12,7 @@ import {
   buildRuleMatchExpr,
   logger,
   namesShortDescription,
-  providerBranchesForRange,
+  providerBranchForRange,
   QueryBuilder,
   tagDimColumn,
   tagSqlColumnsById,
@@ -149,14 +149,14 @@ export function registerCostScopeHandlers(app: AppContext): void {
     // Empty while onboarding (no provider configured) — same zero-period
     // early return as "no months on disk".
     if (window === null) return zero;
-    const branches = providerBranchesForRange(await getQueryProviders('daily'), { start: startStr, end: endStr });
-    if (branches.length === 0) return zero;
+    const branch = providerBranchForRange(await getQueryProviders('daily'), { start: startStr, end: endStr });
+    if (branch === null) return zero;
 
     const orgPath = await getOrgAccountsPath();
 
     const sourceOptions: BuildSourceOptions = {
       dataDir: ctx.dataDir, tier: 'daily', dimensions, orgAccountsPath: orgPath,
-      providers: branches,
+      provider: branch,
       costMetric: config.costMetric,
     };
     const source = buildSource(sourceOptions);

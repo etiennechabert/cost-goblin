@@ -6,7 +6,7 @@ import {
   capDateRange,
   CHARGE_PERIOD_START_UTC_SQL,
   computePeriodsInRange,
-  providerBranchesForRange,
+  providerBranchForRange,
   daysBefore,
   DEFAULT_LAG_DAYS,
   freshnessCutoff,
@@ -150,7 +150,7 @@ export async function buildQueryContextOpts(
   const providers = await getQueryProviders(ctx, tier);
 
   // Empty only when NO provider has a billing period holding a day of the range.
-  const anyData = providerBranchesForRange(providers, dateRange).length > 0;
+  const anyData = providerBranchForRange(providers, dateRange) !== null;
 
   if (!anyData) {
     logger.debug('query:plan', { tier, mode: 'empty', requestedMonths: computePeriodsInRange(dateRange).length, providers: providers.length });

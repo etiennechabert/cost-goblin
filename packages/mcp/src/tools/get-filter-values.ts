@@ -1,7 +1,7 @@
 import {
   asDimensionId,
   buildSource,
-  providerBranchesForRange,
+  providerBranchForRange,
   QueryBuilder,
   resolveField,
   logger,
@@ -60,10 +60,10 @@ export async function getFilterValues(
   const endParam = qb.addParam(dateRange.end);
 
   const allProviders = await getQueryProviders(ctx, 'daily');
-  // The billing periods holding a day of the range, per provider; providers
-  // with nothing in range are dropped (a zero-match glob fails the whole union).
-  const branches = providerBranchesForRange(allProviders, dateRange);
-  if (branches.length === 0) {
+  // The source's billing periods holding a day of the range; with none,
+  // nothing to read.
+  const branch = providerBranchForRange(allProviders, dateRange);
+  if (branch === null) {
     return emptyRangeResult(ctx, dateRange, format, `${dimLabel} Values (${dateRange.start} to ${dateRange.end})`);
   }
   const source = buildSource({
@@ -71,7 +71,7 @@ export async function getFilterValues(
     tier: 'daily',
     dimensions,
     orgAccountsPath: orgPath,
-    providers: branches,
+    provider: branch,
     costMetric: scopeMetric,
   });
 

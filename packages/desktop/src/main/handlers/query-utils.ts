@@ -70,10 +70,7 @@ export function columnForDimension(dimensions: DimensionsConfig, dimId: string):
 
 /** Resolve the rollup source for a dashboard query, or undefined to use raw.
  *  Gates on the RollupStore (daily tier, every touched period valid, every
- *  needed column in-grain) AND on exactly one configured provider — the
- *  store is bound to the first provider's tree, so a multi-provider query
- *  routed through it would silently drop every other provider's spend.
- *  Multi-provider queries read raw via the per-provider union instead.
+ *  needed column in-grain), which is built from the workspace's source.
  *  The caller still applies its own date-range WHERE — the rollup glob
  *  spans all months, so it is NOT pre-windowed like the old in-memory
  *  base.
@@ -94,8 +91,8 @@ export function resolveRollupSource(
   tier: 'daily' | 'hourly',
   neededColumns: readonly string[],
 ): string | undefined {
-  const [provider, ...others] = providers;
-  if (provider === undefined || others.length > 0) return undefined;
+  const [provider] = providers;
+  if (provider === undefined) return undefined;
   return rollupStore.resolveSource({ requiredPeriods: periodsForRange(provider, dateRange), tier, neededColumns });
 }
 

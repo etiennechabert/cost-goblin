@@ -29,9 +29,6 @@ export const gcpSource = {
     // x_Location reaches the files because it passes every export column
     // through, so an export without one has none.
     optionalColumns: ['x_Location'],
-    // Google writes one rate per invoice month in `currency_conversion_rate`,
-    // and bills with it.
-    usdRateColumn: 'x_CurrencyConversionRate',
     // Google's description is the SKU's name, with nothing to remove.
     rewritesChargeDescription: false,
     columnExprs: prefix => ({

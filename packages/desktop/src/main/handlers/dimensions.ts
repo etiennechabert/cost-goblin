@@ -175,12 +175,7 @@ export function registerDimensionsHandlers(app: AppContext): void {
     const period = latest.replace(/^daily-/, '');
     const costScope = await getQueryCostScope();
     const orgAccountsPath = await getOrgAccountsPath();
-    // Probe ONLY the provider whose latest month was just listed — handing
-    // the same period to every provider's branch would emit zero-match globs
-    // for providers without that month (DuckDB fails the whole union). A
-    // single-provider preview is the deliberate fast path. The branch is
-    // built by hand, so it carries the spec's conversion itself: the values
-    // are ranked and costed in the currency the queries add them in.
+    // Probe the source's latest month, just listed.
     // The Short Description editor previews the length in its field, saved
     // or not: the source cuts at the length the dimensions carry.
     const savedDimensions = await getQueryDimensions();
@@ -191,7 +186,7 @@ export function registerDimensionsHandlers(app: AppContext): void {
     const source = buildSource({
       dataDir: ctx.dataDir, tier: 'daily', dimensions,
       orgAccountsPath,
-      providers: [{ name: spec.name, type: spec.type, periods: [period], convertTo: spec.convertTo }],
+      provider: { name: spec.name, type: spec.type, periods: [period] },
       costMetric: 'billed',
       marketplaceAttribution: costScope.marketplaceAttribution,
     });

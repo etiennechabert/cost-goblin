@@ -39,7 +39,7 @@ function scope(rules: CostScopeConfig['rules']): CostScopeConfig {
 }
 
 function rawSourceJan(): string {
-  return buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, providers: [{ name: PROVIDER, type: 'aws', periods: [PERIOD] }], costMetric: 'effective' });
+  return buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, provider: { name: PROVIDER, type: 'aws', periods: [PERIOD] }, costMetric: 'effective' });
 }
 
 describe('rollupGrainDimensions', () => {

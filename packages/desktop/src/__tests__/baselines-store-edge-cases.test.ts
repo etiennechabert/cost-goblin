@@ -1274,26 +1274,6 @@ describe('BaselineStore — a recompute rewrites a baseline only from data it re
     expect(ids((await store.list(deps, {})).items).sort()).toEqual([...TREND_IDS].sort());
   });
 
-  it('keeps the baselines a missing provider may hold, while those with rows refresh', async () => {
-    const seeded = await seedTrends(dir);
-    // aws-second has nothing synced: a tuple or scope with no rows may just be its.
-    const partial: readonly ProviderSourceSpec[] = [...SYNCED, { name: asProviderName('aws-second'), type: 'aws', availablePeriods: [] }];
-    engine.totals = [{ account_id: '333', service: 'EC2', total: 5000 }];
-    engine.daily = { rows: [{ date: '2026-03-01', account_id: '333', service: 'EC2', cost: 30 }] };
-    engine.dailyCosts = (params) => (params.includes('EC2') ? [{ date: '2026-03-01', group_name: 'EC2', cost: 20 }] : []);
-    const store = new BaselineStore(dir, clock);
-    const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(partial) });
-
-    await store.recompute(deps);
-
-    expect(store.getStatus().state).toBe('idle');
-    expect((await store.getDetail(deps, 'manual'))?.dailyHistory).toEqual([{ date: '2026-03-01', cost: 20 }]);
-    // Neither vanished nor spent nothing: the view's query found no rows, and
-    // discovery didn't see the two discovered tuples.
-    for (const id of ['view', 'noted', 'untouched']) await expectSeeded(store, deps, seeded, id);
-    expect((await store.list(deps, {})).total).toBe(TREND_IDS.length + 1);
-  });
-
   it('drops the trend of a scope whose query over synced data finds no spend', async () => {
     await seedTrends(dir);
     const store = new BaselineStore(dir, clock);
@@ -1447,20 +1427,6 @@ describe('BaselineStore — rollup routing', () => {
     }
   });
 
-  it('reads raw data for a multi-provider estate, since the rollup holds only the first provider', async () => {
-    const dir = await newStateDir();
-    const engine = new FakeEngine();
-    engine.totals = [{ account_id: '111', service: 'EC2', total: 5000 }];
-    const store = new BaselineStore(dir, clock);
-    const deps = makeDeps(dir, engine, {
-      getQueryProviders: () => Promise.resolve([...SYNCED, { name: asProviderName('aws-second'), type: 'aws', availablePeriods: ['2026-02'] }]),
-      rollupStore: { getBuiltSignature: () => signatureFor(''), resolveSource: () => ROLLUP },
-    });
-
-    await store.recompute(deps);
-
-    expect(engine.callsOf('totals').map(c => c.materialized)).toEqual([false]);
-  });
 });
 
 describe('BaselineStore — getDrift', () => {
@@ -1476,26 +1442,6 @@ describe('BaselineStore — getDrift', () => {
     const stale = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve([{ name: PROVIDER, type: 'aws', availablePeriods: ['2020-01'] }]) });
     await expect(store.getDrift(stale, created.spec.id, 'account_id')).resolves.toEqual([]);
     expect(engine.calls).toHaveLength(before);
-  });
-
-  it('returns no drift rows when the two windows read different providers', async () => {
-    const dir = await newStateDir();
-    const engine = new FakeEngine();
-    engine.dailyCosts = () => [{ date: '2025-06-15', group_name: '111', cost: 365 }];
-    const store = new BaselineStore(dir, clock);
-    const created = await store.create(makeDeps(dir, engine), { scope: filterScope({ service: ['EC2'] }) });
-    const second = asProviderName('aws-second');
-    // Sync stopped in mid-2025 (for every provider, then for one of two): the
-    // band window reads data the trailing one can't, which would read as every
-    // child's spend dropping.
-    const cases: readonly (readonly ProviderSourceSpec[])[] = [
-      [{ name: PROVIDER, type: 'aws', availablePeriods: ['2025-06'] }],
-      [...SYNCED, { name: second, type: 'aws', availablePeriods: ['2025-06'] }],
-    ];
-    for (const providers of cases) {
-      const deps = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve(providers) });
-      await expect(store.getDrift(deps, created.spec.id, 'account_id')).resolves.toEqual([]);
-    }
   });
 
   it('shows a child that spent only in the band window as a full drop, under the default lag', async () => {

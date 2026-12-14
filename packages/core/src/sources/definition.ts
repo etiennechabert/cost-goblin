@@ -32,8 +32,7 @@ export interface ProviderColumnExprs {
  *  exports disagree (`query/provider-projection.ts` explains each part). A
  *  change to a value a rollup partition stores (the column expressions, the
  *  optional columns, the description rewrite) bumps `revision`, or the type's
- *  rollups go on holding the old reading. `usdRateColumn` is not one: a
- *  rollup holds amounts as billed. */
+ *  rollups go on holding the old reading. */
 export interface SourceProjection {
   /** Recorded in the rollup shape signature, so bumping it rebuilds this
    *  type's rollups and no other type's. 0 adds nothing to the signature. */
@@ -41,9 +40,6 @@ export interface SourceProjection {
   /** Columns the projection reads that the type's files may lack, read as
    *  NULL where they do. */
   readonly optionalColumns: readonly string[];
-  /** The column holding the exchange rate from the US dollar to the row's
-   *  billing currency, or null where the export carries none. */
-  readonly usdRateColumn: string | null;
   /** Whether `short_description` is the ChargeDescription rewritten
    *  (`query/short-description.ts`) or the description as it is. */
   readonly rewritesChargeDescription: boolean;

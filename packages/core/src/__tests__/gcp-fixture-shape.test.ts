@@ -92,42 +92,38 @@ function fixtureType(name: string): ProviderType {
   return name === FIXTURE_GCP_PROVIDER_NAME ? 'gcp' : 'aws';
 }
 
-describe('the fixture tree serves a mixed workspace', () => {
-  function source(providers: readonly string[]): string {
+describe('the fixture tree serves the GCP source beside the AWS one', () => {
+  function source(name: string): string {
     return buildSource({
       dataDir: DATA_DIR,
       tier: 'daily',
       dimensions,
-      providers: providers.map(name => ({ name: asProviderName(name), type: fixtureType(name), periods: ['2026-01', '2026-02'] })),
+      provider: { name: asProviderName(name), type: fixtureType(name), periods: ['2026-01', '2026-02'] },
       costMetric: 'billed',
     });
   }
 
-  it('is invisible to the single-provider baseline', async () => {
-    // The dozen suites asserting exact totals list only aws-main, and
-    // buildSource globs per CONFIGURED provider — so adding gcp-main to the
-    // tree must not move a single one of those numbers.
-    const rows = await rowsOf(`SELECT DISTINCT provider FROM ${source([FIXTURE_PROVIDER_NAME])}`);
-    expect(rows).toEqual([{ provider: FIXTURE_PROVIDER_NAME }]);
+  it('reads each source\'s own tree only', async () => {
+    // The dozen suites asserting exact totals read aws-main, and buildSource
+    // globs the source's own tree — so gcp-main in the tree must not move a
+    // single one of those numbers.
+    for (const name of [FIXTURE_PROVIDER_NAME, FIXTURE_GCP_PROVIDER_NAME]) {
+      const rows = await rowsOf(`SELECT provider, COUNT(*) AS n FROM ${source(name)} GROUP BY provider`);
+      expect(rows.map(r => String(r['provider']))).toEqual([name]);
+      expect(Number(rows[0]?.['n'])).toBeGreaterThan(0);
+    }
   });
 
-  it('unions both providers when both are configured', async () => {
-    const rows = await rowsOf(`SELECT provider, COUNT(*) AS n FROM ${source([FIXTURE_PROVIDER_NAME, FIXTURE_GCP_PROVIDER_NAME])} GROUP BY provider ORDER BY provider`);
-    expect(rows).toHaveLength(2);
-    expect(rows.map(r => String(r['provider']))).toEqual([FIXTURE_PROVIDER_NAME, FIXTURE_GCP_PROVIDER_NAME]);
-    for (const r of rows) expect(Number(r['n'])).toBeGreaterThan(0);
-  });
-
-  it('shares tag values across the two providers, so a tag rollup spans both', async () => {
-    // Derived from the same synthetic rows on purpose: a mixed query has to
-    // have something to get wrong. If the tag expression failed on one branch
-    // the owner totals would come from a single provider.
+  it('shares tag values across the two trees', async () => {
+    // Derived from the same synthetic rows on purpose: the GCP tree's tags
+    // must read through its own projection as the AWS tree's do.
     const team = tagSqlColumn({ tagName: 'team' });
-    const rows = await rowsOf(`SELECT ${team} AS team, COUNT(DISTINCT provider) AS providers
-      FROM ${source([FIXTURE_PROVIDER_NAME, FIXTURE_GCP_PROVIDER_NAME])}
+    const teams = async (name: string): Promise<unknown[]> => (await rowsOf(`SELECT DISTINCT ${team} AS team
+      FROM ${source(name)}
       WHERE ${team} IS NOT NULL AND ${team} <> ''
-      GROUP BY 1 ORDER BY 1`);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const r of rows) expect(Number(r['providers']), String(r['team'])).toBe(2);
+      ORDER BY 1`)).map(r => r['team']);
+    const aws = await teams(FIXTURE_PROVIDER_NAME);
+    expect(aws.length).toBeGreaterThan(0);
+    expect(await teams(FIXTURE_GCP_PROVIDER_NAME)).toEqual(aws);
   });
 });

@@ -1,8 +1,6 @@
 import type { ProviderName } from '../types/branded.js';
-import type { ProviderType } from '../types/config.js';
-import type { ConversionCurrency, ProviderCurrencies, WorkspaceCurrency } from '../types/currency.js';
-import { CONVERSION_CURRENCY, UNKNOWN_WORKSPACE_CURRENCY } from '../types/currency.js';
-import { USD_RATE_COLUMN } from './provider-projection.js';
+import type { ProviderCurrencies, WorkspaceCurrency } from '../types/currency.js';
+import { UNKNOWN_WORKSPACE_CURRENCY } from '../types/currency.js';
 
 /** An ISO 4217 code as the files spell it once upper-cased. The value comes
  *  from a billing file and ends up in the UI and in MCP answers, so anything
@@ -22,9 +20,6 @@ export function currencyCodes(values: readonly unknown[]): string[] {
 interface BilledProvider {
   readonly name: ProviderName;
   readonly billingCurrencies?: readonly string[] | undefined;
-  /** Set by `withCurrencyConversion` on a provider whose amounts are
-   *  converted where they are read. */
-  readonly convertTo?: ConversionCurrency | undefined;
 }
 
 /** Each provider's billing currencies, without those that name none. */
@@ -34,62 +29,16 @@ function billedBy(providers: readonly BilledProvider[]): ProviderCurrencies[] {
     .filter(p => p.codes.length > 0);
 }
 
-/** The currency of a workspace, from each provider's billing currencies (the
- *  `billingCurrencies` of its `ProviderSourceSpec`). A provider with none (no
- *  file yet, or files that don't name a currency) says nothing either way.
- *  Providers that went through `withCurrencyConversion` and are converted
- *  make the workspace `converted`: its amounts are in one currency. */
+/** The currency of a workspace, from its source's billing currencies (the
+ *  `billingCurrencies` of its `ProviderSourceSpec`). A source with none (no
+ *  file yet, or files that don't name a currency) is `unknown`. */
 export function workspaceCurrencyOf(providers: readonly BilledProvider[]): WorkspaceCurrency {
   const perProvider = billedBy(providers);
   const codes = currencyCodes(perProvider.flatMap(p => p.codes));
   const [only] = codes;
   if (only === undefined) return UNKNOWN_WORKSPACE_CURRENCY;
   if (codes.length === 1) return { kind: 'single', code: only };
-  const converted = new Set(providers.filter(p => p.convertTo !== undefined).map(p => p.name));
-  if (converted.size > 0) {
-    return { kind: 'converted', code: CONVERSION_CURRENCY, from: perProvider.filter(p => converted.has(p.provider)) };
-  }
   return { kind: 'mixed', codes, providers: perProvider };
-}
-
-/** The providers whose amounts have to be converted for a workspace that
- *  mixes billing currencies to add up in `CONVERSION_CURRENCY`, by name; none
- *  when it bills in one currency, or cannot be converted. It can when:
- *
- *  - more than one provider is configured. One provider reads its rollup,
- *    whose partitions hold amounts as billed; several always read the raw
- *    files (`resolveRollupSource`), where the conversion is applied.
- *  - every provider that bills in anything else has the rate in its export
- *    (`USD_RATE_COLUMN`), and in its files: none of its other currencies is
- *    among its `ratelessCurrencies`, which have to have been read. A row
- *    without a rate stays as billed, so converting around it, or converting
- *    some providers and not others, would still add unlike amounts, under a
- *    sign that says otherwise. */
-export function currencyConversionPlan(
-  providers: readonly (BilledProvider & { readonly type: ProviderType; readonly ratelessCurrencies?: readonly string[] | undefined })[],
-): ReadonlySet<ProviderName> {
-  const none = new Set<ProviderName>();
-  if (providers.length < 2) return none;
-  const billed = billedBy(providers);
-  if (currencyCodes(billed.flatMap(p => p.codes)).length < 2) return none;
-  const byName = new Map(providers.map(p => [p.name, p]));
-  const foreign = billed.filter(p => p.codes.some(code => code !== CONVERSION_CURRENCY));
-  const convertible = foreign.every(p => {
-    const provider = byName.get(p.provider);
-    if (provider === undefined || USD_RATE_COLUMN[provider.type] === null) return false;
-    const rateless = provider.ratelessCurrencies;
-    return rateless !== undefined && !p.codes.some(code => code !== CONVERSION_CURRENCY && rateless.includes(code));
-  });
-  return convertible ? new Set(foreign.map(p => p.provider)) : none;
-}
-
-/** `providers` with `convertTo` set on those `plan` names, and cleared on the
- *  others. */
-export function withCurrencyConversion<P extends BilledProvider>(
-  providers: readonly P[],
-  plan: ReadonlySet<ProviderName>,
-): (P & { readonly convertTo: ConversionCurrency | undefined })[] {
-  return providers.map(p => ({ ...p, convertTo: plan.has(p.name) ? CONVERSION_CURRENCY : undefined }));
 }
 
 /** The sign of `code` as en-US writes it: "$", "€", "CA$", or the code itself
@@ -131,6 +80,5 @@ export function currencyAmountPrefix(currency: WorkspaceCurrency): string {
     case 'unknown': return '$';
     case 'mixed': return '';
     case 'single': return prefixOfCode(currency.code);
-    case 'converted': return prefixOfCode(currency.code);
   }
 }

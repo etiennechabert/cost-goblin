@@ -55,7 +55,7 @@ describe('baseline discovery query (DuckDB)', () => {
 
     const discoveryTotal = rows.reduce((acc, r) => acc + Number(r['cost']), 0);
 
-    const src = buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, providers: [{ name: PROVIDER, type: 'aws', periods: PERIODS }], costMetric: 'effective' });
+    const src = buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, provider: { name: PROVIDER, type: 'aws', periods: PERIODS }, costMetric: 'effective' });
     // Reference: sum/count over per-tuple totals that clear the same >= 0 floor,
     // so the per-day decomposition is verified lossless.
     const [rawTotalRow] = await query(
@@ -91,7 +91,7 @@ describe('baseline discovery query (DuckDB)', () => {
       opts,
     );
     const rows = await query(q.sql, q.params);
-    const src = buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, providers: [{ name: PROVIDER, type: 'aws', periods: PERIODS }], costMetric: 'effective' });
+    const src = buildSource({ dataDir: SYNTHETIC_DIR, tier: 'daily', dimensions, provider: { name: PROVIDER, type: 'aws', periods: PERIODS }, costMetric: 'effective' });
     const [ref] = await query(
       `SELECT COUNT(*) AS n, SUM(c) AS t FROM (SELECT account_id, service, SUM(cost) AS c FROM ${src} WHERE usage_date BETWEEN '2026-01-01' AND '2026-02-28' GROUP BY account_id, service)`,
     );

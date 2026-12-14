@@ -119,8 +119,9 @@ export function cutShortDescriptionSql(value: string, maxLength: number): string
 
 /** A provider branch of the source, as the short description needs it: the
  *  provider's name and type, and the `read_parquet(...)` of its files. */
+/** The source's raw read, and the type that says how its descriptions are
+ *  shortened. */
 export interface ShortDescriptionBranch {
-  readonly name: string;
   readonly type: ProviderType;
   readonly read: string;
 }
@@ -145,8 +146,8 @@ export function namesShortDescription(fragments: readonly string[]): boolean {
 const JOINED_DESCRIPTIONS = 100_000;
 
 /**
- * `rows` (the provider branches' UNION ALL, which has `provider` and
- * `description`) with a `short_description` column added.
+ * `rows` (the source's rows, which have `description`) with a
+ * `short_description` column added.
  *
  * The rewrite costs several regular expressions per value, and on line items
  * that is seconds per month of a large workspace. Descriptions repeat, so it
@@ -155,10 +156,11 @@ const JOINED_DESCRIPTIONS = 100_000;
  *
  * The shape is chosen for what DuckDB's optimizer does with it, measured on a
  * month of 28M line items:
- * - The join sits above the union, and its right side is one GROUP BY keyed
- *   by the description. A GROUP BY query that reads no `short_description`
- *   then loses the join and the scan behind it. Inside a branch, under the
- *   UNION ALL, the join is kept and every query pays for it.
+ * - The join sits above the rows' SELECT, and its right side is one GROUP BY
+ *   keyed by the description. A GROUP BY query that reads no
+ *   `short_description` then loses the join and the scan behind it. Inside
+ *   the SELECT (when several sources were read through a UNION ALL, under
+ *   it) the join is kept and every query pays for it.
  * - DuckDB drops the unread join from under an aggregate only, and not from
  *   under every one. A query that lists rows (ORDER BY … LIMIT, a window)
  *   keeps it, and so do an aggregate over a column a subquery computed and
@@ -187,13 +189,12 @@ const JOINED_DESCRIPTIONS = 100_000;
  */
 export function shortDescriptionSource(
   rows: string,
-  branches: readonly ShortDescriptionBranch[],
+  branch: ShortDescriptionBranch,
   options: { readonly maxLength?: number; readonly joinedDescriptions?: number } = {},
 ): string {
   const { maxLength = DEFAULT_SHORT_DESCRIPTION_LENGTH, joinedDescriptions = JOINED_DESCRIPTIONS } = options;
-  const rewritten = branches.filter(b => rewritesChargeDescription(b.type));
-  const asWritten = cutShortDescriptionSql('src_rows.description', maxLength);
-  if (rewritten.length === 0) {
+  if (!rewritesChargeDescription(branch.type)) {
+    const asWritten = cutShortDescriptionSql('src_rows.description', maxLength);
     return `(
     SELECT src_rows.*, ${asWritten} AS ${SHORT_DESCRIPTION_COLUMN}
     FROM (
@@ -201,17 +202,9 @@ export function shortDescriptionSource(
     ) AS src_rows
   )`;
   }
-  const descriptions = rewritten
-    .map(b => `SELECT ChargeDescription AS sd_raw FROM ${b.read}`)
-    .join('\n        UNION ALL\n        ');
+  const descriptions = `SELECT ChargeDescription AS sd_raw FROM ${branch.read}`;
   const onItsOwn = cutShortDescriptionSql(awsShortDescriptionSql('src_rows.description'), maxLength);
-  const joined = `CASE WHEN src_rows.description = '' THEN '' WHEN short_descriptions.sd_raw IS NULL THEN ${onItsOwn} ELSE short_descriptions.sd_short END`;
-  // Only the rewritten providers' rows take the join's value: another
-  // provider's description that happens to equal one of theirs is only cut.
-  const names = rewritten.map(b => sqlStringLiteral(b.name)).join(', ');
-  const shortDescription = rewritten.length === branches.length
-    ? joined
-    : `CASE WHEN src_rows.provider IN (${names}) THEN ${joined} ELSE ${asWritten} END`;
+  const shortDescription = `CASE WHEN src_rows.description = '' THEN '' WHEN short_descriptions.sd_raw IS NULL THEN ${onItsOwn} ELSE short_descriptions.sd_short END`;
   return `(
     SELECT src_rows.*, ${shortDescription} AS ${SHORT_DESCRIPTION_COLUMN}
     FROM (

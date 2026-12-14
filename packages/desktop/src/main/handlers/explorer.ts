@@ -9,7 +9,7 @@ import {
   isStringRecord,
   logger,
   namesShortDescription,
-  providerBranchesForRange,
+  providerBranchForRange,
   resolveField,
   SecurityError,
   tagDimColumn,
@@ -88,14 +88,14 @@ interface BuildFreshSourceOptions {
   readonly startHour?: string;
   readonly endHour?: string;
   readonly tier: 'daily' | 'hourly';
-  readonly branches: readonly ProviderSourceBranch[];
+  readonly branch: ProviderSourceBranch;
   readonly dimensions: DimensionsConfig;
   readonly filterPredicate: string | null;
   readonly accountReverseMap: ReadonlyMap<string, readonly string[]>;
 }
 
 async function buildFreshSource(opts: BuildFreshSourceOptions): Promise<{ source: string; rowsSource: string; whereStr: string }> {
-  const { app, params, startStr, endStr, startHour, endHour, tier, branches, dimensions, filterPredicate, accountReverseMap } = opts;
+  const { app, params, startStr, endStr, startHour, endHour, tier, branch, dimensions, filterPredicate, accountReverseMap } = opts;
   const { ctx, getQueryCostScope, getOrgAccountsPath } = app;
   const orgPath = await getOrgAccountsPath();
   const applyCostScope = params.applyCostScope === true;
@@ -112,7 +112,7 @@ async function buildFreshSource(opts: BuildFreshSourceOptions): Promise<{ source
 
   const sourceOptions: BuildSourceOptions = {
     dataDir: ctx.dataDir, tier, dimensions, orgAccountsPath: orgPath,
-    providers: branches,
+    provider: branch,
     costMetric: metric, marketplaceAttribution: fullScope.marketplaceAttribution,
   };
   const source = buildSource(sourceOptions);
@@ -154,13 +154,10 @@ async function prepareQueryContext(app: AppContext, params: ExplorerBaseParams):
   const tier: 'daily' | 'hourly' = (startHour !== undefined && endHour !== undefined) ? 'hourly' : requestedTier;
 
   // Empty while onboarding (no provider configured) — falls into the same
-  // zero-period early return as "no months on disk". The billing periods
-  // holding a day of the range are worked out PER provider: a shared list
-  // would hand a provider globs for months it doesn't have on disk, and one
-  // zero-match glob fails the whole union (DuckDB IO error). Providers with
-  // nothing in range are dropped; the union proceeds when any has data.
+  // early return as "no months on disk": the source's billing periods
+  // holding a day of the range, or none to read.
   const providers = await getQueryProviders(tier);
-  const branches = providerBranchesForRange(providers, { start: startStr, end: endStr });
+  const branch = providerBranchForRange(providers, { start: startStr, end: endStr });
 
   const dimensions = await getQueryDimensions();
   const accountMap = await getAccountMap();
@@ -172,7 +169,7 @@ async function prepareQueryContext(app: AppContext, params: ExplorerBaseParams):
   const tagSqlColumns = tagSqlColumnsById(dimensions.tags);
   const shared = { providers, startStr, endStr, windowDays, tier, tagColumns, tagSqlColumns, dimensions, accountMap } as const;
 
-  if (resolved === null || branches.length === 0) {
+  if (resolved === null || branch === null) {
     return { empty: true, source: '', rowsSource: '', whereStr: '', ...shared };
   }
 
@@ -186,7 +183,7 @@ async function prepareQueryContext(app: AppContext, params: ExplorerBaseParams):
     app, params, startStr, endStr,
     ...(startHour === undefined ? {} : { startHour }),
     ...(endHour === undefined ? {} : { endHour }),
-    tier, branches, dimensions, filterPredicate, accountReverseMap,
+    tier, branch, dimensions, filterPredicate, accountReverseMap,
   });
   return { empty: false, source, rowsSource, whereStr, ...shared };
 }

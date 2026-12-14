@@ -18,12 +18,12 @@ export {
   buildResourceRowsQuery,
   buildGrainProbeQuery,
   buildPeriodDaysQuery,
-  buildPeriodCurrenciesQuery, buildPeriodRatelessCurrenciesQuery,
+  buildPeriodCurrenciesQuery,
   buildExclusionClauses,
   buildFilterClauses,
   buildRuleMatchExpr,
   computePeriodsInRange,
-  providerBranchesForRange,
+  providerBranchForRange,
   resolveField,
   tryResolveField,
   sqlEscapeString,
@@ -42,8 +42,7 @@ export { namesShortDescription } from './short-description.js';
 export { periodDaysKnown, periodsForRange } from './period-days.js';
 export type { PeriodDays, PeriodSelection } from './period-days.js';
 
-export { currencyAmountPrefix, currencyCodes, isCurrencyCode, currencyConversionPlan, withCurrencyConversion, workspaceCurrencyOf } from './billing-currency.js';
-export { USD_RATE_COLUMN } from './provider-projection.js';
+export { currencyAmountPrefix, currencyCodes, isCurrencyCode, workspaceCurrencyOf } from './billing-currency.js';
 
 export { costExprFor } from './cost-metric.js';
 

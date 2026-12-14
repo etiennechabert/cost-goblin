@@ -282,13 +282,13 @@ describe('SQL Injection Prevention', () => {
         dataDir: '/data',
         tier: 'daily',
         dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws', periods: ["2026-01'*') UNION SELECT 1 --"] }],
+        provider: { name: asProviderName('aws'), type: 'aws', periods: ["2026-01'*') UNION SELECT 1 --"] },
       })).toThrow(SecurityError);
       expect(() => buildSource({
         dataDir: '/data',
         tier: 'daily',
         dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws', periods: ['2026-01', '../../../etc/passwd'] }],
+        provider: { name: asProviderName('aws'), type: 'aws', periods: ['2026-01', '../../../etc/passwd'] },
       })).toThrow(SecurityError);
     });
 
@@ -297,13 +297,13 @@ describe('SQL Injection Prevention', () => {
         dataDir: '/data',
         tier: "daily'*') UNION SELECT 1 --",
         dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws' }],
+        provider: { name: asProviderName('aws'), type: 'aws' },
       })).toThrow(SecurityError);
       expect(() => buildSource({
         dataDir: '/data',
         tier: 'weekly',
         dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws' }],
+        provider: { name: asProviderName('aws'), type: 'aws' },
       })).toThrow(SecurityError);
     });
 
@@ -312,7 +312,7 @@ describe('SQL Injection Prevention', () => {
         dataDir: '/data',
         tier: 'daily',
         dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws', periods: ['2026-01', '2026-02'] }],
+        provider: { name: asProviderName('aws'), type: 'aws', periods: ['2026-01', '2026-02'] },
       });
       expect(narrowed).toContain("'/data/aws/raw/daily-2026-01/*.parquet'");
       expect(narrowed).toContain("'/data/aws/raw/daily-2026-02/*.parquet'");
@@ -321,7 +321,7 @@ describe('SQL Injection Prevention', () => {
         dataDir: '/data',
         tier: 'hourly',
         dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws' }],
+        provider: { name: asProviderName('aws'), type: 'aws' },
       });
       expect(wildcard).toContain("'/data/aws/raw/hourly-*/*.parquet'");
     });
@@ -473,7 +473,7 @@ describe('SQL Injection Prevention', () => {
       expect(() => buildSource({
         dataDir: '/data', tier: 'daily', dimensions: dims,
         orgAccountsPath: '/state/org-account-tags.json',
-        providers: [{ name: asProviderName('aws'), type: 'aws' }],
+        provider: { name: asProviderName('aws'), type: 'aws' },
       })).toThrow(SecurityError);
     });
 
@@ -494,12 +494,12 @@ describe('SQL Injection Prevention', () => {
     it('escapes an apostrophe in the data directory', () => {
       const src = buildSource({
         dataDir: "/data/o'brien", tier: 'daily', dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws', periods: ['2026-01'] }],
+        provider: { name: asProviderName('aws'), type: 'aws', periods: ['2026-01'] },
       });
       expect(src).toContain("'/data/o''brien/aws/raw/");
       const wildcard = buildSource({
         dataDir: "/data/o'brien", tier: 'daily', dimensions,
-        providers: [{ name: asProviderName('aws'), type: 'aws' }],
+        provider: { name: asProviderName('aws'), type: 'aws' },
       });
       expect(wildcard).toContain("'/data/o''brien/aws/raw/");
     });
@@ -512,7 +512,7 @@ describe('SQL Injection Prevention', () => {
       const src = buildSource({
         dataDir: '/data', tier: 'daily', dimensions: dims,
         orgAccountsPath: "/s/o'b.json",
-        providers: [{ name: asProviderName('aws'), type: 'aws' }],
+        provider: { name: asProviderName('aws'), type: 'aws' },
       });
       expect(src).toContain("read_json('/s/o''b.json', format='array'");
       expect(src).not.toContain('read_json_auto');

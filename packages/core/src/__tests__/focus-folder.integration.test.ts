@@ -520,7 +520,7 @@ describe('syncFocusFolderPeriods', () => {
     // The query layer reads the Parquet-born and the CSV-born file together.
     const source = buildSource({
       dataDir, tier: 'daily', dimensions: DIMENSIONS, costMetric: 'billed',
-      providers: [{ name: provider, type: 'focus', periods: [SAMPLE_MONTH] }],
+      provider: { name: provider, type: 'focus', periods: [SAMPLE_MONTH] },
     });
     const [row] = await rowsOf(`SELECT COUNT(*) AS n, ROUND(SUM(cost), 2) AS total, COUNT(${tagSqlColumn({ tagName: 'Team' })}) AS tagged FROM ${source}`);
     expect(Number(row?.['n'])).toBe(SAMPLE_ROW_COUNT * 2);

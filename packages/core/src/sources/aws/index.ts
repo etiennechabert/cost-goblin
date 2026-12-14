@@ -14,7 +14,6 @@ export const awsSource = {
     optionalColumns: [],
     // AWS's export has no exchange rate: an AWS account billed in another
     // currency cannot be converted.
-    usdRateColumn: null,
     // AWS writes a sentence per price, region and reservation, which the
     // rewrite cuts down.
     rewritesChargeDescription: true,

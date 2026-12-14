@@ -2,7 +2,7 @@ import {
   buildFilterClauses,
   buildSource,
   namesShortDescription,
-  providerBranchesForRange,
+  providerBranchForRange,
   logger,
   QueryBuilder,
   tagSqlColumn,
@@ -100,10 +100,10 @@ export async function exploreData(
   // Mirror the dashboards: the active Cost Scope's metric backs `cost`.
   const scopeMetric = (await ctx.getCostScope()).costMetric;
   const allProviders = await getQueryProviders(ctx, 'daily');
-  // The billing periods holding a day of the range, per provider; providers
-  // with nothing in range are dropped (a zero-match glob fails the whole union).
-  const branches = providerBranchesForRange(allProviders, dateRange);
-  if (branches.length === 0) return emptyRangeResult(ctx, dateRange, format, `Explore Data (${dateRange.start} to ${dateRange.end})`);
+  // The source's billing periods holding a day of the range; with none,
+  // nothing to read.
+  const branch = providerBranchForRange(allProviders, dateRange);
+  if (branch === null) return emptyRangeResult(ctx, dateRange, format, `Explore Data (${dateRange.start} to ${dateRange.end})`);
 
   const matSource = ctx.materializedBase.getSource(dateRange, 'daily');
   const sourceOptions = {
@@ -111,7 +111,7 @@ export async function exploreData(
     tier: 'daily',
     dimensions,
     orgAccountsPath: orgPath,
-    providers: branches,
+    provider: branch,
     costMetric: scopeMetric,
   };
   const source = matSource ?? buildSource(sourceOptions);

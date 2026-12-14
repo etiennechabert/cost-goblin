@@ -12,7 +12,6 @@ export const focusSource = {
     optionalColumns: [],
     // FOCUS defines no exchange-rate column, and a folder's files can be any
     // vendor's: its amounts stay as billed.
-    usdRateColumn: null,
     // Any vendor's files: the rewrite's rules are read off AWS's sentences,
     // and would cut into a description written another way.
     rewritesChargeDescription: false,
