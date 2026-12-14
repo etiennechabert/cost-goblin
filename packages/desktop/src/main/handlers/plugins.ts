@@ -17,8 +17,6 @@ import type { AppContext } from './context.js';
 import { setMcpEnabled } from './mcp-handler.js';
 import { capabilitiesOf, pluginsPath, readPluginStatuses, withMcpChoice } from './plugin-statuses.js';
 
-export { pluginsPath, readPluginStatuses } from './plugin-statuses.js';
-
 export function registerPluginsHandlers(app: AppContext): void {
   const { ctx } = app;
   // Each switch reads plugins.yaml, changes one plugin and writes it back, so
@@ -65,6 +63,6 @@ export function registerPluginsHandlers(app: AppContext): void {
       throw err;
     }
     logger.info('plugins:set', { plugin: id, on });
-    return resolvePluginStatuses(await withMcpChoice(app, choices), capabilities);
+    return resolvePluginStatuses(withMcpChoice(app, choices), capabilities);
   }));
 }

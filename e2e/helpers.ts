@@ -615,9 +615,13 @@ const NAV_SIDE: Record<string, 'left' | 'right'> = {
   Dashboards: 'left', Home: 'left',
 };
 
-/** The top bar's button for an analysis page, whether or not it is there. */
+/** The top bar's button for an analysis page, whether or not it is there:
+ *  named by its label, or by its label and ", new findings" while the page
+ *  holds news. A substring match would also find "Digest, new findings"
+ *  when asked for Findings. */
 export function analysisNavButton(page: Page, name: string): ReturnType<Page['getByRole']> {
-  return topNav(page, 'left').getByRole('button', { name, exact: false });
+  const label = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return topNav(page, 'left').getByRole('button', { name: new RegExp(`^${label}(?:, new findings)?$`) });
 }
 
 function topNav(page: Page, side: 'left' | 'right'): ReturnType<Page['getByRole']> {

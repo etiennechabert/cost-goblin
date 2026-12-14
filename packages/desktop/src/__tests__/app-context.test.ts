@@ -757,6 +757,16 @@ describe('createAppContext: rollup lifecycle', () => {
     const h = await harness();
     const recompute = vi.spyOn(h.app.baselineStore, 'recompute').mockResolvedValue(undefined);
     h.app.recomputeBaselines();
-    expect(recompute).toHaveBeenCalledWith(h.app.baselineEngineDeps);
+    await vi.waitFor(() => { expect(recompute).toHaveBeenCalledWith(h.app.baselineEngineDeps); });
+  });
+
+  it('recomputeBaselines does nothing while the Baselines plugin is off', async () => {
+    const h = await harness();
+    const recompute = vi.spyOn(h.app.baselineStore, 'recompute').mockResolvedValue(undefined);
+    await writeFile(join(h.ws.configDir, 'plugins.yaml'), 'plugins:\n  baselines: false\n');
+    h.app.recomputeBaselines();
+    // Long enough for the plugins read the recompute waits on.
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(recompute).not.toHaveBeenCalled();
   });
 });

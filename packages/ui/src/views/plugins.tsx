@@ -92,7 +92,7 @@ export function PluginsView() {
           <h2 className="text-xl font-semibold text-text-primary">Plugins</h2>
         </div>
         <p className="text-sm text-text-secondary mt-1">
-          Choose which parts of CostGoblin this workspace shows. Turning a plugin off hides its page, its widgets and its AI assistant tools, and deletes nothing: turn it back on to get them back.
+          Choose which parts of CostGoblin this workspace shows. Turning a plugin off hides its page, its widgets and its AI assistant tools, and stops the work it does after a sync. It deletes nothing: turn it back on to get it all back.
         </p>
       </div>
 

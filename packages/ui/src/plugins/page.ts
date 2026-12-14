@@ -38,9 +38,10 @@ export interface PageDefinition<Id extends string = string, S = never> {
    *  error when cost-scope.yaml fails to load. */
   readonly appliesCostScope?: boolean;
   /** What the page needs from the workspace's billing source. A workspace
-   *  without it keeps the page in the nav, and the canvas shows the shared
-   *  "not available for this source" panel with the requirement's reason in
-   *  place of the page. */
+   *  without it leaves the page out of the nav (its plugin is unavailable,
+   *  and Settings › Plugins says why), and a link that still opens it shows
+   *  the shared "not available for this source" panel with the
+   *  requirement's reason in place of the page. */
   readonly requires?: Requirement;
   /** Whether the nav entry carries a dot for news the page holds. */
   readonly hasNews?: (nav: PageNavContext) => boolean;

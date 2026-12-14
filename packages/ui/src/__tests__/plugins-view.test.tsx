@@ -83,6 +83,34 @@ describe('Settings › Plugins', () => {
     expect(screen.getByTestId('nav').textContent).not.toContain('trends');
   });
 
+  it('keeps a switch made before the shell\'s first read lands', async () => {
+    const api = new MockCostApi();
+    const user = userEvent.setup();
+    // The view's read (its effect runs first) answers at once; the shell's
+    // first read answers what plugins.yaml held when it began, after the switch.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = api.getPlugins.bind(api);
+    vi.spyOn(api, 'getPlugins')
+      .mockImplementationOnce(read)
+      .mockImplementationOnce(async () => {
+        const before = await read();
+        await held;
+        return before;
+      });
+    renderView(api);
+    await user.click(await screen.findByRole('switch', { name: 'Trends' }));
+    await waitFor(() => { expect(pluginSwitch('Trends').getAttribute('aria-checked')).toBe('false'); });
+    await act(async () => {
+      release();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    // While the shell reads, the nav offers every page: Trends leaves it only
+    // once that read lands, with the switch rather than what it read.
+    await waitFor(() => { expect(screen.getByTestId('nav').textContent).not.toContain('trends'); });
+    expect(screen.getByTestId('nav').textContent).toContain('digest');
+  });
+
   it('shows a plugin whose dependency is off as blocked, and turning it on turns the dependency on', async () => {
     const api = new MockCostApi();
     api.pluginChoices = { forecast: false };
