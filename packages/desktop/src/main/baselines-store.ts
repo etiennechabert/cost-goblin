@@ -79,7 +79,6 @@ export interface BaselineEngineDeps {
   readonly stateDir: string;
   /** First configured provider, or null while onboarding — queries are
    *  provider-scoped (#516 phase-2 single-provider semantics). */
-  readonly getFirstProviderName: () => Promise<ProviderName | null>;
   readonly getQueryProviders: (tier: 'daily' | 'hourly') => Promise<readonly ProviderSourceSpec[]>;
   readonly getQueryDimensions: () => Promise<DimensionsConfig>;
   readonly getCostScope: () => Promise<CostScopeConfig>;

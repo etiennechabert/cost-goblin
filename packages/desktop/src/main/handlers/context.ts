@@ -42,6 +42,9 @@ import {
   currencyConversionPlan,
   currencyCodes,
   withCurrencyConversion,
+  workspaceSource,
+  soleSource,
+  SeveralSourcesError,
 } from '@costgoblin/core';
 import { buildAccountReverseMap } from './query-utils.js';
 import { desktopSource, desktopSourceOfAuth } from '../sources/registry.js';
@@ -143,14 +146,15 @@ export interface AppContext {
   readonly getAccountReverseMap: () => Promise<Map<string, readonly string[]>>;
   readonly getRegionMap: () => Promise<Map<string, RegionEnrichment>>;
   readonly getOrgAccountsPath: () => Promise<string | undefined>;
-  /** First configured provider's name, or null while onboarding (no config /
-   *  empty providers). #516 phase-2 keeps single-provider semantics — every
-   *  data-path consumer keys off this until multi-provider orchestration
-   *  lands. */
-  readonly getFirstProviderName: () => Promise<ProviderName | null>;
-  /** ProviderSourceSpec list for QueryContextOptions: each configured
-   *  provider with its on-disk months for `tier`.
-   *  Empty while onboarding. */
+  /** The workspace's one billing source. Null while onboarding (no config,
+   *  no provider, a config that doesn't load) and for a workspace that lists
+   *  several: nothing in the background (syncs, rollups, digest) reads one of
+   *  those, and the shell asks the user to recreate it. */
+  readonly getSource: () => Promise<ProviderConfig | null>;
+  /** ProviderSourceSpec list for QueryContextOptions: the workspace's source
+   *  with its on-disk months for `tier`. Empty while onboarding; a
+   *  SeveralSourcesError for a workspace that lists several, so a query (an
+   *  MCP tool's above all) says why it has nothing rather than answering 0. */
   readonly getQueryProviders: (tier: 'daily' | 'hourly') => Promise<readonly ProviderSourceSpec[]>;
   /** Build-affecting shape signature for a dimensions config, for a rollup of a
    *  provider of `providerType` — compare against rollupStore.getBuiltSignature()
@@ -483,15 +487,21 @@ export function createAppContext(ctx: IpcContext): AppContext {
     return applyRegionFriendlyNames(dims, regionMap);
   }
 
-  // First configured provider, or null during onboarding. Cached via
-  // getConfig's own cache.
-  async function getFirstProvider(): Promise<ProviderConfig | null> {
+  // The workspace's source: null during onboarding and for a workspace that
+  // lists several. Cached via getConfig's own cache.
+  async function getSource(): Promise<ProviderConfig | null> {
     const config = await getConfig().catch(() => null);
-    return config?.providers[0] ?? null;
+    return config === null ? null : soleSource(config.providers);
   }
 
-  async function getFirstProviderName(): Promise<ProviderName | null> {
-    return (await getFirstProvider())?.name ?? null;
+  // The source's name from the config cache, for the stores' synchronous
+  // path builders. Every store entry point runs after an awaited getConfig()
+  // (via a provider-aware probe or month listing), so the throw is a
+  // programming-error guard, not a user-visible state.
+  function cachedSourceName(): ProviderName {
+    const source = workspaceSource(state.config?.providers ?? []);
+    if (source.kind === 'one') return source.provider.name;
+    throw new Error(source.kind === 'none' ? 'No provider configured' : 'This workspace reads several sources');
   }
 
   // Which days each billing period's files hold: a period holds days of other
@@ -504,15 +514,17 @@ export function createAppContext(ctx: IpcContext): AppContext {
     isEngineFailure: isQueryEngineUnavailable,
   });
 
-  // ProviderSourceSpec list for QueryContextOptions: EVERY configured
-  // provider with its own on-disk months and the days they hold, in config
-  // order. [] while onboarding (queries against an empty list throw in
-  // buildSource, but every handler already early-returns on empty period
-  // availability).
+  // ProviderSourceSpec list for QueryContextOptions: the workspace's source
+  // with its on-disk months and the days they hold. [] while onboarding
+  // (queries against an empty list throw in buildSource, but every handler
+  // already early-returns on empty period availability).
   async function getQueryProviders(tier: 'daily' | 'hourly'): Promise<readonly ProviderSourceSpec[]> {
     const config = await getConfig().catch(() => null);
     if (config === null) return [];
-    const specs = await Promise.all(config.providers.map(async provider => {
+    const source = workspaceSource(config.providers);
+    if (source.kind === 'none') return [];
+    if (source.kind === 'several') throw new SeveralSourcesError(source.names);
+    const specs = await Promise.all([source.provider].map(async provider => {
       const availablePeriods = await listLocalMonths(ctx.dataDir, provider.name, tier);
       // The currency is read from the daily files only: the hourly ones are
       // the same billing account's, and far larger to read for it.
@@ -552,14 +564,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
   const queryLog = new QueryLog();
   const rollupStore = new RollupStore({
     dataDir: ctx.dataDir,
-    // Sync closure over the config cache: every store entry point runs after
-    // an awaited getConfig() (via provider-aware probes/month listings), so
-    // the throw is a programming-error guard, not a user-visible state.
-    providerName: () => {
-      const name = state.config?.providers[0]?.name;
-      if (name === undefined) throw new Error('No provider configured');
-      return name;
-    },
+    providerName: cachedSourceName,
     // The store's own small queries (a built partition's row count) are part
     // of its build, so they run as one: on the pool, a count queued behind a
     // view's slow queries was cancelled by the next click, and the month whose
@@ -574,11 +579,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
   });
   const resourceRollupStore = new ResourceRollupStore({
     dataDir: ctx.dataDir,
-    providerName: () => {
-      const name = state.config?.providers[0]?.name;
-      if (name === undefined) throw new Error('No provider configured');
-      return name;
-    },
+    providerName: cachedSourceName,
     // Its own small queries (the heavy set, a tail read, a row count) are
     // steps of a build, as the rollup store's are: on the pool they queue
     // behind a view's slow queries, where the next navigation cancels them.
@@ -712,7 +713,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     // does means they may be the ones just replaced.
     const epoch = resourceRollupStore.currentEpoch();
     try {
-      const provider = await getFirstProvider();
+      const provider = await getSource();
       if (provider === null) return;
       const dimensions = await getQueryDimensions();
       // The rollup's own signature covers everything a build reads here too:
@@ -747,7 +748,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
   // or stale daily partitions (recent months first). Never blocks the app.
   async function warmupRollup(): Promise<void> {
     try {
-      const provider = await getFirstProvider();
+      const provider = await getSource();
       if (provider === null) { rollupStore.markSettled(); return; }
       const shape = await getRollupShape(provider.type);
       // Rejects if the sidecar can't be read (catch below): validating against
@@ -790,7 +791,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     let settle: () => void = () => undefined;
     scheduleResourceRollup(new Promise<void>((resolve) => { settle = resolve; }), changed);
     try {
-      const provider = await getFirstProvider();
+      const provider = await getSource();
       if (provider === null) return;
       const available = await listLocalMonths(ctx.dataDir, provider.name, 'daily');
       const periods = changed.filter(p => available.includes(p));
@@ -865,7 +866,6 @@ export function createAppContext(ctx: IpcContext): AppContext {
   const baselineEngineDeps: BaselineEngineDeps = {
     dataDir: ctx.dataDir,
     stateDir: ctx.stateDir,
-    getFirstProviderName,
     getQueryProviders,
     getQueryDimensions,
     getCostScope: getQueryCostScope,
@@ -909,7 +909,7 @@ export function createAppContext(ctx: IpcContext): AppContext {
     getAccountReverseMap,
     getRegionMap,
     getOrgAccountsPath,
-    getFirstProviderName,
+    getSource,
     getQueryProviders,
     signatureForDimensions,
     queryLog,

@@ -3,6 +3,8 @@ export { validateConfig, validateDimensions, validateOrgTree, ConfigValidationEr
 export type { StripPatternLimitMode, TagIdCollisionMode, ValidateDimensionsOptions } from './validator.js';
 export { MAX_NAME_STRIP_PATTERNS, MAX_NAME_STRIP_PATTERN_LENGTH, nameStripPatternViolations } from './strip-pattern-limits.js';
 export { FOCUS_FOLDER_PATH_RULE, isFocusFolderPath } from './focus-folder-path.js';
+export { SeveralSourcesError, soleSource, workspaceSource } from './workspace-source.js';
+export type { WorkspaceSource } from './workspace-source.js';
 export {
   DEFAULT_SHORT_DESCRIPTION_LENGTH,
   MAX_SHORT_DESCRIPTION_LENGTH,

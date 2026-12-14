@@ -36,7 +36,7 @@ describe('widget definitions', () => {
 
 describe('availableWidgetCatalog', () => {
   const ready = (...types: Parameters<typeof workspaceCapabilities>[0]): CapabilityState =>
-    ({ status: 'ready', capabilities: workspaceCapabilities(types) });
+    ({ status: 'ready', capabilities: workspaceCapabilities(types), sourceNames: types.map(String) });
   const LOADING: CapabilityState = { status: 'loading' };
 
   it('offers every widget type today, on every source: none requires anything', () => {

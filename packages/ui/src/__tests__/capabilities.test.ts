@@ -5,7 +5,7 @@ import { checkRequirement, type CapabilityState } from '../plugins/capabilities.
 const LOADING: CapabilityState = { status: 'loading' };
 
 const ready = (...types: Parameters<typeof workspaceCapabilities>[0]): CapabilityState =>
-  ({ status: 'ready', capabilities: workspaceCapabilities(types) });
+  ({ status: 'ready', capabilities: workspaceCapabilities(types), sourceNames: types.map(String) });
 
 describe('checkRequirement', () => {
   it('is met for a feature with no requirement, whatever the sources', () => {

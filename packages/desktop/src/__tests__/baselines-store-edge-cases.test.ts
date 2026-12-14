@@ -119,7 +119,6 @@ function makeDeps(stateDir: string, engine: FakeEngine, overrides: Partial<Basel
   return {
     dataDir: '/data',
     stateDir,
-    getFirstProviderName: () => Promise.resolve(PROVIDER),
     getQueryProviders: () => Promise.resolve(SYNCED),
     getQueryDimensions: () => Promise.resolve(DIMS),
     getCostScope: () => Promise.resolve(COST_SCOPE),

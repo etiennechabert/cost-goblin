@@ -209,10 +209,14 @@ schema:
 setup wizard refuses to add a second provider to a workspace that has one
 (`upsertWizardProvider`), and Data & Sync's **Add Source** creates a new
 workspace for the new source instead. The validator still accepts several
-providers, so a workspace made before this rule keeps loading; Data & Sync
-shows it a notice asking the user to recreate it as one workspace per source.
-There is no automatic split. The multi-provider machinery below still serves
-those older workspaces until it is removed.
+providers, so a workspace made before this rule loads, but nothing reads it:
+the shell shows a "Recreate this workspace" screen in place of its dashboards
+and analysis pages, Data & Sync shows the same notice, nothing is synced into
+it (auto-sync, manual sync and prune refuse it), it gets no rollup, digest or
+baselines, and a query, an MCP tool's included, fails with
+`SeveralSourcesError`, whose message says how to recreate it. There is no
+automatic split and no migration. The multi-provider machinery below is being
+removed (plugin migration step 7).
 
 **Providers are first-class (#516).** A workspace configures N provider
 *instances* — including N of the same type, e.g. two AWS payer accounts. Each

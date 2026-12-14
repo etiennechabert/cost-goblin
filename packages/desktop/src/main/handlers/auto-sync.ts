@@ -41,12 +41,11 @@ async function providerByName(app: AppContext, providerName: string): Promise<Pr
   return resolveProvider(config.providers, providerName);
 }
 
-// Rollup maintenance is bound to the FIRST provider (the single
-// RollupStore rolls up its tree only); other providers' data is queried
-// raw, so their changes must never re-roll it.
-async function isFirstProvider(app: AppContext, provider: ProviderConfig): Promise<boolean> {
-  const first = await app.getFirstProviderName();
-  return first !== null && provider.name === first;
+// Whether `provider` is still the workspace's source: the config can change
+// under a running sync, and the rollup is built from the source's files only.
+async function isWorkspaceSource(app: AppContext, provider: ProviderConfig): Promise<boolean> {
+  const source = await app.getSource();
+  return source !== null && provider.name === source.name;
 }
 
 export function registerAutoSyncHandlers(app: AppContext): void {
@@ -59,9 +58,13 @@ export function registerAutoSyncHandlers(app: AppContext): void {
       now: ctx.now,
       onLog: recordSyncLog,
       getPrefsPath: autoSyncPrefsPath,
+      // The scheduler syncs and prunes the workspace's source: nothing in
+      // a workspace that lists several, which nothing reads until the user
+      // recreates it as one workspace per source.
       getConfig: async () => {
-        const config = await getConfig();
-        return { providers: [...config.providers] };
+        await getConfig();
+        const source = await app.getSource();
+        return { providers: source === null ? [] : [source] };
       },
       getInventory: async (providerName: string, tier: string) => {
         const provider = await providerByName(app, providerName);
@@ -131,10 +134,10 @@ export function registerAutoSyncHandlers(app: AppContext): void {
           // successful sync to 'failed' (the catch below would do exactly that).
           await writeTierLastSync(ctx.dataDir, provider.name, t, now.toISOString()).catch(() => { /* cosmetic */ });
           // Keep the rollup in step with the raw the auto-sync just pulled,
-          // mirroring the manual data:sync-periods path — first provider's
-          // daily only; everything else just refreshes caches.
+          // mirroring the manual data:sync-periods path — the source's daily
+          // only; everything else just refreshes caches.
           if (result.filesDownloaded > 0) {
-            if (t === 'daily' && await isFirstProvider(app, provider)) {
+            if (t === 'daily' && await isWorkspaceSource(app, provider)) {
               app.maintainRollup(changedRollupMonths(files.map(f => extractPeriod(f.key))));
             } else {
               app.warmupBase();
@@ -177,9 +180,8 @@ export function registerAutoSyncHandlers(app: AppContext): void {
         for (const period of periods) {
           await deleteLocalPeriodFiles(ctx.dataDir, provider.name, period, asTier(tier));
         }
-        // Cascade the auto-prune into the rollup, once per unique daily month —
-        // first provider only (the RollupStore is bound to it).
-        if (asTier(tier) === 'daily' && await isFirstProvider(app, provider)) {
+        // Cascade the auto-prune into the rollup, once per unique daily month.
+        if (asTier(tier) === 'daily' && await isWorkspaceSource(app, provider)) {
           for (const month of changedRollupMonths(periods)) {
             await cascadeRollupForDeletedMonth(app, month);
           }

@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip, WorkspaceCapabilitiesProvider, useRequirement } from '@costgoblin/ui';
+import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip, WorkspaceCapabilitiesProvider, useRequirement, SeveralSourcesGate } from '@costgoblin/ui';
 import type { AnalysisView, NavItem, PageNavContext, SettingsTabId } from '@costgoblin/ui';
 import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, Requirement, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
-import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn } from '@costgoblin/core/browser';
+import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn, workspaceSource } from '@costgoblin/core/browser';
 import { Download, RefreshCw, Gauge, Terminal, RotateCw, Settings, ArrowLeft, GitBranch, GitPullRequest } from 'lucide-react';
 import { DebugPanel, useDebugBadge } from './debug-panel.js';
 import { DashboardsSidebar, resolveLastDashboard } from './dashboards-sidebar.js';
@@ -953,9 +953,21 @@ function AppShell(): React.JSX.Element {
     const check = inventoryCheckRef.current;
     latestCheckOutSinceRef.current = Date.now();
     try {
-      const [inv, config] = await Promise.all([api.getDataInventory(), api.getConfig()]);
+      // A workspace that lists several sources syncs nothing: the screen in
+      // place of its pages asks the user to recreate it, and its sources are
+      // nobody's to list here.
+      const config = await api.getConfig();
+      const source = workspaceSource(config.providers);
+      if (source.kind !== 'one') {
+        if (check !== inventoryCheckRef.current) return;
+        setMissingPeriods(0);
+        setCurrentMonthUpdating(false);
+        setInventoryError(null);
+        return;
+      }
+      const inv = await api.getDataInventory();
       if (check !== inventoryCheckRef.current) return;
-      const retentionDays = config.providers[0]?.sync.daily.retentionDays ?? 365;
+      const retentionDays = source.provider.sync.daily.retentionDays;
       const now = new Date();
       const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
       const cutoffPeriod = `${String(cutoff.getFullYear())}-${String(cutoff.getMonth() + 1).padStart(2, '0')}`;
@@ -1512,7 +1524,9 @@ function AppShell(): React.JSX.Element {
           waits for a page with unsaved edits (showCurrency). */}
       <div key={`refresh-${String(refreshNonce)}-${currencyDisplayKey(currency)}`}>
         {settingsTab === null ? (
-          <>
+          // A workspace that still lists several sources shows none of its
+          // data: the gate asks the user to recreate it, one per source.
+          <SeveralSourcesGate onOpenDataSync={() => { enterSettings('data-sync'); }}>
             {/* A page whose data no cost scope applies to says nothing of it. */}
             {costScopeState.status === 'failed' && (view.page !== 'plugin' || analysisPage(view.id).appliesCostScope !== false) && (
               <UnlessUnavailable requires={view.page === 'plugin' ? analysisPage(view.id).requires : undefined}>
@@ -1562,7 +1576,7 @@ function AppShell(): React.JSX.Element {
                 </div>
               </Profiler>
             )}
-          </>
+          </SeveralSourcesGate>
         ) : (
           <SettingsShell
             tabs={SETTINGS_TABS}

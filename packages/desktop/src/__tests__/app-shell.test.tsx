@@ -1315,14 +1315,24 @@ describe('App shell — sync status', () => {
     expect(headerButton('Data sync').textContent).toBe('1');
   });
 
-  it('falls back to a year of retention when no provider is configured', async () => {
+  it('closes the pages of a workspace that lists several sources, and checks none of them for missing periods', async () => {
     const api = new AppApi();
     const config = await api.getConfig();
-    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...config, providers: [] });
-    vi.spyOn(api, 'getDataInventory').mockResolvedValue(GAPS);
-    await bootApp(api);
+    const [source] = config.providers;
+    if (source === undefined) throw new Error('the mock config has no source');
+    vi.spyOn(api, 'getConfig').mockResolvedValue({ ...config, providers: [source, { ...source, name: asProviderName('aws-second') }] });
+    const inventory = vi.spyOn(api, 'getDataInventory').mockResolvedValue(GAPS);
+    const user = renderApp(api);
 
-    await waitFor(() => { expect(syncAnnouncement()).toBe('2 billing periods not synced'); });
+    const panel = await screen.findByRole('region', { name: 'Recreate this workspace' });
+    expect(panel.textContent).toContain(`This workspace reads 2 billing sources`);
+    expect(panel.textContent).toContain(`${String(source.name)} and aws-second`);
+    expect(screen.queryByRole('heading', { name: 'Cost Overview' })).toBeNull();
+    expect(inventory).not.toHaveBeenCalled();
+    expect(syncAnnouncement()).toBe('');
+
+    await user.click(within(panel).getByRole('button', { name: 'Open Data & Sync' }));
+    expect(await screen.findByRole('heading', { name: 'Data Management' })).toBeDefined();
   });
 
   it.each([

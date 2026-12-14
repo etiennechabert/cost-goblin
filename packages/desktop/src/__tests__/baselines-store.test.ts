@@ -151,7 +151,6 @@ describe('BaselineStore', () => {
   const makeDeps = (stateDir: string): BaselineEngineDeps => ({
     dataDir: SYNTHETIC_DIR,
     stateDir,
-    getFirstProviderName: () => Promise.resolve(FIXTURE_PROVIDER),
     getQueryProviders: () => Promise.resolve([{ name: FIXTURE_PROVIDER, type: 'aws', availablePeriods: ['2026-01', '2026-02'] }]),
     getQueryDimensions: () => Promise.resolve(dimensions),
     getCostScope: () => Promise.resolve(costScope),

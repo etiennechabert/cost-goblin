@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listLocalMonths, loadConfig, logger, providerEtagPath } from '@costgoblin/core';
+import { listLocalMonths, loadConfig, logger, providerEtagPath, SeveralSourcesError } from '@costgoblin/core';
 import type { ProviderAuth, ProviderName } from '@costgoblin/core';
 import { isAnyCredentialError, loadOrgAccountsMap, prefsPath, toUserFriendlyError } from '../main/handlers/context.js';
 import { startedSpans } from './helpers/electron-fake.js';
@@ -217,32 +217,36 @@ describe('createAppContext: config caches', () => {
     expect((await h.app.getCostScope()).rules.length).toBeGreaterThan(0);
   });
 
-  it('reports no provider and no query sources while onboarding', async () => {
+  it('reports no source and no query sources while onboarding', async () => {
     const h = await harness({ config: 'none' });
-    expect(await h.app.getFirstProviderName()).toBeNull();
+    expect(await h.app.getSource()).toBeNull();
     expect(await h.app.getQueryProviders('daily')).toEqual([]);
   });
 
-  it('lists every provider with its type and its own months per tier', async () => {
-    const h = await harness({ config: 'multi', data: 'synthetic' });
-    expect(await h.app.getFirstProviderName()).toBe(AWS);
+  it('lists the source with its type and its own months per tier', async () => {
+    const h = await harness({ data: 'synthetic' });
+    expect((await h.app.getSource())?.name).toBe(AWS);
     const daily = await h.app.getQueryProviders('daily');
     expect(daily.map(({ name, type, availablePeriods }) => ({ name, type, availablePeriods }))).toEqual([
       { name: AWS, type: 'aws', availablePeriods: ['2026-01', '2026-02'] },
-      { name: FIXTURE_GCP_PROVIDER, type: 'gcp', availablePeriods: ['2026-01', '2026-02'] },
     ]);
     const hourly = await h.app.getQueryProviders('hourly');
     expect(hourly.map(({ name, type, availablePeriods }) => ({ name, type, availablePeriods }))).toEqual([
       { name: AWS, type: 'aws', availablePeriods: ['2026-02'] },
-      { name: FIXTURE_GCP_PROVIDER, type: 'gcp', availablePeriods: [] },
     ]);
     // Each month comes with the days its files hold, read from the files.
-    for (const provider of daily) {
-      expect(Object.keys(provider.periodDays ?? {})).toEqual(['2026-01', '2026-02']);
-      expect(provider.periodDays?.['2026-02']?.at(0)).toBe('2026-02-01');
-      expect(provider.periodDays?.['2026-02']?.at(-1)).toBe('2026-02-28');
-    }
-    expect(hourly.map(p => Object.keys(p.periodDays ?? {}))).toEqual([['2026-02'], []]);
+    expect(Object.keys(daily[0]?.periodDays ?? {})).toEqual(['2026-01', '2026-02']);
+    expect(daily[0]?.periodDays?.['2026-02']?.at(0)).toBe('2026-02-01');
+    expect(daily[0]?.periodDays?.['2026-02']?.at(-1)).toBe('2026-02-28');
+    expect(hourly.map(p => Object.keys(p.periodDays ?? {}))).toEqual([['2026-02']]);
+  });
+
+  it('reads nothing of a workspace that lists several sources, and says why to a query', async () => {
+    const h = await harness({ config: 'multi', data: 'synthetic' });
+    expect(await h.app.getSource()).toBeNull();
+    const failure = h.app.getQueryProviders('daily');
+    await expect(failure).rejects.toBeInstanceOf(SeveralSourcesError);
+    await expect(failure).rejects.toThrow(`(${AWS}, ${FIXTURE_GCP_PROVIDER})`);
   });
 
   it('back-fills default built-in dimensions, except those every provider lacks', async () => {

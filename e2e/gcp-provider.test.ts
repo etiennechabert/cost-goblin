@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, cpSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
   launchAppWithCoverage,
   finishCoverage,
@@ -11,53 +12,68 @@ import {
   assertNoReactCrash,
   expectCloudSandboxed,
   screenshot,
+  FIXTURE_CONFIG_DIR,
   FIXTURE_DATA_DIR,
-  FIXTURE_MULTI_CONFIG_DIR,
 } from './helpers.js';
 
 /**
- * Layer 4 for #517: the app booted against a workspace holding BOTH provider
- * arms at once.
+ * Layer 4 for #517: the app booted against a workspace whose source is a
+ * Google Cloud export.
  *
- * Every other suite runs the single-provider baseline config, so nothing below
- * the API boundary had ever seen a `type: gcp` entry survive config load →
- * provider listing → sync-id routing → query → render. The unit and DuckDB
- * layers cover the pieces; this covers them wired together in a real Electron
+ * Every other suite runs the AWS baseline config, so nothing below the API
+ * boundary had ever seen a `type: gcp` entry survive config load → provider
+ * listing → sync-id routing → query → render. The unit and DuckDB layers
+ * cover the pieces; this covers them wired together in a real Electron
  * process.
  *
- * Both dirs are pinned explicitly rather than inherited from the environment:
- * the whole point is a config the other suites deliberately do not use.
+ * The config is the baseline's with its AWS source swapped for `gcp-main`,
+ * which reads the synthetic tree's `gcp-main/` folder.
  */
+
+const GCP_SOURCE = {
+  name: 'gcp-main',
+  type: 'gcp',
+  sync: {
+    daily: { bucket: 'gs://test-focus-export/focus/daily/', retentionDays: 365 },
+    hourly: { bucket: 'gs://test-focus-export/focus/hourly/', retentionDays: 14 },
+    intervalMinutes: 60,
+  },
+};
 
 let app: ElectronApplication;
 let page: Page;
+let configDir: string;
 
 /** Each test navigates for itself. Playwright shares one page across a
  *  describe block, so leaning on the previous test's position makes a failure
  *  anywhere cascade into unrelated ones. */
 async function openDataSync(): Promise<void> {
   await clickNavButton(page, 'Sync');
-  await expect(page.getByLabel('Provider aws-main')).toBeVisible();
+  await expect(page.getByLabel('Provider gcp-main')).toBeVisible();
 }
 
 test.beforeAll(async () => {
-  ({ app, page } = await launchAppWithCoverage({
-    configDir: FIXTURE_MULTI_CONFIG_DIR,
-    dataDir: FIXTURE_DATA_DIR,
-  }));
+  configDir = mkdtempSync(join(tmpdir(), 'cg-e2e-gcp-config-'));
+  cpSync(FIXTURE_CONFIG_DIR, configDir, { recursive: true });
+  const configPath = join(configDir, 'costgoblin.yaml');
+  const baseline: unknown = parseYaml(readFileSync(configPath, 'utf-8'));
+  if (typeof baseline !== 'object' || baseline === null) throw new Error('the baseline costgoblin.yaml is not a mapping');
+  writeFileSync(configPath, stringifyYaml({ ...baseline, providers: [GCP_SOURCE] }));
+  ({ app, page } = await launchAppWithCoverage({ configDir, dataDir: FIXTURE_DATA_DIR }));
 });
 
 test.afterAll(async () => {
   await finishCoverage(app, page, 'gcp-provider');
+  rmSync(configDir, { recursive: true, force: true });
 });
 
-test.describe('mixed AWS + GCP workspace', () => {
+test.describe('Google Cloud workspace', () => {
   test('boots and renders without a crash', async () => {
     // The settle only waits on widget slots already in the DOM, so it would
     // pass vacuously before the dashboard has rendered any.
     await expect(page.getByRole('heading', { name: 'Cost Overview' })).toBeVisible({ timeout: 15_000 });
     await waitForQuerySettle(page); // ends with assertNoReactCrash
-    await screenshot(page, 'gcp-mixed-dashboard');
+    await screenshot(page, 'gcp-dashboard');
   });
 
   test('runs with cloud credential discovery sandboxed', async () => {
@@ -69,7 +85,7 @@ test.describe('mixed AWS + GCP workspace', () => {
     await expectCloudSandboxed(app);
   });
 
-  test('Data & Sync lists both providers, with the GCP one reading gs:// via ADC and offering hourly but not Cost Optimization', async () => {
+  test('Data & Sync shows the GCP source reading gs:// via ADC and offering hourly but not Cost Optimization', async () => {
     await openDataSync();
     const gcp = page.getByLabel('Provider gcp-main');
     await expect(gcp).toBeVisible();
@@ -83,7 +99,6 @@ test.describe('mixed AWS + GCP workspace', () => {
     // tier, so offering the panel would be a button that can only error.
     await expect(gcp.getByText('Hourly', { exact: true })).toBeVisible();
     await expect(gcp.getByText('Cost Optimization', { exact: true })).toHaveCount(0);
-    await expect(page.getByLabel('Provider aws-main').getByText('Cost Optimization', { exact: true })).toBeVisible();
   });
 
   test('shows who listing and downloads run as, finding credentials only in the sandbox', async () => {
@@ -118,32 +133,28 @@ test.describe('mixed AWS + GCP workspace', () => {
     await expectCloudSandboxed(app);
   });
 
-  test('attributes spend to both providers in one query', async () => {
+  test('reads the GCP source\'s spend', async () => {
     await clickNavButton(page, 'Explorer');
     // The synthetic fixture is Jan–Feb 2026; the default 30-day window is well
-    // past it, so without widening the range every provider reads $0.00 and
-    // the assertion below would pass for the wrong reason.
+    // past it, so without widening the range everything reads $0.00 and the
+    // assertion below would pass for the wrong reason.
     await selectDatePreset(page, 'Last 365 days');
     await waitForQuerySettle(page);
 
-    await page.getByRole('button', { name: 'Provider', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Service', exact: true }).first().click();
     await waitForQuerySettle(page);
 
-    // The provider dimension is injected at read time and is the only thing
-    // that can tell the two branches apart once they are unioned.
-    await expect(page.getByText('gcp-main').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('aws-main').first()).toBeVisible();
+    await expect(page.getByText('Compute Engine').first()).toBeVisible({ timeout: 15_000 });
     await assertNoReactCrash(page);
-    await screenshot(page, 'gcp-mixed-explorer');
+    await screenshot(page, 'gcp-explorer');
   });
 
-  test('keeps Commitments, saying Google Cloud\'s committed use discounts are not counted, and Findings for the AWS source', async () => {
+  test('closes Commitments, saying Google Cloud\'s committed use discounts are not counted, and Findings', async () => {
     await clickNavButton(page, 'Commitments');
     await expect(page.getByText(/Google Cloud reports committed use discounts as credits/)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Not available for this source')).toHaveCount(0);
+    await expect(page.getByText('Not available for this source')).toBeVisible();
     await clickNavButton(page, 'Findings');
-    await expect(page.getByText('AWS cost optimization recommendations')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Not available for this source')).toHaveCount(0);
+    await expect(page.getByText('Not available for this source')).toBeVisible({ timeout: 15_000 });
     await assertNoReactCrash(page);
   });
 
@@ -224,11 +235,10 @@ test.describe('mixed AWS + GCP workspace', () => {
     await page.getByRole('button', { name: 'Complete Setup' }).click();
     await expect(confirm).toBeHidden();
 
-    const configDir = await app.evaluate(() => process.env['COSTGOBLIN_CONFIG_DIR'] ?? '');
-    const written: unknown = parseYaml(readFileSync(join(configDir, 'costgoblin.yaml'), 'utf-8'));
+    const runConfigDir = await app.evaluate(() => process.env['COSTGOBLIN_CONFIG_DIR'] ?? '');
+    const written: unknown = parseYaml(readFileSync(join(runConfigDir, 'costgoblin.yaml'), 'utf-8'));
     expect(written).toMatchObject({
       providers: [
-        { name: 'aws-main', type: 'aws' },
         {
           name: 'gcp-main',
           type: 'gcp',
