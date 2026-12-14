@@ -5,7 +5,8 @@ import type { DimensionsConfig } from '../types/config.js';
 import { assertArray, assertNumber, assertObject, assertString, ConfigValidationError } from './validator.js';
 import { validateCostScope } from './cost-scope-validator.js';
 import { mergeBuiltInExclusionRules } from './cost-scope-seed.js';
-import { dimensionIdSet, migrateLegacyDimensionId } from './legacy-renames.js';
+import { dimensionIdSet, isRetiredDimensionId, migrateLegacyDimensionId } from './legacy-renames.js';
+import { logger } from '../logger/logger.js';
 
 function validateScope(raw: unknown, builtInIds: ReadonlySet<string>, ctx: string): BaselineScope {
   assertObject(raw, ctx);
@@ -22,6 +23,10 @@ function validateScope(raw: unknown, builtInIds: ReadonlySet<string>, ctx: strin
     // Persisted baselines may reference CUR-era dimension ids (#515). Current
     // built-in ids are exempt from the rename (they are the allow-list here).
     const key = migrateLegacyDimensionId(rawKey, builtInIds);
+    if (isRetiredDimensionId(key) && !builtInIds.has(key)) {
+      logger.warn(`${ctx}.filters: dropped the filter on the retired dimension "${key}"`);
+      continue;
+    }
     if (!builtInIds.has(key)) {
       throw new ConfigValidationError(
         `${ctx}.filters: "${key}" is not a built-in dimension. ` +

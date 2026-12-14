@@ -299,7 +299,6 @@ export const MOCK_MULTI_PROVIDER_CONFIG: CostGoblinConfig = {
 };
 
 const mockDimensions: Dimension[] = [
-  { name: asDimensionId('provider'), label: 'Provider', field: 'provider' },
   { name: asDimensionId('account'), label: 'Account', field: 'account_id', displayField: 'account_name' },
   { name: asDimensionId('service'), label: 'Service', field: 'service' },
   { name: asDimensionId('region'), label: 'Region', field: 'region' },

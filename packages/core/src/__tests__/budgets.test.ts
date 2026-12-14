@@ -43,6 +43,12 @@ describe('validateBudgets', () => {
     expect(Object.keys(validateBudgets(raw, new Set(['tag_user_team'])).budgets[0]?.filters ?? {})).toEqual(['tag_user_team']);
   });
 
+  it('drops a filter on the retired Provider dimension, unless the workspace has one by that name', () => {
+    const raw = { budgets: [{ id: 'b1', name: 'AWS', monthlyAmount: 10, filters: { provider: ['aws-main'], account: ['prod'] } }] };
+    expect(validateBudgets(raw).budgets[0]?.filters).toEqual({ account: ['prod'] });
+    expect(Object.keys(validateBudgets(raw, new Set(['provider'])).budgets[0]?.filters ?? {})).toEqual(['provider', 'account']);
+  });
+
   it('keeps a filter whose key is a property every object has, for the budget to report it as unknown', () => {
     // Assigned to a plain object, `__proto__` would set its prototype and the
     // budget would read as one for the whole bill.

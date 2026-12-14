@@ -92,6 +92,13 @@ describe('buildFilterClauses', () => {
     expect(clauses(filters({ service: [], tag_team: [] }))).toEqual({ sql: [], params: [] });
   });
 
+  // A filter saved on the retired Provider dimension kept every row of the
+  // one source; the dimension is gone from the config, so it is dropped
+  // rather than refused as an unknown identifier.
+  it('drops a filter on the retired Provider dimension', () => {
+    expect(clauses(filters({ provider: ['aws-main'], service: ['Amazon EC2'] }))).toEqual({ sql: ['service = $1'], params: ['Amazon EC2'] });
+  });
+
   it('binds one value with = and several with an IN list', () => {
     expect(clauses(filters({ service: ['Amazon EC2'], tag_team: ['core', "o'brien"] }))).toEqual({
       sql: ['service = $1', `${tagSqlColumn(TEAM)} IN ($2, $3)`],

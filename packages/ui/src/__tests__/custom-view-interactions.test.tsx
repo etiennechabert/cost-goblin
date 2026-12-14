@@ -324,7 +324,7 @@ describe('CustomView — filtering from widgets', () => {
 });
 
 describe('CustomView — group-bys on a dimension that is not enabled', () => {
-  // The mock's enabled dimensions, in order: provider, account, service,
+  // The mock's enabled dimensions, in order: account, service,
   // region, resource_id, then the team/env/product tags.
   const STACK = 'tag_aws_cloudformation_stack_name';
   const PIES = view([
@@ -337,10 +337,10 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
     const { api } = renderView(PIES);
 
     await waitFor(() => {
-      expect(new Set(api.costCalls.map(c => String(c.groupBy)))).toEqual(new Set(['provider', 'service', 'region']));
+      expect(new Set(api.costCalls.map(c => String(c.groupBy)))).toEqual(new Set(['account', 'service', 'region']));
     });
     await waitFor(() => {
-      expect(document.querySelector('[data-widget-id="stack"] button')?.textContent).toBe('Provider');
+      expect(document.querySelector('[data-widget-id="stack"] button')?.textContent).toBe('Account');
     }, { timeout: 5000 });
     expect(screen.queryByText(STACK)).toBeNull();
   });
@@ -478,7 +478,7 @@ describe('CustomView — filter bar', () => {
   it('serves dropdowns from the prefetch, and queries live once another filter narrows them', async () => {
     const { api, user } = renderView(SUMMARY);
     await waitFor(() => {
-      expect(api.filterValueCalls.filter(c => c.origin?.startsWith('filter-bar:prefetch:') === true)).toHaveLength(8);
+      expect(api.filterValueCalls.filter(c => c.origin?.startsWith('filter-bar:prefetch:') === true)).toHaveLength(7);
     });
 
     await user.click(screen.getByRole('button', { name: 'Region' }));
@@ -514,7 +514,7 @@ describe('CustomView — filter bar', () => {
     const api = new FailingPrefetchApi();
     const { user } = renderView(SUMMARY, api);
     await waitFor(() => {
-      expect(api.filterValueCalls.filter(c => c.origin?.startsWith('filter-bar:prefetch:') === true)).toHaveLength(8);
+      expect(api.filterValueCalls.filter(c => c.origin?.startsWith('filter-bar:prefetch:') === true)).toHaveLength(7);
     });
 
     await user.click(screen.getByRole('button', { name: 'Service' }));
@@ -529,17 +529,17 @@ describe('CustomView — filter bar', () => {
     vi.spyOn(api, 'getConfig').mockResolvedValue(HOURLY_CONFIG);
     const { user } = renderView(SUMMARY, api);
     const prefetches = (): number => api.filterValueCalls.filter(c => c.origin?.startsWith('filter-bar:prefetch:') === true).length;
-    await waitFor(() => { expect(prefetches()).toBe(8); });
+    await waitFor(() => { expect(prefetches()).toBe(7); });
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Hourly' })).toHaveProperty('disabled', false); });
 
     await user.click(screen.getByRole('button', { name: 'Hourly' }));
     await user.click(screen.getByRole('button', { name: 'Daily' }));
     await new Promise((resolve) => { setTimeout(resolve, 20); });
-    expect(prefetches()).toBe(8);
+    expect(prefetches()).toBe(7);
 
     await user.click(screen.getByRole('button', { name: /Last 30 days/ }));
     await user.click(await screen.findByRole('button', { name: 'Last 90 days' }));
-    await waitFor(() => { expect(prefetches()).toBe(16); });
+    await waitFor(() => { expect(prefetches()).toBe(14); });
   });
 
   it('persists the session after a change and swallows a failed write', async () => {

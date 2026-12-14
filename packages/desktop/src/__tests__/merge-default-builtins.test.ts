@@ -67,7 +67,7 @@ describe('mergeDefaultBuiltIns provider awareness', () => {
       order: ['builtin:service_code', 'builtin:account'],
     };
     const gcpOnly = mergeDefaultBuiltIns(carried, ['gcp']);
-    expect(names(gcpOnly)).toEqual(['account', 'region', 'service', 'provider', 'charge_category', 'pricing_category', 'description', 'short_description', 'resource_id']);
+    expect(names(gcpOnly)).toEqual(['account', 'region', 'service', 'charge_category', 'pricing_category', 'description', 'short_description', 'resource_id']);
     expect(gcpOnly.order).toEqual(carried.order);
     // One provider that can fill them is enough to keep them, enabled as they were.
     const mixed = mergeDefaultBuiltIns(carried, ['aws', 'gcp']);
@@ -149,8 +149,21 @@ describe('mergeDefaultBuiltIns retired dimensions', () => {
     }
   });
 
+  // Provider named the billing source: one value in a workspace of one source.
+  it('drops Provider from a config, enabled or not, whatever the providers', () => {
+    const withProvider: DimensionsConfig = {
+      builtIn: [{ name: asDimensionId('provider'), label: 'Provider', field: 'provider' }, ...withRegionViews.builtIn],
+      tags: [],
+    };
+    const providerSets: readonly (readonly TemplateProviderType[])[] = [[], ['aws'], ['gcp']];
+    for (const providers of providerSets) {
+      expect(names(mergeDefaultBuiltIns(withProvider, providers))).not.toContain('provider');
+    }
+  });
+
   it('no longer ships them as defaults', () => {
     const defaults = DEFAULT_BUILT_INS.map(d => String(d.name));
+    expect(defaults).not.toContain('provider');
     expect(defaults).not.toContain('region_country');
     expect(defaults).not.toContain('region_continent');
   });

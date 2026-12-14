@@ -27,6 +27,23 @@ export const LEGACY_DIMENSION_ID_RENAMES: Readonly<Record<string, string>> = {
   region_continent: 'region',
 };
 
+/** Retired dimension ids with no successor.
+ *
+ *  - `provider` named the billing source a row came from. A workspace reads
+ *    one source, so it had one value, and a filter on it either kept every
+ *    row or none.
+ *
+ *  A filter on one of these is dropped (`buildFilterClauses`, and the
+ *  baseline and budget loaders, which log it), a group-by on one falls back
+ *  like one on any dimension the config lacks, and a cost-scope rule
+ *  condition on one matches nothing, so the rule excludes nothing. Every id
+ *  is also dropped from a loaded dimensions config. */
+export const RETIRED_DIMENSION_IDS: ReadonlySet<string> = new Set(['provider']);
+
+export function isRetiredDimensionId(id: string): boolean {
+  return RETIRED_DIMENSION_IDS.has(id);
+}
+
 /** CUR-era tag dimension ids carried the `user_` prefix of their raw
  *  `resource_tags` key (`tag_user_team`). The FOCUS migration strips that
  *  prefix from `tagName` at config load (see validateTagDimension), which

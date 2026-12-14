@@ -20,6 +20,7 @@ import { shortDescriptionLength } from '../config/short-description-length.js';
 import type { NullableColumn } from './provider-projection.js';
 import { periodsForRange } from './period-days.js';
 import { SeveralSourcesError } from '../config/workspace-source.js';
+import { isRetiredDimensionId } from '../config/legacy-renames.js';
 import type { PeriodDays } from './period-days.js';
 
 export { computePeriodsInRange } from './period-days.js';
@@ -172,6 +173,9 @@ export function buildFilterClauses(
   const clauses: string[] = [];
   for (const [dimId, values] of Object.entries(filters)) {
     if (values === undefined || values.length === 0) continue;
+    // A filter on a retired dimension (the old `provider`) held state saved
+    // before it went: it kept every row of the one source, so it is dropped.
+    if (isRetiredDimensionId(dimId)) continue;
     const resolved = resolveField(dimId as DimensionId, dimensions);
     clauses.push(buildSingleFilterClause(resolved, values, accountReverseMap, qb));
   }
