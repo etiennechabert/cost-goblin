@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useId, useLayoutEffect, useMemo, useRef, Profiler } from 'react';
-import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip, WorkspaceCapabilitiesProvider, useRequirement, SeveralSourcesGate } from '@costgoblin/ui';
+import { ANALYSIS_PAGES, analysisPage, isPageId, renderAnalysisPage, DataManagement, DimensionsView, CostScopeView, CostScopeLoadError, CostApiProvider, useCostApi, SetupWizard, ErrorBoundary, CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, UnsavedChangesProvider, useConfirmLeave, useHasUnsavedChanges, PaletteProvider, CommandPalette, CoinRainLoader, Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose, Button, McpView, SharingActiveBanner, QueryEngineNotice, MixedCurrencyNotice, setDisplayCurrency, currencyDisplayKey, SettingsShell, SETTINGS_TABS, isSettingsTabId, WorkspacesView, WorkspaceChip, ConfirmModal, ReleaseNotes, useModalLayerCount, ButtonTooltip, WorkspaceCapabilitiesProvider, useRequirement, SeveralSourcesGate, PluginsView, ShownAnalysisPages } from '@costgoblin/ui';
 import type { AnalysisView, NavItem, PageNavContext, SettingsTabId } from '@costgoblin/ui';
 import type { ChartPalette, CostApi, DataSharingStatus, Dimension, FilterMap, SyncStatus, ViewsConfig, ViewSpec, UpdateStatus, RollupStatus, QueryEngineStatus, BaselineRecomputeStatus, Requirement, WorkspaceCurrency, WorkspacesInfo } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue, DEFAULT_LAG_DAYS, tagDimColumn, workspaceSource } from '@costgoblin/core/browser';
@@ -1257,6 +1257,8 @@ function AppShell(): React.JSX.Element {
             }}
           />
         );
+      case 'plugins':
+        return <PluginsView />;
       case 'ai-assistant':
         return <McpView />;
       case 'performance':
@@ -1302,7 +1304,9 @@ function AppShell(): React.JSX.Element {
     // on a data reload.
     <WorkspaceCapabilitiesProvider revision={`${String(refreshNonce)}-${settingsTab ?? ''}`}>
     <PaletteProvider palette={palette} theme={isDark ? 'dark' : 'light'}>
-      <CommandPalette items={paletteItems} onNavigate={handleCommand} />
+      <ShownAnalysisPages>
+        {pages => <CommandPalette items={paletteItems.filter(i => i.group !== 'Analysis' || pages.some(p => p.id === i.id))} onNavigate={handleCommand} />}
+      </ShownAnalysisPages>
       <div className="min-h-screen bg-bg-primary text-text-primary">
         <SyncAnnouncer
           syncError={syncError}
@@ -1377,7 +1381,7 @@ function AppShell(): React.JSX.Element {
                 </ButtonTooltip>
               );
             })()}
-            {ANALYSIS_PAGES.map((item) => {
+            <ShownAnalysisPages>{pages => pages.map((item) => {
               const Icon = item.Icon;
               const isActive = active === item.id;
               // A page's news waits on it until it is opened.
@@ -1398,7 +1402,7 @@ function AppShell(): React.JSX.Element {
                   </button>
                 </ButtonTooltip>
               );
-            })}
+            })}</ShownAnalysisPages>
           </nav>
           </div>
           ) : (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asDimensionId, validateViews, WIDGET_TYPES, workspaceCapabilities, type WidgetSpec } from '@costgoblin/core/browser';
+import { asDimensionId, validateViews, resolvePluginStatuses, WIDGET_TYPES, workspaceCapabilities, type WidgetSpec } from '@costgoblin/core/browser';
 import type { CapabilityState } from '../plugins/capabilities.js';
 import { WIDGET_DEFINITIONS, WIDGETS } from '../plugins/dashboards/widget-registry.js';
 import { availableWidgetCatalog, WIDGET_CATALOG, WIDGET_REGISTRY } from '../widgets/registry.js';
@@ -36,8 +36,14 @@ describe('widget definitions', () => {
 
 describe('availableWidgetCatalog', () => {
   const ready = (...types: Parameters<typeof workspaceCapabilities>[0]): CapabilityState =>
-    ({ status: 'ready', capabilities: workspaceCapabilities(types), sourceNames: types.map(String) });
+    ({ status: 'ready', capabilities: workspaceCapabilities(types), sourceNames: types.map(String), plugins: null });
   const LOADING: CapabilityState = { status: 'loading' };
+
+  it('leaves out the widgets of a plugin that is off', () => {
+    const capabilities = workspaceCapabilities(['aws']);
+    const state: CapabilityState = { status: 'ready', capabilities, sourceNames: ['aws'], plugins: resolvePluginStatuses({ baselines: false }, capabilities) };
+    expect(availableWidgetCatalog(state).map(c => c.type)).toEqual(WIDGET_CATALOG.map(c => c.type).filter(t => t !== 'baseline'));
+  });
 
   it('offers every widget type today, on every source: none requires anything', () => {
     for (const state of [ready('aws'), ready('gcp'), ready('focus'), LOADING]) {

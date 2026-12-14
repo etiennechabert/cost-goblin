@@ -1,5 +1,5 @@
-import type { Requirement, WidgetType } from '@costgoblin/core/browser';
-import { checkRequirement, type CapabilityState } from '../plugins/capabilities.js';
+import { widgetPlugin, type Requirement, type WidgetType } from '@costgoblin/core/browser';
+import { checkRequirement, isPluginOffered, type CapabilityState } from '../plugins/capabilities.js';
 import { byWidgetType, WIDGET_DEFINITIONS } from '../plugins/dashboards/widget-registry.js';
 import type { WidgetComponent } from './widget.js';
 
@@ -26,9 +26,10 @@ export const WIDGET_CATALOG: readonly WidgetCatalogEntry[] = WIDGET_DEFINITIONS.
   requires: d.requires,
 }));
 
-/** The catalog entries the workspace's sources can serve. While the sources
- *  are being read nothing is held back: the editor lists every type, and the
- *  dashboard's notice covers a widget that turns out unavailable. */
+/** The catalog entries the workspace's sources can serve, from plugins that
+ *  are on. While the sources are being read nothing is held back: the editor
+ *  lists every type, and the dashboard's notice covers a widget that turns out
+ *  unavailable. */
 export function availableWidgetCatalog(state: CapabilityState): readonly WidgetCatalogEntry[] {
-  return WIDGET_CATALOG.filter(c => checkRequirement(state, c.requires).status !== 'unmet');
+  return WIDGET_CATALOG.filter(c => isPluginOffered(state, widgetPlugin(c.type)) && checkRequirement(state, c.requires).status !== 'unmet');
 }

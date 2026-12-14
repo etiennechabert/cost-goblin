@@ -7,6 +7,8 @@ import {
   launchAppWithCoverage,
   finishCoverage,
   clickNavButton,
+  analysisNavButton,
+  ensureViewMode,
   selectDatePreset,
   waitForQuerySettle,
   assertNoReactCrash,
@@ -149,12 +151,15 @@ test.describe('Google Cloud workspace', () => {
     await screenshot(page, 'gcp-explorer');
   });
 
-  test('closes Commitments, saying Google Cloud\'s committed use discounts are not counted, and Findings', async () => {
-    await clickNavButton(page, 'Commitments');
+  test('leaves Commitments and Findings out of the nav, saying why in Settings › Plugins', async () => {
+    await ensureViewMode(page);
+    await expect(analysisNavButton(page, 'Commitments')).toHaveCount(0);
+    await expect(analysisNavButton(page, 'Findings')).toHaveCount(0);
+    await clickNavButton(page, 'Plugins');
+    await expect(page.getByRole('switch', { name: 'Commitments' })).toBeDisabled();
     await expect(page.getByText(/Google Cloud reports committed use discounts as credits/)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Not available for this source')).toBeVisible();
-    await clickNavButton(page, 'Findings');
-    await expect(page.getByText('Not available for this source')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('switch', { name: 'Findings' })).toBeDisabled();
+    await ensureViewMode(page);
     await assertNoReactCrash(page);
   });
 

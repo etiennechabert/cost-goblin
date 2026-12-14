@@ -1,4 +1,4 @@
-import { Settings2, Boxes, Database, Target, Tags, LayoutDashboard, Share2, FileDown, Sparkles, Gauge, ShieldCheck } from 'lucide-react';
+import { Settings2, Boxes, Database, Target, Tags, LayoutDashboard, Puzzle, Share2, FileDown, Sparkles, Gauge, ShieldCheck } from 'lucide-react';
 
 /** The settings surface is "setting mode": a full-canvas, tabbed workspace that
  *  is deliberately separate from "view mode" (looking at cost data). Every
@@ -15,6 +15,7 @@ export type SettingsTabId =
   | 'cost-scope'
   | 'dimensions'
   | 'dashboards'
+  | 'plugins'
   | 'share'
   | 'import'
   | 'ai-assistant'
@@ -66,6 +67,12 @@ export const SETTINGS_TABS: readonly SettingsTabMeta[] = [
     label: 'Dashboards',
     Icon: LayoutDashboard,
     keywords: ['views', 'widgets', 'dashboard editor', 'layout', 'charts'],
+  },
+  {
+    id: 'plugins',
+    label: 'Plugins',
+    Icon: Puzzle,
+    keywords: ['plugins', 'features', 'pages', 'enable', 'disable', 'turn off', 'hide', 'budgets', 'commitments', 'findings', 'digest'],
   },
   {
     id: 'share',

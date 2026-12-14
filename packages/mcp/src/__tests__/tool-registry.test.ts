@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { asBucketPath, asProviderName, PLUGIN_IDS, PLUGINS, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core';
+import { asBucketPath, asProviderName, PLUGIN_IDS, PLUGINS, resolvePluginStatuses, workspaceCapabilities, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { PLUGIN_TOOLS, PLUGIN_TOOLSETS } from '../plugins/index.js';
 import { registerTools } from '../tools/index.js';
@@ -114,6 +114,36 @@ describe('plugin tool lists', () => {
 
   it('declare the requirement of the tools that need one, and of no other', () => {
     expect(PLUGIN_TOOLS.filter(tool => tool.requires !== undefined).map(tool => tool.name)).toEqual(['list_savings_recommendations']);
+  });
+});
+
+describe('registerTools with the workspace\'s plugins', () => {
+  async function listedTools(plugins: Parameters<typeof registerTools>[2]): Promise<string[]> {
+    const server = new McpServer({ name: 'costgoblin', version: 'test' }, { capabilities: { tools: {} } });
+    registerTools(server, failingCtx(new Error('unused')), plugins);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: 'tool-registry-test', version: '0.0.0' });
+    await client.connect(clientTransport);
+    const { tools } = await client.listTools();
+    await client.close();
+    await server.close();
+    return tools.map(t => t.name);
+  }
+
+  it('lists no tool of a plugin that is off, and always the AI assistant\'s own', async () => {
+    const plugins = resolvePluginStatuses({ budgets: false, forecast: false, 'ai-assistant': false }, workspaceCapabilities(['gcp']));
+    const names = await listedTools(plugins);
+    expect(names).not.toContain('get_budgets');
+    expect(names).not.toContain('get_spend_forecast');
+    expect(names).not.toContain('list_savings_recommendations');
+    expect(names).toContain('get_cost_overview');
+    expect(names).toContain('run_sql');
+    expect(names).toContain('query_trends');
+  });
+
+  it('lists every tool when the plugins are not known', async () => {
+    expect(await listedTools(null)).toHaveLength(PLUGIN_TOOLS.length);
   });
 });
 

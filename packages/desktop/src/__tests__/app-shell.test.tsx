@@ -555,7 +555,7 @@ describe('App shell — analysis pages', () => {
     }
   });
 
-  it('keeps a page a Google Cloud workspace can\'t serve in the header, showing why in its place and no cost scope error', async () => {
+  it('leaves a page a Google Cloud workspace can\'t serve out of the header, and keeps the others', async () => {
     const api = new AppApi();
     const config = await api.getConfig();
     vi.spyOn(api, 'getConfig').mockResolvedValue({
@@ -565,14 +565,20 @@ describe('App shell — analysis pages', () => {
     vi.spyOn(api, 'getCostScope').mockRejectedValue(new Error('cost-scope.yaml: unexpected end of stream'));
     const commitments = vi.spyOn(api, 'queryCommitments');
     const user = await bootApp(api);
-    await user.click(pageButton('Commitments'));
-    expect(await screen.findByRole('region', { name: 'Commitments is not available' })).toBeDefined();
-    expect(screen.getByText(/Google Cloud reports committed use discounts as credits/)).toBeDefined();
-    expect(screen.queryByText('Couldn\'t load your cost scope')).toBeNull();
+    await waitFor(() => { expect(screen.queryByRole('button', { name: 'Commitments' })).toBeNull(); });
+    expect(screen.queryByRole('button', { name: 'Findings' })).toBeNull();
     expect(commitments).not.toHaveBeenCalled();
     // A page the source serves still says why its costs are missing.
     await user.click(pageButton('Trends'));
     expect(await screen.findByText('Couldn\'t load your cost scope')).toBeDefined();
+  });
+
+  it('leaves a page whose plugin is off out of the header', async () => {
+    const api = new AppApi();
+    api.pluginChoices = { trends: false };
+    await bootApp(api);
+    await waitFor(() => { expect(screen.queryByRole('button', { name: 'Trends' })).toBeNull(); });
+    expect(pageButton('Budgets')).toBeDefined();
   });
 });
 

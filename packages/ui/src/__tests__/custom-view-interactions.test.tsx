@@ -16,6 +16,7 @@ import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { CustomView } from '../views/custom-view.js';
+import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import { setReducedMotion } from './setup.js';
 import { pinDate } from './helpers/pin-date.js';
 
@@ -366,6 +367,22 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
       expect([...new Set(api.dailyCalls.map(c => c.origin))].sort()).toEqual(['widget:burndown', 'widget:burndown/forecast', 'widget:burndown/prev']);
     });
     expect(new Set(api.dailyCalls.map(c => String(c.groupBy)))).toEqual(new Set(['service']));
+  });
+
+  it('shows a widget whose plugin is off as a notice, and reads nothing for it', async () => {
+    const api = new ViewApi();
+    api.pluginChoices = { forecast: false };
+    render(
+      <PaletteProvider>
+        <CostApiProvider value={api}>
+          <WorkspaceCapabilitiesProvider>
+            <CustomView spec={view([{ id: 'pacing', type: 'burndown', size: 'large', title: 'Pacing' }])} />
+          </WorkspaceCapabilitiesProvider>
+        </CostApiProvider>
+      </PaletteProvider>,
+    );
+    expect(await screen.findByText('Plugin off. The Forecast plugin is off. Turn it on in Settings › Plugins.')).toBeDefined();
+    expect(api.dailyCalls.filter(c => c.origin?.startsWith('widget:burndown') === true)).toEqual([]);
   });
 
   it('hands the burndown the calendar period picked with This month, until another range is picked', async () => {
