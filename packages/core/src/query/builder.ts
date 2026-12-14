@@ -792,8 +792,8 @@ export interface QueryContextOptions {
   readonly dataDir: string;
   readonly dimensions: DimensionsConfig;
   readonly orgAccountsPath?: string | undefined;
-  /** Configured providers contributing to queries, in config order. Each
-   *  carries its own on-disk months. */
+  /** The workspace's source as `getQueryProviders` lists it (none or one),
+   *  with its on-disk months. Several are refused (`SeveralSourcesError`). */
   readonly providers: readonly ProviderSourceSpec[];
   readonly accountReverseMap?: ReadonlyMap<string, readonly string[]> | undefined;
   readonly costScope?: CostScopeConfig | undefined;

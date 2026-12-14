@@ -1441,6 +1441,10 @@ describe('BaselineStore — getDrift', () => {
     await expect(store.getDrift(noProvider, created.spec.id, 'account_id')).resolves.toEqual([]);
     const stale = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve([{ name: PROVIDER, type: 'aws', availablePeriods: ['2020-01'] }]) });
     await expect(store.getDrift(stale, created.spec.id, 'account_id')).resolves.toEqual([]);
+    // Sync stopped in mid-2025: the band window reads data the trailing one
+    // can't, which would read as every child's spend dropping.
+    const stopped = makeDeps(dir, engine, { getQueryProviders: () => Promise.resolve([{ name: PROVIDER, type: 'aws', availablePeriods: ['2025-06'] }]) });
+    await expect(store.getDrift(stopped, created.spec.id, 'account_id')).resolves.toEqual([]);
     expect(engine.calls).toHaveLength(before);
   });
 

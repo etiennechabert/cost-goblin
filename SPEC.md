@@ -263,10 +263,10 @@ sub-accounts are kept in `meta/account-names.json` and shown where no org
 sync or account CSV names the account (an Azure subscription id is a GUID). A changed, added or removed
 file marks its periods stale. Azure's export keeps one folder per run when it
 is not set to overwrite, each run holding the whole month to date: only the
-latest run of a date range is read. A folder's amounts stay as billed: FOCUS
-defines no exchange-rate column, so a workspace that mixes a folder billed in
-one currency with a provider billed in another stays *mixed* (see the
-currency rules above), and the wizard says so before the folder is saved.
+latest run of a date range is read. A folder's amounts stay as billed, like
+every source's: one whose files hold two currencies is *mixed* (see the
+currency rules above), and the wizard names a currency other than the dollar
+before the folder is saved.
 
 ### Data schema: FOCUS 1.2 (AWS Data Export configuration)
 
@@ -932,7 +932,7 @@ One implementation serves both: `forecastPeriod` / `computeForecast` in `package
 
 A monthly amount for the whole bill or for part of it, checked each month against the spend so far and the month-end forecast.
 
-**A budget** is a name, a monthly amount and a scope. The amount is in the currency the workspace's totals are in: the one its files bill in, or US dollars for a workspace that is converted. The scope is a dashboard filter (values of one dimension are OR-ed, dimensions AND-ed); with no filter the budget covers the whole bill. So a budget can follow a team, an account, a service, or a combination. Budgets are per workspace, in `budgets.yaml` beside the other config files, at most 100. A workspace without the file has none. A file that exists but does not load is reported and never written over.
+**A budget** is a name, a monthly amount and a scope. The amount is in the currency the workspace's totals are in: the one its files bill in. The scope is a dashboard filter (values of one dimension are OR-ed, dimensions AND-ed); with no filter the budget covers the whole bill. So a budget can follow a team, an account, a service, or a combination. Budgets are per workspace, in `budgets.yaml` beside the other config files, at most 100. A workspace without the file has none. A file that exists but does not load is reported and never written over.
 
 **Standing in a month**, from the same forecast as the burndown widget, over the budget's scope:
 - *Within budget* / *Over budget*: the month is over; its total against the amount.
