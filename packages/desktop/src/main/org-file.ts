@@ -80,18 +80,17 @@ async function leftoverFiles(stateDir: string): Promise<readonly string[]> {
 
 /** Unlink each file, swallowing ENOENT and collecting other failures. */
 async function unlinkAll(stateDir: string, files: readonly string[]): Promise<ClearOrgFilesResult> {
+  const outcomes = await Promise.allSettled(files.map(file => unlink(join(stateDir, file))));
   const deleted: string[] = [];
   const failed: { file: string; message: string }[] = [];
-  for (const file of files) {
-    try {
-      await unlink(join(stateDir, file));
-      deleted.push(file);
-    } catch (err: unknown) {
-      if (errorCode(err) !== 'ENOENT') {
-        failed.push({ file, message: err instanceof Error ? err.message : String(err) });
-      }
+  outcomes.forEach((outcome, i) => {
+    const file = files[i];
+    if (file === undefined) return;
+    if (outcome.status === 'fulfilled') deleted.push(file);
+    else if (errorCode(outcome.reason) !== 'ENOENT') {
+      failed.push({ file, message: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason) });
     }
-  }
+  });
   return { deleted, failed };
 }
 
