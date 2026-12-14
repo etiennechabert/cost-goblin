@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 export { queryAll, runPrepared, substituteParams } from './duckdb-rows.js';
 export type { Row } from './duckdb-rows.js';
-export { runtimeSpecifiers } from './import-graph.js';
+export { resolveRelative, runtimeSpecifiers } from './import-graph.js';
 export { FIXTURE_PROVIDER_NAME } from '../../__fixtures__/layout.js';
 
 /** The synthetic Parquet tree the test run's global setup generates. */

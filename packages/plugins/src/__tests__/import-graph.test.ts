@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runtimeSpecifiers } from '@costgoblin/core/testing';
+import { resolveRelative, runtimeSpecifiers } from '@costgoblin/core/testing';
 
 // The host packages import the plugins (the page registry, the handler list,
 // the MCP toolsets, the CostApi channel map), and a plugin imports the host
@@ -49,14 +49,6 @@ function resolveWorkspace(specifier: string): string {
     }
   }
   throw new Error(`${specifier} is not exported by @costgoblin/${pkg}`);
-}
-
-function resolveRelative(fromFile: string, specifier: string): string {
-  const base = resolve(dirname(fromFile), specifier);
-  const candidates = [base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'), `${base}.ts`, join(base, 'index.ts')];
-  const found = candidates.find(c => existsSync(c));
-  if (found === undefined) throw new Error(`cannot resolve ${specifier} from ${fromFile}`);
-  return found;
 }
 
 /** The modules a file loads at run time, in this repository. */

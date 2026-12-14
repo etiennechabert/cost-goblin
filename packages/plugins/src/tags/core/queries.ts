@@ -145,4 +145,3 @@ export function buildNonResourceCostQuery(
 
   return { sql, params: qb.build().params };
 }
-

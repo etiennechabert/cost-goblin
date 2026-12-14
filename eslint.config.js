@@ -39,14 +39,32 @@ export default [
   // (packages/plugins/src/<plugin>/): `api.ts` and `core/` use no framework,
   // `ui/` takes plugin logic as types only, `main/` and `mcp/` never load the
   // UI, and each layer reaches its host package through that package's
-  // plugin kit only.
+  // plugin kit only. A layer is reached by a relative path or by its
+  // `@costgoblin/plugins/<plugin>/<layer>` export, so each rule names both.
   {
-    files: ['packages/plugins/src/*/api.ts', 'packages/plugins/src/*/core/**/*.ts'],
+    // The sandboxed preload bundles `api.ts` through `@costgoblin/core/api`:
+    // it is data and types, and loads no other layer and no value of core.
+    files: ['packages/plugins/src/*/api.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{ name: '@costgoblin/core', allowTypeImports: true, message: "A plugin's api.ts is bundled into the sandboxed preload: it takes core as types only." }],
+        patterns: [
+          {
+            group: ['react', 'react-dom', 'electron', 'lucide-react', '@costgoblin/ui', '@costgoblin/ui/*', '@costgoblin/desktop', '@costgoblin/desktop/*', '@costgoblin/mcp', '@costgoblin/mcp/*', './core/*', './ui/*', './main/*', './mcp/*', '@costgoblin/plugins/*/core', '@costgoblin/plugins/*/ui', '@costgoblin/plugins/*/main', '@costgoblin/plugins/*/mcp'],
+            message: "A plugin's api.ts is data and types: it loads no framework and no other layer.",
+          },
+          { group: ['@costgoblin/core/*'], allowTypeImports: true, message: "A plugin's api.ts is bundled into the sandboxed preload: it takes core as types only." },
+        ],
+      }],
+    },
+  },
+  {
+    files: ['packages/plugins/src/*/core/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [{
-          group: ['react', 'react-dom', 'electron', 'lucide-react', '@costgoblin/ui', '@costgoblin/ui/*', '@costgoblin/desktop', '@costgoblin/desktop/*', '@costgoblin/mcp', '@costgoblin/mcp/*', '../ui/*', '../main/*', '../mcp/*', '../../ui/*', '../../main/*', '../../mcp/*'],
-          message: "A plugin's api.ts and core/ use no framework and no other layer.",
+          group: ['react', 'react-dom', 'electron', 'lucide-react', '@costgoblin/ui', '@costgoblin/ui/*', '@costgoblin/desktop', '@costgoblin/desktop/*', '@costgoblin/mcp', '@costgoblin/mcp/*', '../ui/*', '../main/*', '../mcp/*', '../../ui/*', '../../main/*', '../../mcp/*', '@costgoblin/plugins/*/ui', '@costgoblin/plugins/*/main', '@costgoblin/plugins/*/mcp'],
+          message: "A plugin's core/ uses no framework and no other layer.",
         }],
       }],
     },
@@ -60,8 +78,8 @@ export default [
           { name: '@costgoblin/ui', message: "A plugin's UI layer takes what it needs from @costgoblin/ui/plugin-kit." },
         ],
         patterns: [
-          { group: ['electron', '@costgoblin/desktop', '@costgoblin/desktop/*', '@costgoblin/mcp', '@costgoblin/mcp/*', '../main/*', '../mcp/*', '../../main/*', '../../mcp/*'], message: "A plugin's UI layer never loads its main-process or MCP layer." },
-          { group: ['../core/*', '../../core/*'], allowTypeImports: true, message: "A plugin's UI layer takes its core layer as types only." },
+          { group: ['electron', '@costgoblin/desktop', '@costgoblin/desktop/*', '@costgoblin/mcp', '@costgoblin/mcp/*', '../main/*', '../mcp/*', '../../main/*', '../../mcp/*', '@costgoblin/plugins/*/main', '@costgoblin/plugins/*/mcp'], message: "A plugin's UI layer never loads its main-process or MCP layer." },
+          { group: ['../core/*', '../../core/*', '@costgoblin/plugins/*/core'], allowTypeImports: true, message: "A plugin's UI layer takes its core layer as types only." },
         ],
       }],
     },
@@ -71,7 +89,7 @@ export default [
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [{
-          group: ['react', 'react-dom', 'lucide-react', '@costgoblin/ui', '@costgoblin/ui/*', '@costgoblin/mcp', '@costgoblin/mcp/*', '../ui/*', '../mcp/*', '../../ui/*', '../../mcp/*'],
+          group: ['react', 'react-dom', 'lucide-react', '@costgoblin/ui', '@costgoblin/ui/*', '@costgoblin/mcp', '@costgoblin/mcp/*', '../ui/*', '../mcp/*', '../../ui/*', '../../mcp/*', '@costgoblin/plugins/*/ui', '@costgoblin/plugins/*/mcp'],
           message: "A plugin's main-process layer never loads its UI or MCP layer.",
         }],
       }],
@@ -83,7 +101,7 @@ export default [
       'no-restricted-imports': ['error', {
         paths: [{ name: '@costgoblin/mcp', message: "A plugin's MCP layer takes what it needs from @costgoblin/mcp/plugin-kit." }],
         patterns: [{
-          group: ['react', 'react-dom', 'electron', 'lucide-react', '@costgoblin/ui', '@costgoblin/ui/*', '@costgoblin/desktop', '@costgoblin/desktop/*', '../ui/*', '../main/*', '../../ui/*', '../../main/*'],
+          group: ['react', 'react-dom', 'electron', 'lucide-react', '@costgoblin/ui', '@costgoblin/ui/*', '@costgoblin/desktop', '@costgoblin/desktop/*', '../ui/*', '../main/*', '../../ui/*', '../../main/*', '@costgoblin/plugins/*/ui', '@costgoblin/plugins/*/main'],
           message: "A plugin's MCP layer never loads its UI or main-process layer.",
         }],
       }],

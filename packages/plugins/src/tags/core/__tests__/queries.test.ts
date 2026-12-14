@@ -104,7 +104,6 @@ describe('buildMissingTagsQuery', () => {
   });
 });
 
-
 describe('buildNonResourceCostQuery', () => {
   it('captures non-Usage lines and Usage lines with no resource_id', () => {
     const result = buildNonResourceCostQuery(
@@ -125,7 +124,6 @@ describe('buildNonResourceCostQuery', () => {
     expect(result.params).toContain('2026-01-31');
   });
 });
-
 
 describe('hour-bounded date ranges', () => {
   const hourRange = {
@@ -149,7 +147,6 @@ describe('hour-bounded date ranges', () => {
     expect(sql).toContain("'/data/aws/raw/hourly-2026-04/*.parquet'");
   });
 
-
   it('promotes non-resource cost to hourly tier when hour bounds are set', () => {
     const { sql } = buildNonResourceCostQuery(
       {
@@ -163,7 +160,6 @@ describe('hour-bounded date ranges', () => {
     expect(sql).toContain('usage_hour BETWEEN');
     expect(sql).toContain("'/data/aws/raw/hourly-2026-04/*.parquet'");
   });
-
 });
 
 describe('input guards', () => {
@@ -176,7 +172,6 @@ describe('input guards', () => {
       tagDimension: asDimensionId('tag_org_team'), dateRange: JAN, filters: noFilters, minCost: asDollars(Number.POSITIVE_INFINITY),
     }, opts)).toThrow('Query parameter "minCost" must be a non-negative finite number, got Infinity');
   });
-
 });
 
 describe('SQL injection', () => {
@@ -213,7 +208,6 @@ describe('SQL injection', () => {
     )).toThrow(SecurityError);
   });
 
-
   it('keeps the slugified raw_ column for a quote-bearing tag name with an account fallback', () => {
     const dims: DimensionsConfig = {
       builtIn: [],
@@ -226,8 +220,7 @@ describe('SQL injection', () => {
     expect(result.sql).toContain('raw_tag_team____x');
   });
 
-describe('buildNonResourceCostQuery security', () => {
-  it('parameterizes date and filter values', () => {
+  it('parameterizes the date and filter values of buildNonResourceCostQuery', () => {
     const result = buildNonResourceCostQuery(
       {
         dateRange: { start: asDateString("2026-01-01' OR 1=1 --"), end: asDateString('2026-01-31') },
@@ -242,7 +235,6 @@ describe('buildNonResourceCostQuery security', () => {
     expect(result.sql).not.toContain('DROP TABLE');
     expect(result.sql).not.toContain('OR 1=1');
   });
-});
 });
 
 describe('buildMissingTagsQuery tag check column', () => {
@@ -278,4 +270,3 @@ describe('buildMissingTagsQuery tag check column', () => {
     expect(tagCheck('service', orgOpts)).toBe('service');
   });
 });
-

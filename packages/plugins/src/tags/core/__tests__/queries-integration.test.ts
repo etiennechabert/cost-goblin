@@ -3,8 +3,7 @@ import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { asDateString, asDimensionId, asDollars, asProviderName } from '@costgoblin/core';
 import type { DimensionsConfig } from '@costgoblin/core';
-import { FIXTURE_PROVIDER_NAME, queryAll, substituteParams, SYNTHETIC_DIR } from '@costgoblin/core/testing';
-import type { Row } from '@costgoblin/core/testing';
+import { FIXTURE_PROVIDER_NAME, runPrepared, SYNTHETIC_DIR } from '@costgoblin/core/testing';
 import { buildMissingTagsQuery, buildNonResourceCostQuery } from '../index.js';
 
 // The missing-tags and non-resource queries run against the synthetic
@@ -19,10 +18,6 @@ const dimensions: DimensionsConfig = {
   ],
   tags: [{ tagName: 'team', label: 'Team', concept: 'owner', normalize: 'lowercase-kebab' }],
 };
-
-function queryAllPrepared(conn: DuckDBConnection, sql: string, params: readonly unknown[]): Promise<Row[]> {
-  return queryAll(conn, substituteParams(sql, params));
-}
 
 describe('missing-tags queries on the synthetic data', () => {
   let db: Awaited<ReturnType<typeof DuckDBInstance.create>>;
@@ -48,13 +43,12 @@ describe('missing-tags queries on the synthetic data', () => {
       },
       { dataDir: SYNTHETIC_DIR, dimensions, providers: [{ name: PROVIDER, type: 'aws' }] },
     );
-    const rows = await queryAllPrepared(conn, result.sql, result.params);
+    const rows = await runPrepared(conn, result.sql, result.params);
     expect(rows.length).toBeGreaterThan(0);
     const firstRow = rows[0];
     expect(firstRow?.['service']).toBeDefined();
     expect(Number(firstRow?.['cost'])).toBeGreaterThanOrEqual(0);
   });
-
 
   it('classifies missing tags into actionable vs likely-untaggable buckets', async () => {
     const result = buildMissingTagsQuery(
@@ -66,7 +60,7 @@ describe('missing-tags queries on the synthetic data', () => {
       },
       { dataDir: SYNTHETIC_DIR, dimensions, providers: [{ name: PROVIDER, type: 'aws' }] },
     );
-    const rows = await queryAllPrepared(conn, result.sql, result.params);
+    const rows = await runPrepared(conn, result.sql, result.params);
     expect(rows.length).toBeGreaterThan(0);
 
     // Every row carries a bucket and a tagged_ratio.
@@ -85,7 +79,6 @@ describe('missing-tags queries on the synthetic data', () => {
     }
   });
 
-
   it('non-resource cost query returns rows for non-Usage charge categories', async () => {
     const result = buildNonResourceCostQuery(
       {
@@ -96,7 +89,7 @@ describe('missing-tags queries on the synthetic data', () => {
       },
       { dataDir: SYNTHETIC_DIR, dimensions, providers: [{ name: PROVIDER, type: 'aws' }] },
     );
-    const rows = await queryAllPrepared(conn, result.sql, result.params);
+    const rows = await runPrepared(conn, result.sql, result.params);
     // FOCUS fixtures guarantee non-resource charges in-window: a month-span
     // Tax row and marketplace Usage rows with an empty resource_id. (Purchase
     // has effective cost 0 and Credit is negative — both drop via HAVING.)
@@ -107,5 +100,4 @@ describe('missing-tags queries on the synthetic data', () => {
       expect(Number(row['cost'])).toBeGreaterThan(0);
     }
   });
-
 });

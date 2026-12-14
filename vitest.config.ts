@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
@@ -8,6 +8,9 @@ export default defineConfig({
         test: {
           name: 'node',
           include: ['packages/{core,desktop,mcp,plugins}/src/**/*.test.ts', 'workers/signup/src/**/*.test.ts'],
+          // A plugin's UI layer runs in the ui project below, whatever the
+          // extension of its test files.
+          exclude: [...configDefaults.exclude, 'packages/plugins/src/*/ui/**'],
           passWithNoTests: true,
         },
       },
@@ -26,7 +29,7 @@ export default defineConfig({
           name: 'ui',
           // A plugin's UI tests (packages/plugins/src/<plugin>/ui/) render
           // @costgoblin/ui components, so they run here too.
-          include: ['packages/ui/src/**/*.test.ts', 'packages/ui/src/**/*.test.tsx', 'packages/plugins/src/**/*.test.tsx'],
+          include: ['packages/ui/src/**/*.test.ts', 'packages/ui/src/**/*.test.tsx', 'packages/plugins/src/*/ui/**/*.test.{ts,tsx}'],
           environment: 'jsdom',
           setupFiles: ['packages/ui/src/__tests__/setup.ts'],
           passWithNoTests: true,
