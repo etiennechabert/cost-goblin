@@ -223,9 +223,9 @@ validated `name` (same rules as workspace names, reserved:
 `raw`/`rollup`/`meta`) that keys its on-disk tree
 `{dataDir}/{providerName}/{raw,rollup,meta}`. Queries read the source's Parquet
 globs, with an injected constant `provider` column. There is no Provider
-dimension: with one source it would hold one value. A filter saved on it before
-it was retired is dropped, and a cost-scope rule condition on it matches
-nothing. The *ingest contract*: a provider
+dimension: with one source it would hold one value. What was saved on it
+before it was retired (a budget or baseline filter, a cost-scope rule
+condition) still reads the injected column, so it keeps its meaning. The *ingest contract*: a provider
 adapter's only job is keeping its `raw/{tier}-{YYYY-MM}/` dirs populated with
 valid FOCUS 1.2 Parquet carrying the required columns below. Everything above
 `raw/` is provider-agnostic.

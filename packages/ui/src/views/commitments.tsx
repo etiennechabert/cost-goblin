@@ -766,8 +766,7 @@ export function Commitments() {
   const dimensionsQuery = useQuery(() => api.getDimensions(), [api], { urgent: true });
   const configQuery = useQuery(() => api.getConfig(), [api]);
   const dimensions = useMemo(
-    // Coverage is of usage: a resource is its own group, and the provider is
-    // the scope the eligible usage is already worked out in.
+    // Coverage is of usage: a resource is its own group.
     () => (dimensionsQuery.status === 'success' ? dimensionsQuery.data.filter(d => getDimensionId(d) !== 'resource_id') : []),
     [dimensionsQuery],
   );

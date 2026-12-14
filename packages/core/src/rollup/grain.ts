@@ -30,9 +30,10 @@ export function rollupGrainColumns(dims: DimensionsConfig): string[] {
   const cols = new Set<string>();
   for (const d of dims.builtIn) {
     if (!isEnabled(d)) continue;
-    // `provider` is injected at read time (constant per provider branch /
-    // per rollup store) — it is never stored in rollup Parquet, so it must
-    // not enter the grain even when the provider dimension is enabled.
+    // `provider` is injected at read time (constant per source and per
+    // rollup store) — it is never stored in rollup Parquet, so it must not
+    // enter the grain, even from a config that still lists the retired
+    // Provider dimension.
     if (d.field === 'provider') continue;
     for (const c of builtInGrainColumns(d)) cols.add(c);
   }

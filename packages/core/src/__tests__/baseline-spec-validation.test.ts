@@ -62,11 +62,12 @@ describe('validateBaselines: scope kinds and filters', () => {
       .toBe('baselines[0].scope must be an object');
   });
 
-  // Provider is retired: a workspace reads one source, so a baseline saved
-  // on it held every row. The filter goes; the file still loads.
-  it('drops a filter on the retired Provider dimension, keeping the others', () => {
+  // Provider left the config, but its column is still read: a scope saved
+  // on it loads as it was, and keeps its own key (never merging with the
+  // scope of another baseline).
+  it('keeps a filter on the retired Provider dimension', () => {
     const spec = validateOne(rawSpec({ scope: { kind: 'filter', filters: { provider: ['aws-main'], service: ['Amazon EC2'] } } }));
-    expect(spec.scope).toStrictEqual({ kind: 'filter', filters: { service: ['Amazon EC2'] } });
+    expect(spec.scope).toStrictEqual({ kind: 'filter', filters: { provider: ['aws-main'], service: ['Amazon EC2'] } });
   });
 
   it('rejects a filter keyed by a tag dimension, explaining why', () => {

@@ -480,7 +480,7 @@ function ConfirmStep({ state, providerNaming, existing, retention, optionalTiers
                   {nameError !== null && providerNaming.value.length > 0 ? (
                     <p className="text-xs text-negative mt-1">{nameError}</p>
                   ) : (
-                    <p className="text-xs text-text-muted mt-1">Names this billing source — it becomes the data folder and the Provider dimension value.</p>
+                    <p className="text-xs text-text-muted mt-1">Names this billing source — it becomes the data folder.</p>
                   )}
                 </>
               )}

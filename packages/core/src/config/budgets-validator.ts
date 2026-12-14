@@ -2,8 +2,7 @@ import { asDimensionId, asDollars, asTagValue } from '../types/branded.js';
 import type { DimensionId, TagValue } from '../types/branded.js';
 import type { Budget, BudgetsConfig } from '../types/budgets.js';
 import { assertArray, assertNumber, assertObject, assertString, ConfigValidationError, hasControlChar } from './validator.js';
-import { isRetiredDimensionId, migrateLegacyDimensionId } from './legacy-renames.js';
-import { logger } from '../logger/logger.js';
+import { migrateLegacyDimensionId } from './legacy-renames.js';
 
 /** The longest budget name a save accepts. */
 export const MAX_BUDGET_NAME_LENGTH = 80;
@@ -21,10 +20,6 @@ function validateFilters(raw: unknown, ctx: string, liveDimensionIds: ReadonlySe
   for (const [rawId, values] of Object.entries(raw)) {
     // A budget written before a dimension was renamed keeps reading (#515).
     const id = asDimensionId(migrateLegacyDimensionId(rawId, liveDimensionIds));
-    if (isRetiredDimensionId(id) && liveDimensionIds?.has(id) !== true) {
-      logger.warn(`${ctx}: dropped the filter on the retired dimension "${id}"`);
-      continue;
-    }
     assertArray(values, `${ctx}.${id}`);
     if (values.length === 0) {
       throw new ConfigValidationError(`${ctx}.${id} must list at least one value`);
