@@ -1082,6 +1082,197 @@
       border: 0;
     }
 
+    /* --- PLUGINS ---
+       The app's Settings › Plugins, drawn in the site's own style: pick a
+       billing source and the plugins it can't feed grey out with the reason
+       the app gives; flip a switch and its dependants follow. The rows and
+       their reasons mirror packages/core/src/plugins/manifest.ts. */
+    .plugins {
+      padding: 100px 24px;
+      border-top: 1px solid var(--border);
+    }
+
+    .plugins-header {
+      max-width: 720px;
+      margin: 0 0 64px;
+      opacity: 0;
+      transform: translateY(12px);
+      transition: all 0.6s ease;
+    }
+    .plugins-header.visible { opacity: 1; transform: translateY(0); }
+    .plugins-header .section-label { margin-bottom: 12px; }
+    .plugins-header .section-title { margin: 0 0 20px; max-width: 640px; }
+    .plugins-intro {
+      font-size: 16px;
+      line-height: 1.65;
+      color: var(--text-dim);
+      max-width: 600px;
+    }
+
+    .plugins-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      gap: 56px;
+      align-items: start;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: all 0.6s ease;
+    }
+    .plugins-layout.visible { opacity: 1; transform: translateY(0); }
+
+    .plugins-points {
+      list-style: none;
+      display: grid;
+      gap: 28px;
+      position: sticky;
+      top: 100px;
+    }
+    .plugins-points h3 {
+      font-size: 17px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .plugins-points p {
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--text-dim);
+    }
+    .plugins-points a {
+      color: var(--emerald);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .plugins-points code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--text);
+    }
+
+    .plugins-panel {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--bg-card);
+      overflow: hidden;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(16, 185, 129, 0.04);
+    }
+    .plugins-panel-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-raised);
+    }
+    .plugins-panel-title {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .plugins-source {
+      display: inline-flex;
+      gap: 2px;
+      padding: 3px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+    }
+    .plugins-source button {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      background: none;
+      border: 0;
+      border-radius: 999px;
+      padding: 5px 12px;
+      cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    .plugins-source button:hover { color: var(--text); }
+    .plugins-source button[aria-pressed="true"] {
+      color: #04120c;
+      background: var(--emerald);
+    }
+    .plugins-source button:focus-visible,
+    .plugin-switch:focus-visible {
+      outline: 1px solid var(--emerald);
+      outline-offset: 2px;
+    }
+
+    .plugins-list { list-style: none; }
+    .plugin-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 18px;
+    }
+    .plugin-row + .plugin-row { border-top: 1px solid var(--border); }
+    .plugin-name {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
+    }
+    .plugin-desc {
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text-dim);
+      margin-top: 1px;
+    }
+    .plugin-note {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+    .plugin-note:empty { display: none; }
+    .plugin-row.is-unavailable .plugin-name { color: var(--text-muted); }
+
+    .plugin-switch {
+      position: relative;
+      flex-shrink: 0;
+      width: 36px;
+      height: 20px;
+      margin-top: 2px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: #141814;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+    .plugin-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #e2e8e2;
+      transition: transform 0.2s ease;
+    }
+    .plugin-switch[aria-checked="true"] {
+      background: var(--emerald);
+      border-color: var(--emerald);
+    }
+    .plugin-switch[aria-checked="true"]::after { transform: translateX(16px); }
+    .plugin-switch:disabled { cursor: not-allowed; opacity: 0.45; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .plugin-switch, .plugin-switch::after { transition: none; }
+    }
+
+    @media (max-width: 900px) {
+      .plugins-layout { grid-template-columns: 1fr; gap: 40px; }
+      .plugins-points { position: static; }
+    }
+
+    @media (max-width: 480px) {
+      .plugins-panel-bar { padding: 12px 14px; }
+      .plugins-source button { padding: 5px 9px; }
+      .plugin-row { padding: 12px 14px; }
+    }
+
     /* --- DOWNLOAD --- */
     .download {
       padding: 100px 24px;
@@ -2089,6 +2280,7 @@
       .nav-links { gap: 14px; }
       .nav-links a[href="#why"],
       .nav-links a[href="#showcase"],
+      .nav-links a[href="#plugins"],
       .nav-links a[href="#roadmap"] { display: none; }
       .nav-links a { font-size: 12px; }
       .showcase-slide.is-active {
@@ -2138,6 +2330,7 @@
       <div class="nav-links">
         <a href="#why">Why</a>
         <a href="#showcase">Features</a>
+        <a href="#plugins">Plugins</a>
         <a href="#download">Download</a>
         <a href="#get-started">Setup</a>
         <a href="#roadmap">Roadmap</a>
@@ -2488,6 +2681,140 @@
           <li><span class="dot"></span> CSV export &amp; YAML dashboard sharing</li>
           <li><span class="dot"></span> Offline-first, zero servers</li>
         </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- PLUGINS -->
+  <section class="plugins" id="plugins">
+    <div class="container">
+      <div class="plugins-header" data-animate>
+        <div class="slide-badge slide-badge--new">New in v0.11</div>
+        <div class="section-label">Plugins<a class="anchor-link" href="#plugins" aria-label="Copy link to the Plugins section"></a></div>
+        <h2 class="section-title">Keep the pages you use.<br>Switch off the rest.</h2>
+        <p class="plugins-intro">Every page in CostGoblin is a plugin: Explorer, Trends, Digest, Forecast, Budgets, Commitments and the rest. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and the app shows only what you leave on. Try it here: pick a billing source and flip a few switches.</p>
+      </div>
+
+      <div class="plugins-layout" data-animate>
+        <ul class="plugins-points">
+          <li>
+            <h3>Chosen per workspace</h3>
+            <p>Each workspace keeps its own set. Production can run Budgets and Commitments while a sandbox account shows Dashboards and Explorer alone.</p>
+          </li>
+          <li>
+            <h3>Matched to your billing source</h3>
+            <p>A plugin your source can&rsquo;t feed is greyed out, with the reason. Findings reads AWS Cost Optimization Hub, and Google Cloud bills committed use discounts as credits, so a Google Cloud workspace offers neither and says why.</p>
+          </li>
+          <li>
+            <h3>Off means off, and nothing is lost</h3>
+            <p>A plugin you switch off leaves the nav, the widget catalog and the AI assistant&rsquo;s tools, and does no work after a sync. It deletes nothing: switch it back on and it&rsquo;s all there.</p>
+          </li>
+          <li>
+            <h3>One folder each, in the open</h3>
+            <p>In the <a href="https://github.com/etiennechabert/cost-goblin/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, every plugin lives in its own folder under <code>packages/plugins</code>, with its pages, its queries and its AI tools side by side. To see how a feature works, you read one folder.</p>
+          </li>
+        </ul>
+
+        <div class="plugins-panel" id="plugins-demo">
+          <div class="plugins-panel-bar">
+            <span class="plugins-panel-title">Settings &rsaquo; Plugins</span>
+            <div class="plugins-source" role="group" aria-label="Billing source of the workspace">
+              <button type="button" data-source="aws" aria-pressed="true">AWS</button>
+              <button type="button" data-source="gcp" aria-pressed="false">Google Cloud</button>
+              <button type="button" data-source="focus" aria-pressed="false">FOCUS files</button>
+            </div>
+          </div>
+          <ul class="plugins-list" aria-label="Plugins">
+            <li class="plugin-row" data-plugin="dashboards" data-default="on" data-locked>
+              <div>
+                <div class="plugin-name">Dashboards</div>
+                <div class="plugin-desc">Your dashboards and the widgets on them. The home page, so it is always on.</div>
+                <div class="plugin-note">Always on.</div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Dashboards" disabled></button>
+            </li>
+            <li class="plugin-row" data-plugin="explorer" data-default="on">
+              <div>
+                <div class="plugin-name">Explorer</div>
+                <div class="plugin-desc">Browse the billing line items behind any total, row by row.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Explorer"></button>
+            </li>
+            <li class="plugin-row" data-plugin="trends" data-default="on">
+              <div>
+                <div class="plugin-name">Trends</div>
+                <div class="plugin-desc">What grew and what shrank between two periods.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Trends"></button>
+            </li>
+            <li class="plugin-row" data-plugin="digest" data-default="on">
+              <div>
+                <div class="plugin-name">Digest</div>
+                <div class="plugin-desc">A summary of unusual spend after each sync, with a notification.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Digest"></button>
+            </li>
+            <li class="plugin-row" data-plugin="forecast" data-default="on">
+              <div>
+                <div class="plugin-name">Forecast</div>
+                <div class="plugin-desc">Where this month&rsquo;s spend is heading, and the burndown widget.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Forecast"></button>
+            </li>
+            <li class="plugin-row" data-plugin="budgets" data-default="on" data-depends="forecast">
+              <div>
+                <div class="plugin-name">Budgets</div>
+                <div class="plugin-desc">Monthly budgets checked against the month-end forecast.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Budgets"></button>
+            </li>
+            <li class="plugin-row" data-plugin="baselines" data-default="on">
+              <div>
+                <div class="plugin-name">Baselines</div>
+                <div class="plugin-desc">The normal range of a cost, and when it drifts out of it.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Baselines"></button>
+            </li>
+            <li class="plugin-row" data-plugin="tags" data-default="on">
+              <div>
+                <div class="plugin-name">Tags</div>
+                <div class="plugin-desc">Spend on resources that lack the tags your dimensions read.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Tags"></button>
+            </li>
+            <li class="plugin-row" data-plugin="commitments" data-default="on" data-requires="commitmentLines">
+              <div>
+                <div class="plugin-name">Commitments</div>
+                <div class="plugin-desc">Savings plans and reservations: how much they cover, and what goes unused.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Commitments"></button>
+            </li>
+            <li class="plugin-row" data-plugin="findings" data-default="on" data-requires="recommendationsExport">
+              <div>
+                <div class="plugin-name">Findings</div>
+                <div class="plugin-desc">Savings recommendations from AWS Cost Optimization Hub.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Findings"></button>
+            </li>
+            <li class="plugin-row" data-plugin="ai-assistant" data-default="off">
+              <div>
+                <div class="plugin-name">AI assistant</div>
+                <div class="plugin-desc">A local MCP server that lets an AI assistant read your costs.</div>
+                <div class="plugin-note"></div>
+              </div>
+              <button type="button" class="plugin-switch" role="switch" aria-checked="false" aria-label="AI assistant"></button>
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
   </section>
@@ -3376,6 +3703,88 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
     });
 
     updateActiveNav();
+
+    // --- Plugins demo ---
+    // The app's Settings › Plugins in miniature, resolved the way the app
+    // resolves it (resolvePluginStatuses in packages/core/src/plugins/state.ts):
+    // a plugin whose requirement the source doesn't provide is unavailable,
+    // with the app's reason; Dashboards is always on; a plugin is otherwise on
+    // or off as the reader leaves it, starting from its default, and one whose
+    // dependency is off stays switched on but blocked.
+    (function () {
+      const demo = document.getElementById('plugins-demo');
+      if (!demo) return;
+      // What each source provides (packages/core/src/sources/<type>/index.ts).
+      const provides = {
+        aws: ['commitmentLines', 'recommendationsExport'],
+        gcp: [],
+        focus: ['commitmentLines'],
+      };
+      // The app's reasons (packages/core/src/commitments/requirement.ts and
+      // savings/requirement.ts).
+      const reasons = {
+        commitmentLines: (source) => (source === 'gcp'
+          ? 'Google Cloud reports committed use discounts as credits rather than commitment lines, so this page does not count them yet.'
+          : 'This source’s billing files name no commitment on their usage rows, so there are no commitments to count.'),
+        recommendationsExport: () => 'Savings recommendations come from AWS Cost Optimization Hub, and this workspace’s billing source has no such export.',
+      };
+      const sourceButtons = [...demo.querySelectorAll('[data-source]')];
+      const rows = [...demo.querySelectorAll('.plugin-row')];
+      const choices = {};
+      let source = 'aws';
+
+      function render() {
+        const statuses = {};
+        for (const row of rows) {
+          const id = row.dataset.plugin;
+          const toggle = row.querySelector('.plugin-switch');
+          const note = row.querySelector('.plugin-note');
+          const requires = row.dataset.requires;
+          let status;
+          let line = '';
+          if (requires && !provides[source].includes(requires)) {
+            status = 'unavailable';
+            line = reasons[requires](source);
+          } else if (row.hasAttribute('data-locked')) {
+            status = 'on';
+            line = 'Always on.';
+          } else if (!(choices[id] ?? row.dataset.default === 'on')) {
+            status = 'off';
+          } else {
+            const dependency = row.dataset.depends;
+            if (dependency && statuses[dependency] !== 'on') {
+              status = 'blocked';
+              const label = demo.querySelector(`[data-plugin="${dependency}"] .plugin-name`).textContent;
+              line = `Needs ${label}, which is off. Turn it on to use this plugin.`;
+            } else {
+              status = 'on';
+            }
+          }
+          statuses[id] = status;
+          row.classList.toggle('is-unavailable', status === 'unavailable');
+          row.dataset.status = status;
+          toggle.setAttribute('aria-checked', String(status === 'on' || status === 'blocked'));
+          toggle.disabled = status === 'unavailable' || row.hasAttribute('data-locked');
+          note.textContent = line;
+        }
+      }
+
+      for (const button of sourceButtons) {
+        button.addEventListener('click', () => {
+          source = button.dataset.source;
+          for (const other of sourceButtons) other.setAttribute('aria-pressed', String(other === button));
+          render();
+        });
+      }
+      for (const row of rows) {
+        const toggle = row.querySelector('.plugin-switch');
+        toggle.addEventListener('click', () => {
+          choices[row.dataset.plugin] = toggle.getAttribute('aria-checked') !== 'true';
+          render();
+        });
+      }
+      render();
+    })();
 
     // --- OS detection ---
     function detectOS() {

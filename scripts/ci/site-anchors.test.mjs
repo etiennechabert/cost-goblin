@@ -3,7 +3,9 @@
 // open guide or a picked feature tab is in the address bar, so what a reader
 // sees can be shared by copying the URL. The desktop app's setup wizard and the
 // README link into the page too, so the anchors they use are pinned here: a
-// renamed id would break links already shipped in released builds.
+// renamed id would break links already shipped in released builds. Its plugins
+// demo stays true to the app: the rows, defaults and reasons it shows are
+// checked against the plugin manifest and the way the app resolves it.
 //
 // The structure checks read the committed page; the behaviour checks run its
 // own script in jsdom, with stubs for what jsdom lacks (layout, observers, the
@@ -15,6 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
+import { PLUGIN_IDS, PLUGINS, resolvePluginStatuses, SOURCE_CAPABILITIES, workspaceCapabilities } from '../../packages/core/src/browser.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const SITE = 'https://costgoblin.com/';
@@ -415,5 +418,89 @@ describe('costgoblin.com permalinks', () => {
     document.querySelector('#get-started-aws .provider-modal-close').click();
     await back;
     expect(window.location.hash).toBe('#get-started');
+  });
+});
+
+// ---------------------------------------------------------------- plugins demo
+
+describe('costgoblin.com plugins demo matches the app', () => {
+  // The page writes typographic apostrophes where the app writes straight ones.
+  const plain = (text) => text.replaceAll('’', "'").trim();
+  const rowsOf = (document) => [...document.querySelectorAll('#plugins-demo .plugin-row')];
+  const rowOf = (document, id) => document.querySelector(`#plugins-demo .plugin-row[data-plugin="${id}"]`);
+  const switchOf = (document, id) => rowOf(document, id).querySelector('.plugin-switch');
+  const sourceButton = (document, type) => document.querySelector(`#plugins-demo [data-source="${type}"]`);
+
+  /** The line Settings › Plugins shows under a plugin (statusLine in packages/ui/src/views/plugins.tsx). */
+  function statusLine(status) {
+    switch (status.status) {
+      case 'on': return status.locked ? 'Always on.' : '';
+      case 'off': return '';
+      case 'unavailable': return status.reason;
+      case 'blocked': return `Needs ${PLUGINS[status.by].label}, which is off. Turn it on to use this plugin.`;
+    }
+  }
+
+  /** Each row as the reader sees it: its status, switch and note, against what the app resolves for `choices`. */
+  function expectRowsToMatch(document, type, choices) {
+    const statuses = resolvePluginStatuses(choices, workspaceCapabilities([type]));
+    for (const id of PLUGIN_IDS) {
+      const status = statuses[id];
+      const row = rowOf(document, id);
+      const toggle = switchOf(document, id);
+      expect(row.dataset.status, `${type}: ${id}`).toBe(status.status);
+      expect(toggle.getAttribute('aria-checked'), `${type}: ${id}`).toBe(String(status.status === 'on' || status.status === 'blocked'));
+      expect(toggle.disabled, `${type}: ${id}`).toBe(status.status === 'unavailable' || (status.status === 'on' && status.locked));
+      expect(plain(row.querySelector('.plugin-note').textContent), `${type}: ${id}`).toBe(statusLine(status));
+    }
+  }
+
+  it('lists every plugin as the manifest declares it, in its order', () => {
+    const rows = rowsOf(page);
+    expect(rows.map((row) => row.dataset.plugin)).toEqual([...PLUGIN_IDS]);
+    for (const row of rows) {
+      const plugin = PLUGINS[row.dataset.plugin];
+      expect(row.querySelector('.plugin-name').textContent).toBe(plugin.label);
+      expect(plain(row.querySelector('.plugin-desc').textContent)).toBe(plugin.description);
+      expect(row.querySelector('.plugin-switch').getAttribute('aria-label')).toBe(plugin.label);
+      expect(row.dataset.default, plugin.id).toBe(plugin.defaultOn ? 'on' : 'off');
+      expect(row.hasAttribute('data-locked'), plugin.id).toBe(plugin.alwaysOn === true);
+      expect(row.dataset.depends ?? '', plugin.id).toBe((plugin.dependsOn ?? []).join(' '));
+      expect(row.dataset.requires ?? '', plugin.id).toBe((plugin.requires?.capabilities ?? []).join(' '));
+    }
+  });
+
+  it('offers each source type, and shows each the statuses and reasons the app resolves', () => {
+    const { document } = loadPage();
+    const types = [...document.querySelectorAll('#plugins-demo [data-source]')].map((button) => button.dataset.source);
+    expect([...types].sort()).toEqual(Object.keys(SOURCE_CAPABILITIES).sort());
+    // Before any click, as the page is served: AWS.
+    expect(sourceButton(document, 'aws').getAttribute('aria-pressed')).toBe('true');
+    expectRowsToMatch(document, 'aws', {});
+    for (const type of types) {
+      sourceButton(document, type).click();
+      expect(sourceButton(document, type).getAttribute('aria-pressed')).toBe('true');
+      expect(document.querySelectorAll('#plugins-demo [data-source][aria-pressed="true"]').length).toBe(1);
+      expectRowsToMatch(document, type, {});
+    }
+  });
+
+  it('follows the switches, blocking Budgets while Forecast is off', () => {
+    const { document } = loadPage();
+    switchOf(document, 'forecast').click();
+    expectRowsToMatch(document, 'aws', { forecast: false });
+    expect(rowOf(document, 'budgets').dataset.status).toBe('blocked');
+
+    switchOf(document, 'ai-assistant').click();
+    switchOf(document, 'budgets').click();
+    expectRowsToMatch(document, 'aws', { forecast: false, 'ai-assistant': true, budgets: false });
+
+    // A choice outlives a source it can't apply to.
+    sourceButton(document, 'gcp').click();
+    expectRowsToMatch(document, 'gcp', { forecast: false, 'ai-assistant': true, budgets: false });
+    sourceButton(document, 'aws').click();
+    switchOf(document, 'forecast').click();
+    switchOf(document, 'budgets').click();
+    expectRowsToMatch(document, 'aws', { forecast: true, 'ai-assistant': true, budgets: true });
   });
 });
