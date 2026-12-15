@@ -1,10 +1,15 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_EXPLORER_HIDDEN_COLUMNS, asDateString } from '@costgoblin/core';
 import type { DateRange } from '@costgoblin/core';
-import { readExplorerPreferences, writeExplorerPreferences } from '../main/handlers/explorer-prefs.js';
+import { readExplorerPreferences, writeExplorerPreferences } from '../explorer-prefs.js';
+
+// The desktop plugin kit loads the main process's modules, which import
+// electron and Sentry's Electron SDK.
+vi.mock('electron', async () => (await import('@costgoblin/desktop/testing')).fakeElectronModule);
+vi.mock('@sentry/electron/main', async () => (await import('@costgoblin/desktop/testing')).fakeSentryModule);
 
 /** Branded DateRange literal for the typed `writeExplorerPreferences` calls
  *  (the raw `writeFile` fixtures below deliberately stay untyped strings). */

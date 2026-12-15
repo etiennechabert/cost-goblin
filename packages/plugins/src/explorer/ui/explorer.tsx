@@ -13,22 +13,8 @@ import type {
 } from '@costgoblin/core/browser';
 import { DEFAULT_EXPLORER_HIDDEN_COLUMNS, asDateString, asHourString, isPeriodGranularity } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useViewDateRange } from '../hooks/use-view-date-range.js';
-import { useBarDragSelect } from '../hooks/use-bar-drag-select.js';
-import { useHourlyConfigured } from '../hooks/use-hourly-configured.js';
-import { formatDollars } from '../components/format.js';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card.js';
-import { DataTable } from '../components/data-table.js';
-import { DateRangePicker } from '../components/date-range-picker.js';
-import { CoinRainLoader } from '../components/coin-rain-loader.js';
-import { HourlyHintBanner } from '../components/hourly-hint-banner.js';
-import { getDimensionId } from '../lib/dimensions.js';
-import { bucketKeyToDate, formatBucketKey, normalizeHourKey, periodBarsRange, resolveZoomDrag, shouldAutoSwitchToHourly } from '../lib/drag-select.js';
-import { daysAgo, totalTitle } from '../lib/dates.js';
-import { fillPeriodBuckets } from '../lib/period-fill.js';
-import { focusOnMount } from '../lib/focus-on-mount.js';
-import type { TableColumn } from '../lib/table-types.js';
+import { Card, CardContent, CardHeader, CardTitle, CoinRainLoader, DataTable, DateRangePicker, HourlyHintBanner, bucketKeyToDate, daysAgo, fillPeriodBuckets, focusOnMount, formatBucketKey, formatDollars, getDimensionId, normalizeHourKey, periodBarsRange, resolveZoomDrag, shouldAutoSwitchToHourly, totalTitle, useBarDragSelect, useCostApi, useHourlyConfigured, useViewDateRange } from '@costgoblin/ui/plugin-kit';
+import type { TableColumn } from '@costgoblin/ui/plugin-kit';
 
 const DEBOUNCE_MS = 250;
 const ROW_LIMIT = 500;

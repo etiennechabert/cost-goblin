@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveScopeMetric } from '../main/handlers/explorer-scope.js';
+import { resolveScopeMetric } from '../explorer-scope.js';
 
 // FOCUS 1.2 pins all four cost columns, so the CUR-era capability gating
 // (pickMetric/pickPerspective against a probed column set) is gone — the

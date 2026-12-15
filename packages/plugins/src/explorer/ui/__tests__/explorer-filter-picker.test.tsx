@@ -11,9 +11,8 @@ import type {
   ExplorerRowsResult,
 } from '@costgoblin/core/browser';
 import { asDimensionId } from '@costgoblin/core/browser';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { ExplorerView } from '../views/explorer.js';
+import { ExplorerView } from '../explorer.js';
+import { CostApiProvider, MockCostApi } from '@costgoblin/ui/testing';
 
 const OVERVIEW: ExplorerOverviewResult = {
   windowDays: 3,

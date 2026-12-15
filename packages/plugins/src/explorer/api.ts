@@ -1,3 +1,5 @@
+// The Explorer plugin's contract with the renderer. Pure data and types: the
+// sandboxed preload bundles this file through `@costgoblin/core/api`.
 import type {
   AggregatedGroupCountParams,
   AggregatedTableParams,
@@ -10,8 +12,8 @@ import type {
   ExplorerPreferencesUpdate,
   ExplorerRowsParams,
   ExplorerRowsResult,
-} from '../types/explorer.js';
-import type { ChannelMap } from './channel-map.js';
+} from '@costgoblin/core';
+import type { ChannelMap } from '@costgoblin/core/api';
 
 /** The explorer plugin: line items, aggregated tables and the page's
  *  preferences. */

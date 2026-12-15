@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { logger } from '@costgoblin/core';
-import { registerExplorerHandlers } from '../main/handlers/explorer.js';
+import { registerExplorerHandlers } from '@costgoblin/plugins/explorer/main';
 import { at, createHarness, FEBRUARY_READABLE_NOW_MS, FIXTURE_AWS_PROVIDER, list, num, str, type Harness } from './helpers/ipc-harness.js';
 import { addStrayRows, STRAY_SERVICE, strayResource } from './helpers/stray-rows.js';
 

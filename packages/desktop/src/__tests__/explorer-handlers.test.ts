@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerExplorerHandlers } from '../main/handlers/explorer.js';
+import { registerExplorerHandlers } from '@costgoblin/plugins/explorer/main';
 import { at, createHarness, FEBRUARY_READABLE_NOW_MS, list, num, setCostScopeLag, str, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
 /** The Explorer's IPC channels over a real in-process DuckDB and a copy of

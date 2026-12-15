@@ -12,7 +12,7 @@ import {
   groupByValues,
   groupValueExpr,
   rowFilterConditions,
-} from '../main/handlers/explorer-columns.js';
+} from '../explorer-columns.js';
 
 const dims: DimensionsConfig = {
   builtIn: [],

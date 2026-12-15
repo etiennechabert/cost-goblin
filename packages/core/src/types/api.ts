@@ -6,7 +6,7 @@ import type { FindingsApi } from '@costgoblin/plugins/findings/api';
 import type { CommitmentsApi } from '../api/commitments.js';
 import type { BudgetsApi } from '../api/budgets.js';
 import type { PluginsApi } from '../api/plugins.js';
-import type { ExplorerApi } from '../api/explorer.js';
+import type { ExplorerApi } from '@costgoblin/plugins/explorer/api';
 import type { DashboardsApi } from '../api/dashboards.js';
 import type { BaselinesCostApi } from '@costgoblin/plugins/baselines/api';
 import type { DigestApi } from '@costgoblin/plugins/digest/api';

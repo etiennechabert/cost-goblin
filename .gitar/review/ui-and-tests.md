@@ -1,6 +1,6 @@
 # UI and tests
 
-Covers `packages/ui/`, `packages/desktop/src/renderer/` and the test suites, including `e2e/`.
+Covers `packages/ui/`, the plugins' `ui/` layers, `packages/desktop/src/renderer/` and the test suites, including `e2e/`.
 
 ## Overlays and clicks
 
