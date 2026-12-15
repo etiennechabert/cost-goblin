@@ -62,7 +62,7 @@
       <section>
         <h2>How it works</h2>
         <p>The server runs inside CostGoblin and queries your local billing data with DuckDB. It sends nothing anywhere by itself: what your assistant does with an answer is up to the assistant you connect.</p>
-        <p>Its core tools give an overview of costs, break them down by any dimension, list the values a filter can take, and return daily series and one entity&rsquo;s detail. <code>run_sql</code> takes ad-hoc SQL against a ready-made costs table. Each other plugin adds its own tools, such as the forecast, budgets, trends or missing tags, and a plugin you switch off takes its tools with it.</p>
+        <p>Its core tools give an overview of costs, break them down by any dimension, list the values a filter can take, return daily series and one entity&rsquo;s detail, and forecast where a period will end. <code>run_sql</code> takes ad-hoc SQL against a ready-made costs table. Each other plugin adds its own tools, such as budgets, trends or missing tags, and a plugin you switch off takes its tools with it.</p>
       </section>
 
       <section>
@@ -94,13 +94,13 @@
           <li><code>list_dimensions</code></li>
           <li><code>get_filter_values</code></li>
           <li><code>query_entity_detail</code></li>
+          <li><code>get_spend_forecast</code></li>
           <li><code>run_sql</code></li>
         </ul>
         <p>And the tools of the other plugins that are on in the workspace:</p>
         <ul class="tools tools-by-plugin">
           <li><a href="/plugins/explorer/">Explorer</a>: <code>explore_data</code></li>
           <li><a href="/plugins/trends/">Trends</a>: <code>query_trends</code></li>
-          <li><a href="/plugins/forecast/">Forecast</a>: <code>get_spend_forecast</code></li>
           <li><a href="/plugins/budgets/">Budgets</a>: <code>get_budgets</code></li>
           <li><a href="/plugins/baselines/">Baselines</a>: <code>list_baselines</code>, <code>get_baseline_drift</code></li>
           <li><a href="/plugins/tags/">Tags</a>: <code>query_missing_tags</code></li>
@@ -117,10 +117,10 @@
     <section class="related">
       <h2>Related plugins</h2>
       <div class="plugin-grid">
-        <a class="plugin-card tone-all" href="/plugins/forecast/">
-          <h3>Forecast</h3>
-          <p class="plugin-card-headline">Where this month&rsquo;s spend is heading</p>
-          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        <a class="plugin-card tone-core" href="/plugins/dashboards/">
+          <h3>Dashboards</h3>
+          <p class="plugin-card-headline">Cloud cost dashboards, built from your own billing data</p>
+          <div class="chips"><span class="chip chip-on">Always on</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
         </a>
         <a class="plugin-card tone-all" href="/plugins/budgets/">
           <h3>Budgets</h3>
@@ -133,7 +133,7 @@
           <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
         </a>
       </div>
-      <p class="all-plugins"><a href="/plugins/">See all 11 plugins</a></p>
+      <p class="all-plugins"><a href="/plugins/">See all 10 plugins</a></p>
     </section>
 
     <section class="closing-cta">

@@ -312,7 +312,7 @@ function renderIndexPage() {
   const breadcrumb = [{ name: 'Home', path: '/' }, { name: 'Plugins', path }];
   // Written out to read as a sentence, so a plugin the manifest adds or
   // renames has to be named here by hand.
-  const description = 'Every CostGoblin analysis page is a plugin: dashboards, explorer, trends, digest, forecast, budgets, baselines, tags, commitments, findings and an AI assistant.';
+  const description = 'Every CostGoblin analysis page is a plugin: dashboards, explorer, trends, digest, budgets, baselines, tags, commitments, findings and an AI assistant.';
   for (const id of PLUGIN_IDS) {
     if (!description.toLowerCase().includes(PLUGINS[id].label.toLowerCase())) {
       throw new Error(`The plugins index's description doesn't name '${PLUGINS[id].label}': update renderIndexPage()`);

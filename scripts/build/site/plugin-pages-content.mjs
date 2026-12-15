@@ -45,11 +45,11 @@ export const PLUGIN_PAGES = {
     ],
     how: [
       'A dashboard is a grid of widgets: summary cards, stacked bars over time, pie charts and tables, grouped by any dimension you have set up, from the service and the account to a team tag cleaned up with aliases. Drag a widget to move it, resize it, and group widgets together.',
-      'Filters apply to the whole dashboard, and the date range picker works on every widget at once. Other plugins add widgets of their own: Forecast adds a month-end burndown, and Baselines shows how a cost sits against its normal range.',
+      'Filters apply to the whole dashboard, and the date range picker works on every widget at once. A burndown widget projects where the month will end, with a likely range, and other plugins add widgets of their own: Baselines shows how a cost sits against its normal range.',
       'Dashboards are plain YAML. Export one to share it with a colleague, or keep your team&rsquo;s dashboards in a git repository next to the rest of your configuration.',
     ],
     tools: [],
-    related: ['explorer', 'forecast', 'trends'],
+    related: ['explorer', 'budgets', 'trends'],
     anchors: ['feature-overview', 'feature-views'],
   },
 
@@ -123,29 +123,6 @@ export const PLUGIN_PAGES = {
     anchors: ['feature-digest'],
   },
 
-  forecast: {
-    title: 'Forecast this month&rsquo;s cloud bill',
-    metaDescription: 'See where this month&rsquo;s AWS, Google Cloud or Azure spend will land, with a likely range, from your own billing data. Free, open source and local.',
-    headline: 'Where this month&rsquo;s spend is heading',
-    lede: 'Forecast projects the rest of the month from what you have spent so far and your recent daily run rate, and gives a likely range around it. Any date range that ends in the future gets a forecast, and a dashboard can show it as a burndown.',
-    shots: [
-      { src: 'budgets-pacing.png', alt: 'CostGoblin pacing chart for one budget: the month&rsquo;s spend so far, the forecast and its likely range, the month before, and the budget as a line', width: 1440, height: 680 },
-    ],
-    questions: [
-      'Where will this month&rsquo;s bill land?',
-      'Is one service on track to cost more than last month?',
-      'How wide is the range we should plan for?',
-      'Which team will end the month over its usual spend?',
-    ],
-    how: [
-      'The forecast is the spend so far plus the recent daily run rate, the median of the latest days, for each day that is left. The likely range comes from how much those recent days varied. A period that has already ended simply returns its actual total.',
-      'It reads the same filters as the dashboard it sits on, so a forecast can be for one team, one account or one service. Budgets builds on it: every budget is checked against this month-end figure.',
-    ],
-    tools: ['get_spend_forecast'],
-    related: ['budgets', 'dashboards', 'baselines'],
-    anchors: [],
-  },
-
   budgets: {
     title: 'Monthly cloud budgets checked against the forecast',
     metaDescription: 'Give each team, account or service a monthly cloud budget, checked against a month-end forecast so you hear about an overrun while there is still time to act.',
@@ -163,10 +140,10 @@ export const PLUGIN_PAGES = {
     ],
     how: [
       'Each budget is a monthly amount for one value of a dimension: a team, an account, a service or a tag. Its card shows the spend so far, the forecast with its likely range, and where it stands: on track, at risk, forecast over, or already over.',
-      'Suggest budgets drafts them for you from what each value cost in recent months, and the pacing chart lays the month&rsquo;s spend, the forecast and the month before against the budget line. Budgets needs the Forecast plugin, which it reads its month-end figures from.',
+      'Suggest budgets drafts them for you from what each value cost in recent months, and the pacing chart lays the month&rsquo;s spend, the forecast and the month before against the budget line.',
     ],
     tools: ['get_budgets'],
-    related: ['forecast', 'digest', 'baselines'],
+    related: ['dashboards', 'digest', 'baselines'],
     anchors: ['feature-budgets'],
   },
 
@@ -187,7 +164,7 @@ export const PLUGIN_PAGES = {
       'Each baseline compares a short rolling average of recent days with its band and reads over, under or in band. Above the band it shows the potential monthly savings of going back to the floor; below it, the savings you have realized. Baselines use the stable built-in dimensions rather than tags, so renaming a tag never makes a cost look like it drifted.',
     ],
     tools: ['list_baselines', 'get_baseline_drift'],
-    related: ['digest', 'trends', 'forecast'],
+    related: ['digest', 'trends', 'budgets'],
     anchors: [],
   },
 
@@ -275,10 +252,10 @@ export const PLUGIN_PAGES = {
     ],
     how: [
       'The server runs inside CostGoblin and queries your local billing data with DuckDB. It sends nothing anywhere by itself: what your assistant does with an answer is up to the assistant you connect.',
-      'Its core tools give an overview of costs, break them down by any dimension, list the values a filter can take, and return daily series and one entity&rsquo;s detail. <code>run_sql</code> takes ad-hoc SQL against a ready-made costs table. Each other plugin adds its own tools, such as the forecast, budgets, trends or missing tags, and a plugin you switch off takes its tools with it.',
+      'Its core tools give an overview of costs, break them down by any dimension, list the values a filter can take, return daily series and one entity&rsquo;s detail, and forecast where a period will end. <code>run_sql</code> takes ad-hoc SQL against a ready-made costs table. Each other plugin adds its own tools, such as budgets, trends or missing tags, and a plugin you switch off takes its tools with it.',
     ],
-    tools: ['get_cost_overview', 'query_costs', 'query_daily_costs', 'list_dimensions', 'get_filter_values', 'query_entity_detail', 'run_sql'],
-    related: ['forecast', 'budgets', 'explorer'],
+    tools: ['get_cost_overview', 'query_costs', 'query_daily_costs', 'list_dimensions', 'get_filter_values', 'query_entity_detail', 'get_spend_forecast', 'run_sql'],
+    related: ['dashboards', 'budgets', 'explorer'],
     anchors: ['feature-mcp-server'],
   },
 };
