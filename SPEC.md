@@ -87,7 +87,7 @@ costgoblin/
         findings/        # api.ts, ui/, main/, mcp/
         digest/          # api.ts, ui/, main/
         baselines/       # api.ts, ui/, main/, mcp/
-        explorer/        # api.ts, ui/, main/, mcp/ (Dashboards, Forecast and Budgets move here next)
+        explorer/        # api.ts, ui/, main/, mcp/ (Dashboards, Forecast, Budgets, Commitments and the AI assistant move here next)
     web-backend/         # (Maybe Later) Express/Fastify server — imports @costgoblin/core
 ```
 

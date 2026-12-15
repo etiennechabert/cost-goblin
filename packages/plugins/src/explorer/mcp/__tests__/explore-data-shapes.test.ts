@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asBucketPath, asProviderName, tagDimColumn, tagSqlColumn } from '@costgoblin/core';
 import type { CostGoblinConfig, CostScopeConfig, DimensionsConfig } from '@costgoblin/core';
-import type { McpContext, RawRow } from '../context.js';
-import { exploreData } from '@costgoblin/plugins/explorer/mcp';
-import { parseJsonResult, resultText } from './helpers/json-result.js';
+import { exploreData } from '../explore-data.js';
+import { parseJsonResult, resultText } from '@costgoblin/mcp/testing';
+import type { McpContext, RawRow } from '@costgoblin/mcp/testing';
 
 // explore_data's SQL shape for the rollup vs Parquet sources and each sort
 // mode, and how its rows are shaped — with scripted query results (the

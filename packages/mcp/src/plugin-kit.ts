@@ -13,6 +13,7 @@ export {
   buildQueryContextOpts,
   computeDataCoverage,
   emptyRangeResult,
+  getQueryProviders,
   getWorkspaceCurrency,
   lookupDimension,
   resolveEntityName,
@@ -27,4 +28,3 @@ export {
   toolResult,
   withinLagResult,
 } from './tools/tool-helpers.js';
-export { getQueryProviders } from './tools/tool-helpers.js';

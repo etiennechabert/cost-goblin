@@ -12,7 +12,6 @@ import { explorerGroupBy, explorerRowFilters } from '../explorer-columns.js';
 import { FIXTURE_PROVIDER_NAME, SYNTHETIC_DIR } from '@costgoblin/core/testing';
 import { fetchRowsPrepared } from '@costgoblin/desktop/testing';
 
-
 const FIXTURE_PROVIDER = asProviderName(FIXTURE_PROVIDER_NAME);
 
 const tagColumns = tagSqlColumnsById([{ tagName: 'stage' }]);

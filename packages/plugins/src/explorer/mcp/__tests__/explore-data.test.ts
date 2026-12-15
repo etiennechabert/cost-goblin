@@ -1,18 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { loadConfig, loadCostScope, loadDimensions, SecurityError, tagSqlColumn } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import { exploreData } from '@costgoblin/plugins/explorer/mcp';
-import { fetchRows, fetchRowsPrepared } from './helpers/duckdb-rows.js';
-import { isRecord } from './helpers/json-result.js';
+import { FIXTURE_CONFIG_DIR, FIXTURES_DIR, SYNTHETIC_DIR } from '@costgoblin/core/testing';
+import { exploreData } from '../explore-data.js';
+import { fetchRows, fetchRowsPrepared, isRecord } from '@costgoblin/mcp/testing';
+import type { McpContext } from '@costgoblin/mcp/testing';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const FIXTURES_DIR = join(__dirname, '..', '..', '..', 'core', 'src', '__fixtures__');
-const SYNTHETIC_DIR = join(FIXTURES_DIR, 'synthetic');
-const CONFIG_DIR = join(FIXTURES_DIR, 'config');
+const CONFIG_DIR = FIXTURE_CONFIG_DIR;
 
 interface RecordedCall {
   readonly kind: 'query' | 'prepared';

@@ -1,6 +1,6 @@
 # SQL and cost math
 
-Covers `packages/core/src/query/`, `packages/core/src/normalize/`, `packages/core/src/rollup/`, `packages/core/src/baseline/`, `packages/mcp/src/tools/` and the query handlers in `packages/desktop/src/main/handlers/`. CLAUDE.md's "SQL Security" covers injection. These are the correctness checks it leaves out.
+Covers `query/`, `normalize/`, `rollup/` and `baseline/` in `packages/core/src/`, `packages/mcp/src/tools/`, the plugins' `main/` and `mcp/` layers (`packages/plugins/src/*/`) and the query handlers in `packages/desktop/src/main/handlers/`. CLAUDE.md's "SQL Security" covers injection. These are the correctness checks it leaves out.
 
 ## Building SQL
 
