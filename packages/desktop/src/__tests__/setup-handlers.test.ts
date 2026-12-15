@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
@@ -371,6 +371,17 @@ describe('setup:write-config', () => {
 
     await expect(h.ipc.invoke('setup:write-config', { ...awsWizard, type: 'gcp', impersonateServiceAccount: 'nobody' })).rejects.toThrow('"nobody" is not');
     await expect(h.ipc.invoke('setup:write-config', { ...awsWizard, providerName: '../escape' })).rejects.toThrow('Provider names must start with a letter or number');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses to replace a costgoblin.yaml it cannot read', async () => {
+    const h = await setupApp('single');
+    const before = await readFile(h.ws.configPath, 'utf-8');
+    await chmod(h.ws.configPath, 0o200);
+
+    await expect(h.ipc.invoke('setup:write-config', awsWizard)).rejects.toMatchObject({ code: 'EACCES' });
+
+    await chmod(h.ws.configPath, 0o600);
+    expect(await readFile(h.ws.configPath, 'utf-8')).toBe(before);
   });
 });
 

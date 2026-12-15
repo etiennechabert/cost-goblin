@@ -200,15 +200,18 @@ export async function listBaselines(
   if (params.status === 'actionable') rows = rows.filter((r) => r.status === 'over' || r.status === 'under');
   else if (params.status !== undefined) rows = rows.filter((r) => r.status === params.status);
   rows.sort((a, b) => b.potentialMonthly - a.potentialMonthly);
+  // The total covers every baseline the filter keeps, not only the `limit`
+  // shown: it is the potential the client is told about.
+  const totalPot = rows.reduce((s, r) => s + r.potentialMonthly, 0);
+  const matching = rows.length;
   const limit = params.limit ?? 25;
   rows = rows.slice(0, limit);
 
   const format = resolveFormat(params.format);
   if (rows.length === 0) return toolResult('No baselines found. They are discovered after a sync; ask the user to open the Baselines page and Recompute.');
 
-  const totalPot = rows.reduce((s, r) => s + r.potentialMonthly, 0);
   const result: StructuredResult = {
-    title: `Cost baselines (${String(rows.length)})`,
+    title: rows.length < matching ? `Cost baselines (${String(rows.length)} of ${String(matching)})` : `Cost baselines (${String(rows.length)})`,
     currency: await getWorkspaceCurrency(ctx),
     meta: [{ label: 'Total potential', value: totalPot, type: 'currency' }],
     tables: [{ columns: LIST_COLUMNS, rows: rows.map(listRow) }],

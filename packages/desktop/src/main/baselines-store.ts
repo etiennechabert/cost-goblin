@@ -604,7 +604,9 @@ export class BaselineStore {
       records = records.filter((r) => (r.ownerPath ?? []).some((n) => String(n) === params.owner));
     }
     if (params.dimension !== undefined) {
-      records = records.filter((r) => r.spec.scope.kind === 'filter' && params.dimension !== undefined && params.dimension in r.spec.scope.filters);
+      // Own keys only: `in` would read "toString" off every scope's prototype.
+      const dimension = params.dimension;
+      records = records.filter((r) => r.spec.scope.kind === 'filter' && Object.hasOwn(r.spec.scope.filters, dimension));
     }
 
     const dir = params.sortDir ?? 'desc';

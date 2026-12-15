@@ -25,6 +25,7 @@ import { computeBucketedHourRange, computeBucketedRange, periodBarsRange, resolv
 import { costsTitle, daysAgo, dateColumnHeader } from '../lib/dates.js';
 import { fillPeriodBuckets } from '../lib/period-fill.js';
 import { BaselineMicroBar } from '../components/baseline-micro-bar.js';
+import { usePlugin } from '../plugins/capabilities.js';
 import { enabledGroupBys } from '../widgets/enabled-group-by.js';
 
 interface EntityDetailProps {
@@ -83,6 +84,7 @@ function handleCsvExport(data: EntityDetailResult, entity: string, granularity: 
 
 export function EntityDetail({ entity, dimension, onBack }: Readonly<EntityDetailProps>) {
   const api = useCostApi();
+  const baselinesOn = usePlugin('baselines').status === 'on';
   const { lagDays, dateRange, pickedRange, setDateRange } = useViewDateRange();
   const hourlyConfigured = useHourlyConfigured();
   const [granularity, setGranularity] = useState<Granularity>('daily');
@@ -442,13 +444,15 @@ export function EntityDetail({ entity, dimension, onBack }: Readonly<EntityDetai
               </table>
             </div>
           </div>
-          <EntityBaselinesPanel entity={entity} dimension={dimension} />
+          {baselinesOn && <EntityBaselinesPanel entity={entity} dimension={dimension} />}
         </>
       )}
     </div>
   );
 }
 
+/** The Baselines plugin's panel is drawn, and its list read, only while the
+ *  plugin is on. */
 function EntityBaselinesPanel({ entity, dimension }: Readonly<{ entity: string; dimension: string }>) {
   const api = useCostApi();
   const query = useQuery(() => api.listBaselines({}), [api]);

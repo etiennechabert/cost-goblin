@@ -7,6 +7,7 @@ import type {
 } from '@costgoblin/core';
 import { swapProviderCredentialsProfile } from '../config-upsert.js';
 import type { AppContext } from './context.js';
+import { replaceFile } from '../atomic-file.js';
 
 export function registerConfigHandlers(app: AppContext): void {
   const { ctx, getConfig, getDimensions, getOrgTreeConfig, invalidateConfig } = app;
@@ -68,7 +69,7 @@ export function registerConfigHandlers(app: AppContext): void {
     const parsed: unknown = parseYaml(raw);
     if (!isStringRecord(parsed)) throw new Error('Config file is not a YAML object');
     const updated = swapProviderCredentialsProfile(parsed, profile, providerName);
-    await fs.writeFile(ctx.configPath, stringify(updated), 'utf-8');
+    await replaceFile(ctx.configPath, stringify(updated), { inPlaceFallback: false });
     invalidateConfig();
     const providerSuffix = providerName === undefined ? '' : ` for provider ${providerName}`;
     logger.info(`Updated AWS profile to ${profile}${providerSuffix}`);

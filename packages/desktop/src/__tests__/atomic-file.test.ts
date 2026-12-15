@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -98,6 +98,41 @@ describe('replaceFile — atomic replace', () => {
     expect(readFileSync(file, 'utf-8')).toBe(OLD_TEXT);
     expect(readdirSync(dir)).toStrictEqual([FILE_NAME]);
     expect(rename).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a symbolic link and replaces the file it points to, even one not there yet', async () => {
+    const realDir = mkdtempSync(join(tmpdir(), 'cg-atomic-file-real-'));
+    try {
+      const real = join(realDir, 'shared.yaml');
+      writeFileSync(real, OLD_TEXT);
+      symlinkSync(real, file);
+
+      await replaceFile(file, NEW_TEXT, ATOMIC);
+
+      // The link still points at the shared file, which now holds the new text.
+      expect(lstatSync(file).isSymbolicLink()).toBe(true);
+      expect(readFileSync(real, 'utf-8')).toBe(NEW_TEXT);
+      expect(readdirSync(realDir)).toStrictEqual(['shared.yaml']);
+
+      rmSync(real);
+      await replaceFile(file, OLD_TEXT, ATOMIC);
+      expect(lstatSync(file).isSymbolicLink()).toBe(true);
+      expect(readFileSync(real, 'utf-8')).toBe(OLD_TEXT);
+    } finally {
+      rmSync(realDir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps the permission bits of the file it replaces', async () => {
+    writeFileSync(file, OLD_TEXT);
+    chmodSync(file, 0o600);
+    await replaceFile(file, NEW_TEXT, ATOMIC);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+
+    // A bit the umask would strip from a new file (group write) is kept too.
+    chmodSync(file, 0o664);
+    await replaceFile(file, OLD_TEXT, ATOMIC);
+    expect(statSync(file).mode & 0o777).toBe(0o664);
   });
 
   it('rejects, without retrying or writing in place, when the rename fails for any other reason', async () => {

@@ -31,6 +31,8 @@ import { confirmAndFileBackfillCase } from '../aws-support.js';
 import type { ConfirmFiling } from '../aws-support.js';
 import type { AppContext } from './context.js';
 import { DEFAULT_BUILT_INS } from './dimensions-merge.js';
+import { replaceFile } from '../atomic-file.js';
+import { errnoCode, isEnoent } from '../fs-errors.js';
 
 /** Ceiling on `gcloud projects list`. The CLI can sit on a re-auth prompt it
  *  will never receive input for (stdin is ignored here), and an unbounded wait
@@ -370,15 +372,22 @@ export function registerSetupHandlers(app: AppContext): void {
     const configDir = path.dirname(ctx.configPath);
     await fs.mkdir(configDir, { recursive: true });
 
+    // Only a missing file is no config yet. One that is there but can't be
+    // read (EACCES) rejects the save: the rename below needs no access to the
+    // file it replaces, so taking it for empty would replace it with this
+    // provider alone and drop every other provider and key it holds.
+    const raw = await fs.readFile(ctx.configPath, 'utf-8').catch((err: unknown) => {
+      if (isEnoent(err)) return null;
+      throw err;
+    });
     let existing: Readonly<Record<string, unknown>> = {};
     try {
-      const raw = await fs.readFile(ctx.configPath, 'utf-8');
-      const parsed: unknown = parseYaml(raw);
+      const parsed: unknown = raw === null ? null : parseYaml(raw);
       if (isStringRecord(parsed)) {
         existing = parsed;
       }
     } catch {
-      // no existing config
+      // not YAML: the wizard starts the file over
     }
 
     // UPSERT by provider name: replace the matching entry in place, add it to
@@ -389,7 +398,10 @@ export function registerSetupHandlers(app: AppContext): void {
     const impersonateServiceAccount = wizardWriteReader(wizardConfig.impersonateServiceAccount);
     const costgoblinYaml = upsertWizardProvider(existing, { ...wizardConfig, impersonateServiceAccount });
 
-    await fs.writeFile(ctx.configPath, stringify(costgoblinYaml), 'utf-8');
+    await replaceFile(ctx.configPath, stringify(costgoblinYaml), { inPlaceFallback: false });
+    // Right away, so a failed dimensions.yaml write below doesn't leave the
+    // app serving the old providers from its cache.
+    invalidateConfig();
 
     // Only (re)write dimensions.yaml when the wizard actually collected tag
     // choices or no file exists yet (true first run). A re-run that skipped
@@ -397,10 +409,9 @@ export function registerSetupHandlers(app: AppContext): void {
     // user's curated dimensions with the defaults.
     const dimensionsExist = await fs.access(ctx.dimensionsPath).then(() => true, () => false);
     if (!dimensionsExist || wizardConfig.tags !== undefined) {
-      await fs.writeFile(ctx.dimensionsPath, stringify(dimensionsConfigToYaml(dimensions)), 'utf-8');
+      await replaceFile(ctx.dimensionsPath, stringify(dimensionsConfigToYaml(dimensions)), { inPlaceFallback: false });
     }
 
-    invalidateConfig();
     invalidateDimensions();
     logger.info('Setup wizard wrote config files');
   });
@@ -418,12 +429,14 @@ export function registerSetupHandlers(app: AppContext): void {
     const configTemplate = buildConfigTemplate(templateType);
     const dimensionsTemplate = buildDimensionsTemplate(templateType);
 
-    try { await fs.access(ctx.configPath); } catch {
-      await fs.writeFile(ctx.configPath, configTemplate, 'utf-8');
-    }
-    try { await fs.access(ctx.dimensionsPath); } catch {
-      await fs.writeFile(ctx.dimensionsPath, dimensionsTemplate, 'utf-8');
-    }
+    // Each template only where no file is: 'wx' fails on one that exists,
+    // which is then kept as it is.
+    const writeIfAbsent = (filePath: string, contents: string): Promise<void> =>
+      fs.writeFile(filePath, contents, { encoding: 'utf-8', flag: 'wx' }).catch((err: unknown) => {
+        if (errnoCode(err) !== 'EEXIST') throw err;
+      });
+    await writeIfAbsent(ctx.configPath, configTemplate);
+    await writeIfAbsent(ctx.dimensionsPath, dimensionsTemplate);
 
     await shell.openPath(configDir);
     logger.info('Scaffolded template config files');
