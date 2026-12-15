@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_IDS, PLUGINS, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../../../packages/core/src/browser.ts';
-import { BUILT_IN, PLUGIN_PAGES } from './plugin-pages-content.mjs';
+import { BENEFITS, BUILT_IN, PLUGIN_PAGES } from './plugin-pages-content.mjs';
 
 const SITE = 'https://costgoblin.com';
 const REPO = 'https://github.com/etiennechabert/cost-goblin';
@@ -166,13 +166,23 @@ function shot(s, eager) {
   return `<a href="/screenshots/${s.src}" class="shot"><img src="/screenshots/${s.src}" alt="${attr(s.alt)}" width="${s.width}" height="${s.height}" loading="${eager ? 'eager' : 'lazy'}"></a>`;
 }
 
-function pluginCard(id, heading = 'h3') {
+/** The benefits list, as the home page and /plugins/ show it. */
+function benefitsList(animate) {
+  return `<ul class="plugins-benefits"${animate ? ' data-animate' : ''}>
+${BENEFITS.map((b) => `        <li><strong>${b.title}</strong> ${b.text}</li>`).join('\n')}
+      </ul>`;
+}
+
+/** A plugin's card. In a grouped list the group says which sources feed it,
+ *  so only its default is a chip; elsewhere (related plugins) the sources are. */
+function pluginCard(id, { grouped = false } = {}) {
   const plugin = PLUGINS[id];
   const page = PLUGIN_PAGES[id];
-  return `<a class="plugin-card" href="${pagePath(id)}">
-          <${heading}>${text(plugin.label)}</${heading}>
-          <p class="plugin-card-headline">${page.headline}</p>
-          <div class="chips">${defaultChip(plugin)}${sourceChips(plugin)}</div>
+  const tone = sourceGroup(plugin).tone;
+  const chips = grouped ? (plugin.alwaysOn !== true && !plugin.defaultOn ? defaultChip(plugin) : '') : `${defaultChip(plugin)}${sourceChips(plugin)}`;
+  return `<a class="plugin-card tone-${tone}" href="${pagePath(id)}">
+          <h3>${text(plugin.label)}</h3>
+          <p class="plugin-card-headline">${page.headline}</p>${chips === '' ? '' : `\n          <div class="chips">${chips}</div>`}
         </a>`;
 }
 
@@ -192,7 +202,7 @@ function renderPluginPage(id) {
   html += breadcrumbNav(breadcrumb);
 
   html += `    <header class="plugin-hero">
-      <div class="section-label">${text(plugin.label)} plugin</div>
+      <div class="section-label tone-${sourceGroup(plugin).tone}">${text(plugin.label)} plugin &middot; ${sourceGroup(plugin).label}</div>
       <h1>${page.headline}</h1>
       <p class="lede">${page.lede}</p>
       <div class="chips">${defaultChip(plugin)}${(plugin.dependsOn ?? []).map((dep) => `<a class="chip" href="${pagePath(dep)}">Needs ${text(PLUGINS[dep].label)}</a>`).join('')}${sourceChips(plugin)}</div>
@@ -311,27 +321,29 @@ function renderIndexPage() {
   });
   html += `  <main class="container">
 ${breadcrumbNav(breadcrumb)}    <header class="plugin-hero">
-      <div class="section-label">Plugins</div>
-      <h1>The parts of CostGoblin, one switch each</h1>
-      <p class="lede">Every analysis page in CostGoblin is a plugin. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and every workspace keeps its own set. A plugin your billing source can&rsquo;t feed is greyed out with the reason, and one you switch off leaves the nav, the widget catalog and the AI assistant&rsquo;s tools without deleting anything.</p>
+      <div class="section-label">Plugin architecture</div>
+      <h1>Cloud cost visibility, one plugin at a time</h1>
+      <p class="lede">Every analysis page in CostGoblin is a plugin, and all of them read one local DuckDB copy of your bill. Keep the ones you need in <strong>Settings &rsaquo; Plugins</strong>, workspace by workspace.</p>
       <div class="cta-row">
         <a href="/#download" class="btn-primary">${DOWNLOAD_ICON} Download CostGoblin</a>
         <a href="/#plugins" class="btn-secondary">See them on the home page</a>
       </div>
     </header>
 
-    <section class="index-grid">
-      <h2 class="visually-hidden">All plugins</h2>
+      ${benefitsList(false)}
+
+${gridItems().map((group) => `    <section class="index-group">
+      <h2 class="index-group-label tone-${group.tone}">${group.label}</h2>
       <div class="plugin-grid">
-        ${PLUGIN_IDS.map((id) => pluginCard(id)).join('\n        ')}
+        ${group.items.map((item) => (PLUGIN_IDS.includes(item.id)
+    ? pluginCard(item.id, { grouped: true })
+    : `<a class="plugin-card tone-${group.tone}" href="/${item.href}">
+          <h3>${item.label}</h3>
+          <p class="plugin-card-headline">${item.headline}</p>
+        </a>`)).join('\n        ')}
       </div>
     </section>
-
-    <section class="index-repo">
-      <h2>One folder each, in the open</h2>
-      <p>In the <a href="${REPO}/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, every plugin has its own folder under <code>packages/plugins</code>, so you can see at a glance what each one adds to the app.</p>
-    </section>
-
+`).join('\n')}
 ${closingCta()}  </main>
 
 ${FOOTER}`;
@@ -497,6 +509,8 @@ ${group.items.map((item) => gridCard(item, item === all[0], group.tone)).join('\
   return `${GRID_START}
       <!-- Written by scripts/build/site/plugin-pages.mjs: edit that file or
            plugin-pages-content.mjs, then run it, rather than this block. -->
+      ${benefitsList(true)}
+
       <div class="pgrid" data-animate>
         <div class="pgrid-cards">
 ${cards.join('\n')}

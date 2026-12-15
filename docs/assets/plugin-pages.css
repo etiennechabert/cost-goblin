@@ -290,8 +290,62 @@ a.chip:hover { color: var(--emerald); border-color: var(--emerald-dim); }
 .plugin-card .chip { font-size: 10px; padding: 3px 8px; }
 .all-plugins { margin-top: 20px; font-family: var(--font-mono); font-size: 13px; }
 
-.index-grid { margin-bottom: 72px; }
 .index-repo { max-width: 760px; }
+
+/* --- Groups and their colors, as on the home page's plugin list: always on
+   in emerald, every source in slate, a vendor's own plugins in its color. */
+.tone-core { --tone: 16, 185, 129; }
+.tone-all { --tone: 143, 160, 143; }
+.tone-source-aws { --tone: 255, 153, 0; }
+.tone-source-gcp { --tone: 66, 133, 244; }
+.tone-source-focus { --tone: 0, 137, 214; }
+.tone-vendors { --tone: 167, 139, 250; }
+.section-label[class*="tone-"] { color: rgb(var(--tone)); }
+.plugin-card[class*="tone-"] {
+  border-left: 3px solid rgba(var(--tone), 0.75);
+  background: linear-gradient(90deg, rgba(var(--tone), 0.09), rgba(var(--tone), 0.02) 60%), var(--bg-card);
+}
+.plugin-card[class*="tone-"]:hover {
+  border-color: rgba(var(--tone), 0.6);
+  border-left-color: rgb(var(--tone));
+  background: linear-gradient(90deg, rgba(var(--tone), 0.18), rgba(var(--tone), 0.05) 70%), var(--bg-card);
+}
+.plugin-card[class*="tone-"]:hover h3 { color: rgb(var(--tone)); }
+
+.index-group { margin-bottom: 36px; }
+.index-group-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+.index-group-label[class*="tone-"] { color: rgb(var(--tone)); }
+
+/* --- The plugin architecture's benefits, as on the home page --- */
+.plugins-benefits {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 56px;
+}
+.plugins-benefits li {
+  padding: 16px 18px;
+  border-left: 2px solid var(--emerald-dim);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+.plugins-benefits strong { display: block; color: var(--text); font-weight: 600; margin-bottom: 4px; }
+.plugins-benefits a { color: var(--emerald); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 900px) {
+  .plugins-benefits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .plugins-benefits { grid-template-columns: 1fr; }
+}
 
 /* --- Closing CTA --- */
 .closing-cta {

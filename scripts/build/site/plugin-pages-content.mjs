@@ -306,3 +306,12 @@ export const BUILT_IN = [
     shot: { src: 'sources.png', alt: 'CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files', width: 1440, height: 900 },
   },
 ];
+
+/** What the plugin architecture brings, under the plugins intro on the home
+ *  page and on /plugins/. */
+export const BENEFITS = [
+  { title: 'Only what you use.', text: 'Switch plugins on and off in Settings &rsaquo; Plugins, workspace by workspace. A plugin that&rsquo;s off leaves the nav and does no work after a sync.' },
+  { title: 'Matched to your bill.', text: 'A plugin your billing source can&rsquo;t feed is greyed out with the reason, so you never land on an empty page.' },
+  { title: 'Nothing lost.', text: 'Switching a plugin off deletes nothing. Switch it back on and its budgets, baselines and settings are all there.' },
+  { title: 'Easy to extend.', text: 'Each plugin is one folder in the <a href="https://github.com/etiennechabert/cost-goblin/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, holding everything it adds to the app, so a new one is a new folder.' },
+];
