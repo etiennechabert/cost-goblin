@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
-import { defineTool, formatSchema, type PluginTool } from '../tools/define-tool.js';
-import { listBaselines, getBaselineDrift } from '../tools/baselines.js';
+import { listBaselines, getBaselineDrift } from './baselines.js';
+import { defineTool, formatSchema } from '@costgoblin/mcp/plugin-kit';
+import type { PluginTool } from '@costgoblin/mcp/plugin-kit';
 
 /** The baselines plugin's tools. */
 export const baselinesTools: readonly PluginTool[] = [

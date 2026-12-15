@@ -26,3 +26,4 @@ export {
   toolResult,
   withinLagResult,
 } from './tools/tool-helpers.js';
+export { getWorkspaceCurrency } from './tools/tool-helpers.js';

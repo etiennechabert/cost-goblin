@@ -20,7 +20,7 @@ import { WidgetInspector } from '../components/widget-inspector.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { BaselineWidget } from '../widgets/baseline-widget.js';
+import { BaselineWidget } from '@costgoblin/plugins/baselines/ui';
 import { HeatmapWidget } from '../widgets/heatmap-widget.js';
 import { LineWidget } from '../widgets/line-widget.js';
 import { PriceVolumeWidget } from '../widgets/price-volume-widget.js';

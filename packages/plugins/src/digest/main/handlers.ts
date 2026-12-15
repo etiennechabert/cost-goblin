@@ -1,10 +1,9 @@
 import { BrowserWindow, ipcMain, Notification } from 'electron';
 import { addDays, asDateString, digestNotificationText, isDateString, isDigestGranularity, logger } from '@costgoblin/core';
 import type { DigestEvent, DigestParams, DigestResult, DigestStatus, DigestUnusualSpend, WorkspaceCurrency } from '@costgoblin/core';
-import { DIGEST_EVENT } from '@costgoblin/core/api';
-import type { AppContext } from './context.js';
-import { pluginRuns } from './plugin-statuses.js';
-import { originStore } from '../query-log.js';
+import { DIGEST_EVENT } from '../api.js';
+import { originStore, pluginRuns } from '@costgoblin/desktop/plugin-kit';
+import type { AppContext } from '@costgoblin/desktop/plugin-kit';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

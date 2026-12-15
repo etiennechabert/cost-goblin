@@ -13,15 +13,7 @@ import type {
   RollupStatus,
 } from '@costgoblin/core/browser';
 import { digestWindow, formatPeriodLabel, periodEnd, periodStart, shiftPeriodStart, trendPercentChange } from '@costgoblin/core/browser';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useLagDays } from '../hooks/use-lag-days.js';
-import { useQuery } from '../hooks/use-query.js';
-import { daysAgo } from '../lib/dates.js';
-import { EMPTY_VALUE_LABEL } from '../lib/dimensions.js';
-import { rollupGate } from '../lib/rollup-gate.js';
-import { CoinRainLoader } from '../components/coin-rain-loader.js';
-import { RollupBuildingOverlay } from '../components/rollup-building-overlay.js';
-import { formatDollars, formatPercent, signedDollars } from '../components/format.js';
+import { CoinRainLoader, EMPTY_VALUE_LABEL, RollupBuildingOverlay, daysAgo, formatDollars, formatPercent, rollupGate, signedDollars, useCostApi, useLagDays, useQuery } from '@costgoblin/ui/plugin-kit';
 
 /** The period a digest opens on: a week or a month, and any day of it (null
  *  for the newest one with settled data). */

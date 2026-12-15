@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asProviderName, type ProviderSourceSpec } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import { getBaselineDrift, listBaselines } from '../tools/baselines.js';
-import { isRecord, parseJsonResult, resultText } from './helpers/json-result.js';
+import { getBaselineDrift, listBaselines } from '../baselines.js';
+import { isRecord, parseJsonResult, resultText } from '@costgoblin/mcp/testing';
+import type { McpContext } from '@costgoblin/mcp/testing';
 
 // list_baselines / get_baseline_drift read only the two baselines state JSONs
 // under ctx.stateDir, and the host's providers for the currency the amounts

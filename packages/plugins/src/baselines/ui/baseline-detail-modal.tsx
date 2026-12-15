@@ -6,13 +6,8 @@ import { asDateString, asDollars, BASELINE_TRIAGE_STATUSES, runRateSeries } from
  *  sweep a review list quickly. */
 const DISMISS_STATUSES = new Set<BaselineTriageStatus>(['resolved', 'dismissed', 'ignored']);
 
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useQuery } from '../hooks/use-query.js';
-import { TRIAGE_LABEL, triageChipClass } from '../lib/triage.js';
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog.js';
-import { Slider } from './ui/slider.js';
-import { CoinRainLoader } from './coin-rain-loader.js';
-import { amountLabel, formatDollars, formatRelativeTime } from './format.js';
+import { TRIAGE_LABEL, triageChipClass } from './triage.js';
+import { CoinRainLoader, Dialog, DialogContent, DialogTitle, Slider, amountLabel, formatDollars, formatRelativeTime, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
 
 const CHART_W = 760;
 const CHART_H = 240;

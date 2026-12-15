@@ -1,3 +1,6 @@
+// The Baselines plugin's contract with the renderer. Pure data and types: the
+// sandboxed preload bundles this file through `@costgoblin/core/api`.
+import type { ChannelMap } from '@costgoblin/core/api';
 import type {
   BaselineCreateInput,
   BaselineDetail,
@@ -9,8 +12,7 @@ import type {
   BaselinesListResult,
   BaselineSnapshot,
   BaselineUpdatePatch,
-} from '../types/baseline.js';
-import type { ChannelMap } from './channel-map.js';
+} from '@costgoblin/core';
 
 /** The baselines plugin's part of `CostApi`. Named apart from `BaselinesApi`,
  *  the recompute status the preload exposes as `window.costgoblinBaselines`. */

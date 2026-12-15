@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, loadCostScope, loadDimensions, sqlStringLiteral, tagSqlColumn } from '@costgoblin/core';
 import type { DimensionsConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
-import { listBaselines, getBaselineDrift } from '../tools/baselines.js';
+import { listBaselines, getBaselineDrift } from '@costgoblin/plugins/baselines/mcp';
 import { exploreData } from '../tools/explore-data.js';
 import { getFilterValues } from '../tools/get-filter-values.js';
 import { listDimensions } from '../tools/list-dimensions.js';

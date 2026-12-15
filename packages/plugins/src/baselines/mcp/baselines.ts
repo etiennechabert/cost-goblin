@@ -10,9 +10,8 @@ import {
   runRateSeries,
 } from '@costgoblin/core';
 import type { BaselineDailyPoint, BaselineStatus, ManualBand } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import type { Cell, Column, MetaField, StructuredResult } from '../formatters/result.js';
-import { getWorkspaceCurrency, resolveFormat, structuredToolResult, toolResult } from './tool-helpers.js';
+import { getWorkspaceCurrency, resolveFormat, structuredToolResult, toolResult } from '@costgoblin/mcp/plugin-kit';
+import type { Cell, Column, McpContext, MetaField, StructuredResult } from '@costgoblin/mcp/plugin-kit';
 
 interface Spec {
   readonly id: string;

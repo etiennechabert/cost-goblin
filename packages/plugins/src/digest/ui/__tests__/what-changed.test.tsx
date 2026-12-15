@@ -2,11 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DigestParams, DigestResult, RollupStatus } from '@costgoblin/core/browser';
 import { asDateString, asDollars, asEntityRef } from '@costgoblin/core/browser';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { MockCostApi, mockDigest } from '../__fixtures__/mock-api.js';
-import { WhatChanged } from '../views/what-changed.js';
-import type { DigestTarget } from '../views/what-changed.js';
-import { pinDate } from './helpers/pin-date.js';
+import { WhatChanged } from '../what-changed.js';
+import type { DigestTarget } from '../what-changed.js';
+import { CostApiProvider, MockCostApi, mockDigest, pinDate } from '@costgoblin/ui/testing';
 
 /** The mock workspace's newest settled day is Friday March 27 2026 (two days
  *  of freshness lag behind this clock), in a week that is still running. */

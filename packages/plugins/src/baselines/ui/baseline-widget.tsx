@@ -1,9 +1,5 @@
-import type { WidgetCommonProps } from './widget.js';
-import { topNFor } from './widget.js';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useQuery } from '../hooks/use-query.js';
-import { formatDollars } from '../components/format.js';
-import { BaselineMicroBar } from '../components/baseline-micro-bar.js';
+import { BaselineMicroBar, formatDollars, topNFor, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
+import type { WidgetCommonProps } from '@costgoblin/ui/plugin-kit';
 
 /** Compact, non-paginated table of the top baselines by potential savings, for
  *  dropping into a custom View or an entity-detail page. */
