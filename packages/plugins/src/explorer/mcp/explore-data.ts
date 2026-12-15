@@ -9,20 +9,8 @@ import {
   tagSqlColumnsById,
 } from '@costgoblin/core';
 import type { DimensionsConfig } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import type { Cell, Column, StructuredResult } from '../formatters/result.js';
-import {
-  computeDataCoverage,
-  emptyRangeResult,
-  getQueryProviders,
-  resolveFormat,
-  resolveToolDateRange,
-  structuredToolResult,
-  toFilterMap,
-  toNum,
-  toStr,
-  withinLagResult,
-} from './tool-helpers.js';
+import { computeDataCoverage, emptyRangeResult, getQueryProviders, resolveFormat, resolveToolDateRange, structuredToolResult, toFilterMap, toNum, toStr, withinLagResult } from '@costgoblin/mcp/plugin-kit';
+import type { Cell, Column, McpContext, StructuredResult } from '@costgoblin/mcp/plugin-kit';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;

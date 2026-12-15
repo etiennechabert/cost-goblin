@@ -3,20 +3,17 @@ import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { asProviderName, buildSource, QueryBuilder, SecurityError, sqlStringLiteral, tagDimColumn, tagSqlColumn, tagSqlColumnsById } from '@costgoblin/core';
 import type { DimensionsConfig, TagDimension } from '@costgoblin/core';
-import { parseRowFilters, parseRowKeys, queryAggregatedRows, rowKeysFilter } from '../main/handlers/aggregated-table.js';
-import type { AggregatedRowsQuery, RunSql } from '../main/handlers/aggregated-table.js';
-import { explorerGroupBy, explorerRowFilters } from '../main/handlers/explorer-columns.js';
-import { fetchRowsPrepared } from './helpers/duckdb-rows.js';
+import { parseRowFilters, parseRowKeys, queryAggregatedRows, rowKeysFilter } from '../aggregated-table.js';
+import type { AggregatedRowsQuery, RunSql } from '../aggregated-table.js';
+import { explorerGroupBy, explorerRowFilters } from '../explorer-columns.js';
+import { FIXTURE_PROVIDER_NAME, SYNTHETIC_DIR } from '@costgoblin/core/testing';
+import { fetchRowsPrepared } from '@costgoblin/desktop/testing';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const SYNTHETIC_DIR = join(__dirname, '..', '..', '..', 'core', 'src', '__fixtures__', 'synthetic');
-// Literal mirror of FIXTURE_PROVIDER_NAME in packages/core/src/__fixtures__/layout.ts
-// (not importable here — outside this package's tsconfig rootDir).
-const FIXTURE_PROVIDER = asProviderName('aws-main');
+
+const FIXTURE_PROVIDER = asProviderName(FIXTURE_PROVIDER_NAME);
 
 const tagColumns = tagSqlColumnsById([{ tagName: 'stage' }]);
 const STAGE = tagSqlColumn({ tagName: 'stage' });

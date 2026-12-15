@@ -1,9 +1,8 @@
-import { isStringRecord, QueryBuilder, SecurityError } from '@costgoblin/core';
+import { isStringRecord, QueryBuilder, SecurityError, toNum } from '@costgoblin/core';
 import type { AggregatedTableRow, ExplorerSort } from '@costgoblin/core';
-import type { RawRow } from '../duckdb-client.js';
 import { aggregatedOrderBy, andWhere, groupByList, groupBySelectList, groupByValues, groupValueExpr, MEASURE_COLUMNS, measuresSelectList, rowFilterConditions } from './explorer-columns.js';
 import type { GroupByColumn, RowFilter } from './explorer-columns.js';
-import { toNum } from './query-utils.js';
+import type { RawRow } from '@costgoblin/desktop/plugin-kit';
 
 /** One group's values by group-by id, as in `AggregatedTableRow.values`. */
 export type RowKey = Readonly<Record<string, string>>;

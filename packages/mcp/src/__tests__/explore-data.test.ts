@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, loadCostScope, loadDimensions, SecurityError, tagSqlColumn } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
-import { exploreData } from '../tools/explore-data.js';
+import { exploreData } from '@costgoblin/plugins/explorer/mcp';
 import { fetchRows, fetchRowsPrepared } from './helpers/duckdb-rows.js';
 import { isRecord } from './helpers/json-result.js';
 

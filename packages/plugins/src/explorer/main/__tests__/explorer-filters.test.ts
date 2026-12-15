@@ -3,8 +3,8 @@ import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { asDimensionId, tagDimColumn, tagSqlColumn } from '@costgoblin/core';
 import type { DimensionsConfig, ExplorerFilterMap, TagDimension } from '@costgoblin/core';
-import { buildExplorerFilterPredicate } from '../main/handlers/explorer-filters.js';
-import { fetchRows } from './helpers/duckdb-rows.js';
+import { buildExplorerFilterPredicate } from '../explorer-filters.js';
+import { fetchRows } from '@costgoblin/desktop/testing';
 
 const TEAM: TagDimension = { tagName: 'team', label: 'Team' };
 const TEAM_ID = tagDimColumn(TEAM);

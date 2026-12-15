@@ -7,7 +7,7 @@ import { Baselines } from '@costgoblin/plugins/baselines/ui';
 import { Budgets } from '../views/budgets.js';
 import { Commitments } from '../views/commitments.js';
 import { CostTrends } from '@costgoblin/plugins/trends/ui';
-import { ExplorerView } from '../views/explorer.js';
+import { ExplorerView } from '@costgoblin/plugins/explorer/ui';
 import { MissingTags } from '@costgoblin/plugins/tags/ui';
 import { Savings } from '@costgoblin/plugins/findings/ui';
 import { WhatChanged } from '@costgoblin/plugins/digest/ui';

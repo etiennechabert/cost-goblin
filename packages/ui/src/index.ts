@@ -74,7 +74,6 @@ export { EntityDetail } from './views/entity-detail.js';
 export { DataManagement } from './views/data-management.js';
 export { DimensionsView } from './views/dimensions.js';
 export { CostScopeView } from './views/cost-scope.js';
-export { ExplorerView } from './views/explorer.js';
 export { SetupWizard } from './views/setup-wizard.js';
 export { McpView } from './views/mcp-view.js';
 export { PluginsView } from './views/plugins.js';

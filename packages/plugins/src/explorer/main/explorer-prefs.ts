@@ -10,7 +10,7 @@ import {
   parseJsonObject,
 } from '@costgoblin/core';
 import type { ExplorerPreferences, ExplorerPreferencesUpdate } from '@costgoblin/core';
-import { updatePrefsFile } from './prefs-file.js';
+import { updatePrefsFile } from '@costgoblin/desktop/plugin-kit';
 
 function isDateRange(
   value: unknown,

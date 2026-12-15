@@ -1,5 +1,4 @@
 import { ipcMain } from 'electron';
-import { originStore } from '../query-log.js';
 import {
   asDimensionId,
   dimensionIdSet,
@@ -38,9 +37,6 @@ import type {
   AggregatedTableParams,
   AggregatedTableResult,
 } from '@costgoblin/core';
-import type { RawRow } from '../duckdb-client.js';
-import { type AppContext, prefsPath } from './context.js';
-import { buildAccountReverseMap, columnForDimension, resolveRollupSource, tagSelectItems, tagValuesById, toNum, toStr } from './query-utils.js';
 import { countAggregatedGroups, parseRowFilters, parseRowKeys, queryAggregatedRows } from './aggregated-table.js';
 import type { RunSql } from './aggregated-table.js';
 import { explorerGroupBy, explorerOrderBy, explorerRowFilters } from './explorer-columns.js';
@@ -48,7 +44,8 @@ import { buildExplorerFilterPredicate } from './explorer-filters.js';
 import { readExplorerPreferences, writeExplorerPreferences } from './explorer-prefs.js';
 import { queryResourceRollupTable } from './resource-table.js';
 import { resolveScopeMetric } from './explorer-scope.js';
-import { capResolvedRange, resolveExplorerDateRange } from './query-windows.js';
+import { buildAccountReverseMap, capResolvedRange, columnForDimension, originStore, prefsPath, resolveExplorerDateRange, resolveRollupSource, tagSelectItems, tagValuesById, toNum, toStr } from '@costgoblin/desktop/plugin-kit';
+import type { AppContext, RawRow } from '@costgoblin/desktop/plugin-kit';
 
 const MAX_ROW_LIMIT = 1000;
 

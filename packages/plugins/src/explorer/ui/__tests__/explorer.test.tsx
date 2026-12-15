@@ -13,11 +13,8 @@ import type {
   ExplorerRowsResult,
 } from '@costgoblin/core/browser';
 import { asBucketPath, asDateString, asProviderName, DEFAULT_COST_SCOPE, DEFAULT_EXPLORER_HIDDEN_COLUMNS } from '@costgoblin/core/browser';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { ExplorerView } from '../views/explorer.js';
-import { daysAgo } from '../lib/dates.js';
-import { pinDate } from './helpers/pin-date.js';
+import { ExplorerView } from '../explorer.js';
+import { CostApiProvider, MockCostApi, daysAgo, pinDate } from '@costgoblin/ui/testing';
 
 /** The default hidden set, served as *saved* preferences. The prefs response
  *  is authoritative (the view overwrites its initial hidden state with it),

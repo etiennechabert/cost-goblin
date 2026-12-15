@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { asBucketPath, asDimensionId, asProviderName } from '@costgoblin/core';
 import type { CostGoblinConfig, DimensionsConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
-import { exploreData } from '../tools/explore-data.js';
+import { exploreData } from '@costgoblin/plugins/explorer/mcp';
 import { getFilterValues } from '../tools/get-filter-values.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';

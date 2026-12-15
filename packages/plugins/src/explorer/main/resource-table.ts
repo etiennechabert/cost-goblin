@@ -1,9 +1,9 @@
 import { isQueryCancelled, logger, periodsForRange, QueryBuilder, RESOURCE_ROLLUP_KEY_COLUMNS } from '@costgoblin/core';
 import type { AggregatedTableRow, ExplorerSort, ProviderSourceSpec } from '@costgoblin/core';
-import type { ResourceRollupSource, ResourceRollupStore } from '../resource-rollup-store.js';
 import { queryAggregatedRows } from './aggregated-table.js';
 import type { RowKey, RunSql } from './aggregated-table.js';
 import type { GroupByColumn, RowFilter } from './explorer-columns.js';
+import type { ResourceRollupSource, ResourceRollupStore } from '@costgoblin/desktop/plugin-kit';
 
 /** A rollup row stands for this many line items. */
 const ROLLUP_ROW_COUNT = 'SUM(line_items)';

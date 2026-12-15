@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react';
-import { ExplorerView } from '../../views/explorer.js';
-import type { PageDefinition } from '../page.js';
+import { ExplorerView } from './explorer.js';
+import type { PageDefinition } from '@costgoblin/ui/plugin-kit';
 
 export const explorerPage: PageDefinition<'explorer'> = {
   id: 'explorer',

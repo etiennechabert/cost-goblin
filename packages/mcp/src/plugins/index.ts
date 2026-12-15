@@ -3,7 +3,7 @@ import { forecastTools } from './forecast.js';
 import { budgetsTools } from './budgets.js';
 import { trendsTools } from '@costgoblin/plugins/trends/mcp';
 import { tagsTools } from '@costgoblin/plugins/tags/mcp';
-import { explorerTools } from './explorer.js';
+import { explorerTools } from '@costgoblin/plugins/explorer/mcp';
 import { aiAssistantTools } from './ai-assistant.js';
 import { findingsTools } from '@costgoblin/plugins/findings/mcp';
 import { baselinesTools } from '@costgoblin/plugins/baselines/mcp';

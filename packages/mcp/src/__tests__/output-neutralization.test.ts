@@ -9,7 +9,7 @@ import { loadConfig, loadCostScope, loadDimensions, sqlStringLiteral, tagSqlColu
 import type { DimensionsConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { listBaselines, getBaselineDrift } from '@costgoblin/plugins/baselines/mcp';
-import { exploreData } from '../tools/explore-data.js';
+import { exploreData } from '@costgoblin/plugins/explorer/mcp';
 import { getFilterValues } from '../tools/get-filter-values.js';
 import { listDimensions } from '../tools/list-dimensions.js';
 import { queryCosts } from '../tools/query-costs.js';

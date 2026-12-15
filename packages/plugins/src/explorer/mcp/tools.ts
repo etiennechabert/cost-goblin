@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
-import { defineTool, dateRangeSchema, filtersSchema, formatSchema, type PluginTool } from '../tools/define-tool.js';
-import { exploreData } from '../tools/explore-data.js';
+import { exploreData } from './explore-data.js';
+import { dateRangeSchema, defineTool, filtersSchema, formatSchema } from '@costgoblin/mcp/plugin-kit';
+import type { PluginTool } from '@costgoblin/mcp/plugin-kit';
 
 /** The explorer plugin's tools: line items, raw or aggregated. */
 export const explorerTools: readonly PluginTool[] = [

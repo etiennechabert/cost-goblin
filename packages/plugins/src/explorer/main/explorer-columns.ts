@@ -1,7 +1,6 @@
-import { usageDateBucketExpr } from '@costgoblin/core';
+import { usageDateBucketExpr, toStr } from '@costgoblin/core';
 import type { ExplorerSort, Granularity, QueryBuilder } from '@costgoblin/core';
-import type { RawRow } from '../duckdb-client.js';
-import { toStr } from './query-utils.js';
+import type { RawRow } from '@costgoblin/desktop/plugin-kit';
 
 /** Explorer columns that are source columns under their own name. */
 const SORTABLE_SCALAR_COLUMNS: ReadonlySet<string> = new Set([
