@@ -385,10 +385,11 @@ export async function syncSelectedFiles(options: SelectiveSyncOptions): Promise<
 
   if (tier === 'cost-optimization') {
     // Cost-optimization data is read straight from {provider}/raw/cost-opt-*/
-    // (see query-recommendations). An earlier version also copied each day into
-    // a Hive-partitioned cost-optimization/usage_date=*/ tree that nothing ever
-    // read and prune never cleaned — so it leaked unbounded. Stop writing it and
-    // drop any legacy copy left behind (best-effort: cosmetic, never fail a sync).
+    // (see the Findings plugin's query:savings handler). An earlier version
+    // also copied each day into a Hive-partitioned cost-optimization/
+    // usage_date=*/ tree that nothing ever read and prune never cleaned — so
+    // it leaked unbounded. Stop writing it and drop any legacy copy left
+    // behind (best-effort: cosmetic, never fail a sync).
     await rm(join(providerRoot(dataDir, providerName), 'cost-optimization'), { recursive: true, force: true })
       .catch(() => { /* legacy dir may not exist */ });
   }

@@ -8,7 +8,7 @@ import { asBucketPath, asDimensionId, asProviderName, sqlStringLiteral } from '@
 import type { CostGoblinConfig, DimensionsConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { queryCosts } from '../tools/query-costs.js';
-import { queryTrends } from '../tools/query-trends.js';
+import { queryTrends } from '@costgoblin/plugins/trends/mcp';
 import { fetchRows, fetchRowsPrepared } from './helpers/duckdb-rows.js';
 import { parseJsonResult, resultText } from './helpers/json-result.js';
 import type { JsonResult } from './helpers/json-result.js';

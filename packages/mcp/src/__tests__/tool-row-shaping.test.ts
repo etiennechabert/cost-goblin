@@ -13,7 +13,7 @@ import { listDimensions } from '../tools/list-dimensions.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';
 import { queryEntityDetail } from '../tools/query-entity-detail.js';
-import { queryTrends } from '../tools/query-trends.js';
+import { queryTrends } from '@costgoblin/plugins/trends/mcp';
 import { DEFAULT_PLACEHOLDER_PATTERNS } from '@costgoblin/plugins/tags/api';
 import { queryMissingTags } from '@costgoblin/plugins/tags/mcp';
 import { parseJsonResult, resultText } from './helpers/json-result.js';

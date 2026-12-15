@@ -3,8 +3,6 @@ import { workspaceCurrencyOf, type WorkspaceCurrency } from '@costgoblin/core';
 import type { AppContext } from './context.js';
 import { registerCostHandlers } from './query-costs.js';
 import { registerForecastHandlers } from './query-forecast.js';
-import { registerTrendHandlers } from './query-trends.js';
-import { registerRecommendationHandlers } from './query-recommendations.js';
 import { registerFilterHandlers } from './query-filters.js';
 import { registerCommitmentHandlers } from './query-commitments.js';
 
@@ -26,8 +24,6 @@ export function registerQueryHandlers(app: AppContext): void {
   });
   registerCostHandlers(app);
   registerForecastHandlers(app);
-  registerTrendHandlers(app);
-  registerRecommendationHandlers(app);
   registerFilterHandlers(app);
   registerCommitmentHandlers(app);
 }

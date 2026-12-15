@@ -6,12 +6,14 @@
 export type { McpContext } from './context.js';
 export { defineTool, dateRangeSchema, filtersSchema, formatSchema } from './tools/define-tool.js';
 export type { PluginTool } from './tools/define-tool.js';
-export { truncateFooter, truncateRows } from './formatters/cost.js';
-export type { Cell, Column, StructuredResult, Table } from './formatters/result.js';
+export { formatDollars, truncateFooter, truncateRows } from './formatters/cost.js';
+export type { Cell, Column, MetaField, StructuredResult, Table } from './formatters/result.js';
+export { redactHome, toSingleLine } from './formatters/neutralize.js';
 export {
   buildQueryContextOpts,
   computeDataCoverage,
   emptyRangeResult,
+  lookupDimension,
   resolveEntityName,
   resolveFormat,
   resolveToolDateRange,
@@ -21,5 +23,6 @@ export {
   toFilterMap,
   toNum,
   toStr,
+  toolResult,
   withinLagResult,
 } from './tools/tool-helpers.js';

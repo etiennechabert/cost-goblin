@@ -33,7 +33,7 @@ Covers `packages/core/src/query/`, `packages/core/src/normalize/`, `packages/cor
 - `usage_date` and `usage_hour` come from `CHARGE_PERIOD_START_UTC_SQL` (CLAUDE.md, "UTC"): a raw `::DATE`, `::TIMESTAMP` or date-literal comparison on `ChargePeriodStart` shifts rows across days. Day math in JS is UTC-only.
 - Ranges are inclusive (`BETWEEN`). Compare DATE with DATE: an hourly timestamp compared with a date drops most of the last day.
 - A handler or MCP tool caps its range at `lagDays` before building SQL (CLAUDE.md, "freshness lag"); the SQL builders never apply it. Main-process "now" comes from `IpcContext` or `McpContext`, never `Date`.
-- The trends previous-period window exists three times, in JS and SQL in `packages/core/src/query/builder.ts` and in `packages/desktop/src/main/handlers/query-trends.ts`. Keep them aligned.
+- The trends previous-period window exists three times, in JS and SQL in `packages/core/src/query/builder.ts` and in `packages/plugins/src/trends/main/handlers.ts`. Keep them aligned.
 
 ## Rollups
 

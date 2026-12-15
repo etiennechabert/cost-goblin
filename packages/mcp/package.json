@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./plugin-kit": "./src/plugin-kit.ts"
+    "./plugin-kit": "./src/plugin-kit.ts",
+    "./testing": "./src/__tests__/helpers/testing.ts"
   },
   "scripts": {
     "check": "tsc --noEmit && eslint src/"

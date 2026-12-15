@@ -9,7 +9,7 @@ import type { CostGoblinConfig, DimensionsConfig } from '@costgoblin/core';
 import type { McpContext } from '../context.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';
-import { queryTrends } from '../tools/query-trends.js';
+import { queryTrends } from '@costgoblin/plugins/trends/mcp';
 import { runSql } from '../tools/run-sql.js';
 import { computeDataCoverage } from '../tools/tool-helpers.js';
 import { fetchRows, fetchRowsPrepared } from './helpers/duckdb-rows.js';

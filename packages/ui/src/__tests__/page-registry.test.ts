@@ -6,10 +6,10 @@ import type { PageId } from '../plugins/registry.js';
 import { Baselines } from '../views/baselines.js';
 import { Budgets } from '../views/budgets.js';
 import { Commitments } from '../views/commitments.js';
-import { CostTrends } from '../views/cost-trends.js';
+import { CostTrends } from '@costgoblin/plugins/trends/ui';
 import { ExplorerView } from '../views/explorer.js';
 import { MissingTags } from '@costgoblin/plugins/tags/ui';
-import { Savings } from '../views/savings.js';
+import { Savings } from '@costgoblin/plugins/findings/ui';
 import { WhatChanged } from '../views/what-changed.js';
 
 describe('analysis page registry', () => {

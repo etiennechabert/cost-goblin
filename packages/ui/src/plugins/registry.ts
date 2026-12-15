@@ -4,12 +4,12 @@ import { budgetsPage } from './budgets/page.js';
 import { commitmentsPage } from './commitments/page.js';
 import { digestPage } from './digest/page.js';
 import { explorerPage } from './explorer/page.js';
-import { findingsPage } from './findings/page.js';
+import { findingsPage } from '@costgoblin/plugins/findings/ui';
 import { isPluginOffered, useWorkspaceCapabilities, type CapabilityState } from './capabilities.js';
 import { PageGate } from './page-gate.js';
 import type { PageDefinition, PageShellProps } from './page.js';
 import { tagsPage } from '@costgoblin/plugins/tags/ui';
-import { trendsPage } from './trends/page.js';
+import { trendsPage } from '@costgoblin/plugins/trends/ui';
 
 /** Every analysis page, keyed by its id, in the top bar's order (a string
  *  key keeps the order it is written in). Adding a page is its own
