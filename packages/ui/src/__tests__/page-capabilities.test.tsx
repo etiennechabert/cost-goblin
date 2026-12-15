@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CostGoblinConfig, ProviderConfig } from '@costgoblin/core/browser';
+import { PLUGINS, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
@@ -109,13 +109,15 @@ describe('a page whose plugin is off', () => {
   pinDate('2026-03-20T12:00:00Z');
 
   it('shows the panel that says how to turn it back on, and reads nothing', async () => {
+    // No plugin needs another in the manifest: this one has Budgets need Digest.
     const api = new MockCostApi();
-    api.pluginChoices = { forecast: false };
+    api.pluginRegistry = { ...PLUGINS, budgets: { ...PLUGINS.budgets, dependsOn: ['digest'] } };
+    api.pluginChoices = { digest: false };
     const status = vi.spyOn(api, 'queryBudgetStatus');
     renderPage('budgets', api);
     const panel = await screen.findByRole('region', { name: 'Budgets is not available' });
     expect(panel.textContent).toContain('This plugin is off');
-    expect(panel.textContent).toContain('The Budgets plugin needs Forecast, which is off. Turn it on in Settings › Plugins.');
+    expect(panel.textContent).toContain('The Budgets plugin needs Digest, which is off. Turn it on in Settings › Plugins.');
     expect(status).not.toHaveBeenCalled();
   });
 });

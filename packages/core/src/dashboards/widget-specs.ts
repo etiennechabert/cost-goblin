@@ -1,9 +1,9 @@
 import { baselineWidgetSpec } from '../baseline/widget-spec.js';
-import { burndownWidgetSpec } from '../forecast/widget-spec.js';
 import type { PluginId } from '../plugins/ids.js';
 import type { TopNWidgetType, WidgetSpecOf, WidgetType } from '../types/views.js';
 import type { WidgetSpecDefinition } from './widget-spec.js';
 import { bubbleWidgetSpec } from './widgets/bubble.js';
+import { burndownWidgetSpec } from './widgets/burndown.js';
 import { heatmapWidgetSpec } from './widgets/heatmap.js';
 import { lineWidgetSpec } from './widgets/line.js';
 import { paretoWidgetSpec } from './widgets/pareto.js';

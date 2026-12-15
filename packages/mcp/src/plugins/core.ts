@@ -2,12 +2,13 @@ import { z } from 'zod/v4';
 import { defineTool, dateRangeSchema, filtersSchema, formatSchema, type PluginTool } from '../tools/define-tool.js';
 import { getCostOverview } from '../tools/get-cost-overview.js';
 import { getFilterValues } from '../tools/get-filter-values.js';
+import { getSpendForecast } from '../tools/get-spend-forecast.js';
 import { listDimensions } from '../tools/list-dimensions.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';
 import { queryEntityDetail } from '../tools/query-entity-detail.js';
 
-/** The cost tools every workspace has: the overview, dimensions and their values, breakdowns, daily series and one entity's detail. */
+/** The cost tools every workspace has: the overview, dimensions and their values, breakdowns, daily series, one entity's detail and the spend forecast. */
 export const coreTools: readonly PluginTool[] = [
   defineTool({
     name: 'get_cost_overview',
@@ -73,5 +74,18 @@ export const coreTools: readonly PluginTool[] = [
       format: formatSchema,
     },
     handler: (ctx, guard) => params => guard(() => queryEntityDetail(ctx, params)),
+  }),
+  defineTool({
+    name: 'get_spend_forecast',
+    description: 'Forecast where a period\'s spend will end: spend so far plus the recent daily run rate for the days left, with a likely range. Use it for "where will this month land?" and to compare against a budget. A period that is already over returns its actual total.',
+    inputSchema: {
+      dateRange: z.object({
+        start: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Must be YYYY-MM-DD').describe('First day of the period (YYYY-MM-DD)'),
+        end: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Must be YYYY-MM-DD').describe('Last day of the period (YYYY-MM-DD)'),
+      }).optional().describe('The period to forecast, inclusive, usually one that is still running; omitted, the current calendar month. Unlike the other tools\' ranges it is not cut at the freshness lag: the days without data yet are the ones forecast.'),
+      filters: filtersSchema,
+      format: formatSchema,
+    },
+    handler: (ctx, guard) => params => guard(() => getSpendForecast(ctx, params)),
   }),
 ];

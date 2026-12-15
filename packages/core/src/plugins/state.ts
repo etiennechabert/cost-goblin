@@ -1,6 +1,6 @@
 import { unmetRequirement, type WorkspaceCapabilities } from '../sources/capabilities.js';
 import { PLUGIN_IDS, type PluginId } from './ids.js';
-import { PLUGINS } from './manifest.js';
+import { PLUGINS, type PluginManifest, type PluginRegistry } from './manifest.js';
 
 /** What the user chose for each plugin, as plugins.yaml stores it. A plugin
  *  it doesn't name takes its default. */
@@ -21,26 +21,26 @@ export type PluginStatuses = { readonly [K in PluginId]: PluginStatus };
 
 /** Each plugin's status, from the user's choices and what the workspace's
  *  source provides. A plugin's dependencies come before it in `PLUGIN_IDS`
- *  (a test pins it), so one pass settles them first. */
-export function resolvePluginStatuses(choices: PluginChoices, capabilities: WorkspaceCapabilities): PluginStatuses {
+ *  (a test pins it), so one pass settles them first. `registry` is the
+ *  manifest; a test passes another to try a dependency no plugin has. */
+export function resolvePluginStatuses(choices: PluginChoices, capabilities: WorkspaceCapabilities, registry: PluginRegistry = PLUGINS): PluginStatuses {
   const statuses = new Map<PluginId, PluginStatus>();
   for (const id of PLUGIN_IDS) {
-    statuses.set(id, statusOf(id, choices, capabilities, statuses));
+    statuses.set(id, statusOf(registry[id], choices, capabilities, statuses));
   }
   return mapIds(id => statuses.get(id) ?? { status: 'off' });
 }
 
 function statusOf(
-  id: PluginId,
+  plugin: PluginManifest,
   choices: PluginChoices,
   capabilities: WorkspaceCapabilities,
   settled: ReadonlyMap<PluginId, PluginStatus>,
 ): PluginStatus {
-  const plugin = PLUGINS[id];
   const reason = unmetRequirement(plugin.requires, capabilities);
   if (reason !== null) return { status: 'unavailable', reason };
   if (plugin.alwaysOn === true) return { status: 'on', locked: true };
-  if (!(choices[id] ?? plugin.defaultOn)) return { status: 'off' };
+  if (!(choices[plugin.id] ?? plugin.defaultOn)) return { status: 'off' };
   const missing = (plugin.dependsOn ?? []).find(dep => settled.get(dep)?.status !== 'on');
   return missing === undefined ? { status: 'on', locked: false } : { status: 'blocked', by: missing };
 }
@@ -51,7 +51,6 @@ function mapIds<T>(f: (id: PluginId) => T): { readonly [K in PluginId]: T } {
     explorer: f('explorer'),
     trends: f('trends'),
     digest: f('digest'),
-    forecast: f('forecast'),
     budgets: f('budgets'),
     baselines: f('baselines'),
     tags: f('tags'),
@@ -83,8 +82,9 @@ export function pluginSwitchRefusal(id: PluginId, on: boolean, capabilities: Wor
 /** The choices after the user turns `id` on or off. Turning a plugin on turns
  *  on the plugins it needs, so it doesn't come up blocked. Turning one off
  *  leaves the plugins that need it as chosen: they show as blocked, and come
- *  back when it is turned on again. */
-export function withPluginChoice(choices: PluginChoices, id: PluginId, on: boolean): PluginChoices {
+ *  back when it is turned on again. `registry` is the manifest, as for
+ *  `resolvePluginStatuses`. */
+export function withPluginChoice(choices: PluginChoices, id: PluginId, on: boolean, registry: PluginRegistry = PLUGINS): PluginChoices {
   const next = new Map<PluginId, boolean>();
   for (const other of PLUGIN_IDS) {
     const chosen = choices[other];
@@ -95,13 +95,13 @@ export function withPluginChoice(choices: PluginChoices, id: PluginId, on: boole
     // Every plugin it needs, directly or through another: a dependency
     // already chosen on may itself need one that is off.
     const seen = new Set<PluginId>([id]);
-    const pending = [...(PLUGINS[id].dependsOn ?? [])];
+    const pending = [...(registry[id].dependsOn ?? [])];
     for (let dep = pending.pop(); dep !== undefined; dep = pending.pop()) {
       // One that is always on is on whatever it depends on.
-      if (seen.has(dep) || PLUGINS[dep].alwaysOn === true) continue;
+      if (seen.has(dep) || registry[dep].alwaysOn === true) continue;
       seen.add(dep);
       next.set(dep, true);
-      pending.push(...(PLUGINS[dep].dependsOn ?? []));
+      pending.push(...(registry[dep].dependsOn ?? []));
     }
   }
   return Object.fromEntries(PLUGIN_IDS.flatMap(p => {

@@ -26,7 +26,6 @@ import { registerDigestHandlers } from '@costgoblin/plugins/digest/main';
 import { registerExplorerHandlers } from '@costgoblin/plugins/explorer/main';
 import { registerCommitmentHandlers } from '@costgoblin/plugins/commitments/main';
 import { registerViewsHandlers } from '@costgoblin/plugins/dashboards/main';
-import { registerForecastHandlers } from '@costgoblin/plugins/forecast/main';
 import { registerBudgetsHandlers } from '@costgoblin/plugins/budgets/main';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
@@ -63,7 +62,6 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerExplorerHandlers,
   registerCommitmentHandlers,
   registerViewsHandlers,
-  registerForecastHandlers,
   registerBudgetsHandlers,
 ];
 

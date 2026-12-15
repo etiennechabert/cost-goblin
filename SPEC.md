@@ -90,9 +90,8 @@ costgoblin/
         explorer/        # api.ts, ui/, main/, mcp/
         commitments/     # api.ts, ui/, main/
         ai-assistant/    # api.ts, ui/, mcp/ (the server and its toggle stay in desktop)
-        dashboards/      # api.ts, ui/, main/ (widget specs stay in core, the widget contract in ui)
-        forecast/        # api.ts, ui/, main/, mcp/ (the forecast maths stay in core)
-        budgets/         # api.ts, ui/, main/, mcp/ (uses Forecast's widget and daily totals)
+        dashboards/      # api.ts, ui/, main/ (widget specs stay in core, the widget contract in ui; holds the burndown widget)
+        budgets/         # api.ts, ui/, main/, mcp/ (uses Dashboards' burndown widget and the app's forecast)
     web-backend/         # (Maybe Later) Express/Fastify server — imports @costgoblin/core
 ```
 
@@ -940,7 +939,7 @@ Where a period's spend will end, from what it has cost so far.
 - The burndown widget (Spend pacing dashboard), for any range that ends in the future. With "This month", "This quarter" or "This year" picked, the chart runs to the period's last day, draws the forecast and its range from the newest data day, and compares with the previous month, quarter or year. A custom range may end on any later day (pick the start, then the end; only a dashboard with a burndown offers such an end): the chart runs to that day and compares with as many days just before the range. The date picker reports which period was picked: the range the queries read stops at the newest data day and does not say (in February, This quarter and This year are the same days). "Last month" is paced the same way while its last days are still within the freshness lag. Its header reads "Projected $12.4k · likely $11.8k to $13.1k": the range is written out because the band on the chart is only as tall as the days left, a few pixels on an axis that a quarter or a costly previous period stretches. Its optional budget is a dashed line, and the chart reads against it on its own: the zone above the line is tinted, and what is drawn above it changes color. Nothing above the line is a period on track. An amber part of the range is a period at risk: the forecast fits, the high end of its range does not, and the header says "$250.00 under, up to $840.00 over". A red projection, or a red line of spend, is over. A period that is over shows its total.
 - The MCP tool `get_spend_forecast` (default: the month today is in, forecast from the days before it while none of its own is readable yet; takes filters).
 
-One implementation serves both: `forecastPeriod` / `computeForecast` in `packages/core/src/forecast/`, behind `CostApi.queryForecast`.
+One implementation serves both: `forecastPeriod` / `computeForecast` in `packages/core/src/forecast/`, behind `CostApi.queryForecast`. The forecast is the app's own, not a plugin: the burndown is a Dashboards widget, `query:forecast` is a core channel (`packages/core/src/api/forecast.ts`, handled in `packages/desktop/src/main/handlers/query-forecast.ts`), and `get_spend_forecast` is one of the AI assistant's core tools. Budgets draws the burndown and reads the same daily totals; the Digest's running period uses the same maths.
 
 #### Feature: Budgets (MVP)
 
