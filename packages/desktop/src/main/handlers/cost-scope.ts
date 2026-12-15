@@ -1,5 +1,4 @@
 import { ipcMain, shell } from 'electron';
-import { writeFile } from 'node:fs/promises';
 import { stringify } from 'yaml';
 import {
   DEFAULT_LAG_DAYS,
@@ -34,6 +33,7 @@ import { loadOrSeedCostScope } from './cost-scope-load.js';
 import { isAbsentForAllProviders } from './dimensions-merge.js';
 import { tagSelectItems, tagValuesById, toNum } from './query-utils.js';
 import { capPreviewWindow, costScopePreviewWindow } from './query-windows.js';
+import { replaceFile } from '../atomic-file.js';
 
 const SAMPLE_ROW_LIMIT = 500;
 
@@ -117,7 +117,7 @@ export function registerCostScopeHandlers(app: AppContext): void {
       .then(c => c.providers.map(p => p.type))
       .catch((): ProviderType[] => []);
     assertRuleDimensionsExist(validated, dimensions, providerTypes);
-    await writeFile(ctx.costScopePath, stringify(costScopeToYaml(validated)));
+    await replaceFile(ctx.costScopePath, stringify(costScopeToYaml(validated)), { inPlaceFallback: false });
     invalidateCostScope();
   });
 

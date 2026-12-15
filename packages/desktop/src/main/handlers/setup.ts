@@ -31,6 +31,8 @@ import { confirmAndFileBackfillCase } from '../aws-support.js';
 import type { ConfirmFiling } from '../aws-support.js';
 import type { AppContext } from './context.js';
 import { DEFAULT_BUILT_INS } from './dimensions-merge.js';
+import { replaceFile } from '../atomic-file.js';
+import { errnoCode } from '../fs-errors.js';
 
 /** Ceiling on `gcloud projects list`. The CLI can sit on a re-auth prompt it
  *  will never receive input for (stdin is ignored here), and an unbounded wait
@@ -389,7 +391,7 @@ export function registerSetupHandlers(app: AppContext): void {
     const impersonateServiceAccount = wizardWriteReader(wizardConfig.impersonateServiceAccount);
     const costgoblinYaml = upsertWizardProvider(existing, { ...wizardConfig, impersonateServiceAccount });
 
-    await fs.writeFile(ctx.configPath, stringify(costgoblinYaml), 'utf-8');
+    await replaceFile(ctx.configPath, stringify(costgoblinYaml), { inPlaceFallback: false });
 
     // Only (re)write dimensions.yaml when the wizard actually collected tag
     // choices or no file exists yet (true first run). A re-run that skipped
@@ -397,7 +399,7 @@ export function registerSetupHandlers(app: AppContext): void {
     // user's curated dimensions with the defaults.
     const dimensionsExist = await fs.access(ctx.dimensionsPath).then(() => true, () => false);
     if (!dimensionsExist || wizardConfig.tags !== undefined) {
-      await fs.writeFile(ctx.dimensionsPath, stringify(dimensionsConfigToYaml(dimensions)), 'utf-8');
+      await replaceFile(ctx.dimensionsPath, stringify(dimensionsConfigToYaml(dimensions)), { inPlaceFallback: false });
     }
 
     invalidateConfig();
@@ -418,12 +420,14 @@ export function registerSetupHandlers(app: AppContext): void {
     const configTemplate = buildConfigTemplate(templateType);
     const dimensionsTemplate = buildDimensionsTemplate(templateType);
 
-    try { await fs.access(ctx.configPath); } catch {
-      await fs.writeFile(ctx.configPath, configTemplate, 'utf-8');
-    }
-    try { await fs.access(ctx.dimensionsPath); } catch {
-      await fs.writeFile(ctx.dimensionsPath, dimensionsTemplate, 'utf-8');
-    }
+    // Each template only where no file is: 'wx' fails on one that exists,
+    // which is then kept as it is.
+    const writeIfAbsent = (filePath: string, contents: string): Promise<void> =>
+      fs.writeFile(filePath, contents, { encoding: 'utf-8', flag: 'wx' }).catch((err: unknown) => {
+        if (errnoCode(err) !== 'EEXIST') throw err;
+      });
+    await writeIfAbsent(ctx.configPath, configTemplate);
+    await writeIfAbsent(ctx.dimensionsPath, dimensionsTemplate);
 
     await shell.openPath(configDir);
     logger.info('Scaffolded template config files');

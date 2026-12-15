@@ -7,6 +7,7 @@ import { DEFAULT_BUILT_INS } from './dimensions-merge.js';
 import { applyNormalizeAndStrip, mergeValuesByLabel, NO_STRIP_ISSUES, parsePreviewStripPatterns, type ValueCostPair } from './dimensions-preview.js';
 import { rawGlobLiteral, toNum, toStr } from './query-utils.js';
 import { tagDiscoverySince } from './query-windows.js';
+import { replaceFile } from '../atomic-file.js';
 
 /** The Region editor's preview with friendly names on: each code under its
  *  SSM long name (codes the snapshot doesn't name stay raw), merging values
@@ -230,8 +231,7 @@ export function registerDimensionsHandlers(app: AppContext): void {
 
   async function writeDimensionsConfig(config: DimensionsConfig): Promise<void> {
     const yaml = await import('yaml');
-    const fs = await import('node:fs/promises');
-    await fs.writeFile(ctx.dimensionsPath, yaml.stringify(dimensionsConfigToYaml(config)));
+    await replaceFile(ctx.dimensionsPath, yaml.stringify(dimensionsConfigToYaml(config)), { inPlaceFallback: false });
     invalidateDimensions();
   }
 
