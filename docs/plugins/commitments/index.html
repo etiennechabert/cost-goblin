@@ -40,10 +40,10 @@
   <main class="container">
     <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/plugins/">Plugins</a></li><li><span aria-current="page">Commitments</span></li></ol></nav>
     <header class="plugin-hero">
-      <div class="section-label tone-vendors">Commitments plugin &middot; AWS, Azure and other FOCUS files</div>
+      <div class="section-label tone-source-aws">Commitments plugin &middot; AWS only</div>
       <h1>Are your reservations and savings plans paying off?</h1>
       <p class="lede">Commitments shows how what you have already bought performs: coverage, utilization, unused commitment and the effective savings rate over any date range, split by service, account or tag, and a detail view for each reservation and savings plan.</p>
-      <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-missing"><span class="visually-hidden">Not on </span>Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+      <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-missing"><span class="visually-hidden">Not on </span>Google Cloud</span><span class="chip chip-missing"><span class="visually-hidden">Not on </span>FOCUS 1.2 files</span></div>
       <div class="cta-row">
         <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
       </div>
@@ -66,7 +66,7 @@
         <h2>How it works</h2>
         <p>Coverage counts only the on-demand usage a commitment could have covered: usage of the same service, operation and pricing unit as usage one did cover in the range. Usage no commitment could ever apply to does not drag the figure down.</p>
         <p>AWS bills a commitment&rsquo;s unused cost as one line per billing period, which in a running month also holds the days not billed yet. CostGoblin spreads that line over its charge period and stops at the last full day of usage, so unused commitment for a week means that week.</p>
-        <p>It needs billing files whose usage rows name the commitment that priced them: AWS FOCUS exports do, and so can other FOCUS&nbsp;1.2 files. Google Cloud bills committed use discounts as credits rather than commitment lines, so a Google Cloud workspace doesn&rsquo;t offer this plugin yet.</p>
+        <p>It reads AWS savings plans and reservations only, because each cloud prices commitments by its own rules. Google Cloud bills committed use discounts as credits, and Azure reservations work differently again, so those workspaces don&rsquo;t offer this plugin.</p>
       </section>
 
       <section>
@@ -81,9 +81,9 @@
               <th scope="row">Google Cloud</th>
               <td>Not available. Google Cloud reports committed use discounts as credits rather than commitment lines, so this page does not count them yet.</td>
             </tr>
-            <tr>
+            <tr class="is-missing">
               <th scope="row">FOCUS 1.2 files<span class="source-note">Azure, or any other vendor&rsquo;s export</span></th>
-              <td>Available</td>
+              <td>Not available. Commitments reads AWS savings plan and reservation lines only.</td>
             </tr>
           </tbody>
         </table>

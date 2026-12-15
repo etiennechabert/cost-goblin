@@ -231,7 +231,7 @@ export const PLUGIN_PAGES = {
     how: [
       'Coverage counts only the on-demand usage a commitment could have covered: usage of the same service, operation and pricing unit as usage one did cover in the range. Usage no commitment could ever apply to does not drag the figure down.',
       'AWS bills a commitment&rsquo;s unused cost as one line per billing period, which in a running month also holds the days not billed yet. CostGoblin spreads that line over its charge period and stops at the last full day of usage, so unused commitment for a week means that week.',
-      'It needs billing files whose usage rows name the commitment that priced them: AWS FOCUS exports do, and so can other FOCUS&nbsp;1.2 files. Google Cloud bills committed use discounts as credits rather than commitment lines, so a Google Cloud workspace doesn&rsquo;t offer this plugin yet.',
+      'It reads AWS savings plans and reservations only, because each cloud prices commitments by its own rules. Google Cloud bills committed use discounts as credits, and Azure reservations work differently again, so those workspaces don&rsquo;t offer this plugin.',
     ],
     tools: [],
     related: ['findings', 'budgets', 'explorer'],
