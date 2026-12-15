@@ -135,9 +135,11 @@ describe('costgoblin.com plugin pages', () => {
   it('are in the sitemap and linked from the home page', () => {
     const sitemap = readFileSync(join(docs, 'sitemap.xml'), 'utf-8');
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    for (const file of rendered.keys()) {
-      expect(locs, file).toContain(`https://costgoblin.com/${file.replace(/index\.html$/, '')}`);
-    }
+    // Both ways: the generator deletes the page of a plugin that left the
+    // manifest, and the sitemap must not keep sending crawlers to it.
+    const pluginLocs = locs.filter((loc) => loc.startsWith('https://costgoblin.com/plugins/'));
+    const pageUrls = [...rendered.keys()].map((file) => `https://costgoblin.com/${file.replace(/index\.html$/, '')}`);
+    expect(pluginLocs.sort()).toEqual(pageUrls.sort());
     for (const id of PLUGIN_IDS) {
       expect(homepage.querySelector(`.pgrid-card[data-preview="${id}"]`)?.getAttribute('href'), id).toBe(`/plugins/${id}/`);
     }

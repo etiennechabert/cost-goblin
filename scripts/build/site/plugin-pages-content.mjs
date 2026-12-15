@@ -1,7 +1,7 @@
 // The words of costgoblin.com's plugin pages (docs/plugins/), one entry per
 // plugin of packages/core/src/plugins/manifest.ts. The manifest gives each
-// page its name, its one-line description, its default, what it needs and
-// which billing sources can feed it; this file gives what a reader searching
+// page its name, its default, what it needs and which billing sources can
+// feed it; this file gives what a reader searching
 // for the problem needs to read. plugin-pages.mjs renders both, and
 // scripts/ci/site-plugin-pages.test.mjs fails when a plugin has no entry here,
 // when an entry's AI tools aren't the ones its plugin registers, or when it

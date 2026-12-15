@@ -769,8 +769,8 @@
     }
 
     /* --- PERMALINKS ---
-       The "#" after a section label, a feature label, a setup guide's title
-       or one of its steps links to that spot. It shows while the heading is
+       The "#" after a section label, a setup guide's title or one of its
+       steps links to that spot. It shows while the heading is
        hovered or the link has keyboard focus (faintly, always, on touch
        screens), and a click copies the link (see the script). Steps and guide
        titles keep it beside the heading rather than inside, so it stays out
@@ -858,6 +858,7 @@
     }
 
     .pgrid {
+      position: relative;
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
       gap: 36px;
@@ -884,7 +885,6 @@
 
     /* One row per card: the name, its one-line pitch, and a chip at the end. */
     .pgrid-card {
-      position: relative;
       display: grid;
       grid-template-columns: 104px minmax(0, 1fr) auto;
       align-items: baseline;
@@ -904,7 +904,10 @@
     }
     .pgrid-card:focus-visible { outline: 1px solid var(--emerald); outline-offset: 2px; }
     .pgrid-card.is-active .pgrid-name { color: var(--emerald); }
-    /* An old #feature-… link lands on its card, below the fixed nav. */
+    /* An old #feature-… link lands below the fixed nav: on the grid's top
+       while the preview shows beside the cards, so the preview of a card low
+       in the list isn't scrolled away above it, and on its own card where
+       the list stands alone (see the max-width: 1000px rules). */
     .pgrid-anchor { position: absolute; top: 0; left: 0; }
     .pgrid-name { font-size: 14px; font-weight: 600; transition: color 0.2s ease; }
     .pgrid-headline { font-size: 13px; line-height: 1.4; color: var(--text-dim); }
@@ -947,6 +950,9 @@
     }
     .pgrid-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
     .pgrid-frame svg { display: block; width: 100%; height: 100%; }
+    /* The terminal is text: its frame grows to fit the lines rather than cut
+       the last ones off when a narrow column makes them wrap. */
+    .pgrid-frame:has(> .showcase-terminal) { aspect-ratio: auto; }
     .pgrid-frame .showcase-terminal { height: 100%; border: 0; border-radius: 0; box-shadow: none; }
     .pgrid-shot figcaption { margin-top: 16px; font-size: 14.5px; line-height: 1.55; color: var(--text-dim); }
     .pgrid-shot figcaption strong { color: var(--text); font-weight: 600; }
@@ -964,6 +970,7 @@
     @media (max-width: 1000px) {
       .pgrid { grid-template-columns: 1fr; }
       .pgrid-preview { display: none; }
+      .pgrid-card { position: relative; }
     }
 
     @media (max-width: 560px) {
@@ -3030,6 +3037,10 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
       let hoverTimer = null;
       for (const card of cards) {
         card.addEventListener('mouseenter', () => {
+          // A touch screen fires mouseenter for a tap, and a preview the tap
+          // reveals makes iOS take it for a hover: the card would need a
+          // second tap to open. There a tap just opens the card.
+          if (window.matchMedia?.('(hover: none)').matches) return;
           clearTimeout(hoverTimer);
           hoverTimer = setTimeout(() => show(card.dataset.preview), HOVER_DELAY);
         });

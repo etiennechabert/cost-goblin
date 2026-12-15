@@ -2,10 +2,10 @@
 // docs/plugins/<id>/index.html per plugin of the app's manifest. It also
 // writes the home page's plugin grid, between the plugin-grid markers of
 // docs/index.html. Each page's
-// name, one-line description, default, dependencies and billing sources come
-// from packages/core (the manifest and the source capabilities, with the
-// app's own reason for a source that can't feed it); the rest of its words
-// come from plugin-pages-content.mjs.
+// name, default, dependencies and billing sources come from packages/core
+// (the manifest and the source capabilities, with the app's own reason for a
+// source that can't feed it); the rest of its words come from
+// plugin-pages-content.mjs.
 //
 //   npx tsx scripts/build/site/plugin-pages.mjs
 //
@@ -26,6 +26,8 @@ const REPO = 'https://github.com/etiennechabert/cost-goblin';
 /** The billing sources, as the site names them, in the order it lists them. */
 const SOURCE_NAMES = { aws: 'AWS', gcp: 'Google Cloud', focus: 'FOCUS 1.2 files' };
 const SOURCE_NOTES = { focus: 'Azure, or any other vendor&rsquo;s export' };
+/** The billing sources as the home grid's group labels name them. */
+const GROUP_SOURCE_NAMES = { aws: 'AWS', gcp: 'Google Cloud', focus: 'Azure and other FOCUS files' };
 
 /** Escapes text for HTML. The content file's strings are HTML already. */
 function text(value) {
@@ -47,6 +49,7 @@ function sourceTypes() {
   const order = Object.keys(SOURCE_NAMES);
   for (const type of types) {
     if (!order.includes(type)) throw new Error(`plugin-pages.mjs has no name for the source type '${type}': add it to SOURCE_NAMES`);
+    if (GROUP_SOURCE_NAMES[type] === undefined) throw new Error(`plugin-pages.mjs has no group label for the source type '${type}': add it to GROUP_SOURCE_NAMES`);
   }
   return order.filter((type) => types.includes(type));
 }
@@ -290,9 +293,17 @@ ${FOOTER}`;
 function renderIndexPage() {
   const path = '/plugins/';
   const breadcrumb = [{ name: 'Home', path: '/' }, { name: 'Plugins', path }];
+  // Written out to read as a sentence, so a plugin the manifest adds or
+  // renames has to be named here by hand.
+  const description = 'Every CostGoblin analysis page is a plugin: dashboards, explorer, trends, digest, forecast, budgets, baselines, tags, commitments, findings and an AI assistant.';
+  for (const id of PLUGIN_IDS) {
+    if (!description.toLowerCase().includes(PLUGINS[id].label.toLowerCase())) {
+      throw new Error(`The plugins index's description doesn't name '${PLUGINS[id].label}': update renderIndexPage()`);
+    }
+  }
   let html = head({
     title: 'Plugins: the parts of CostGoblin, one switch each | CostGoblin',
-    description: 'Every CostGoblin analysis page is a plugin: dashboards, explorer, trends, digest, forecast, budgets, baselines, tags, commitments, findings and an AI assistant.',
+    description,
     path,
     image: 'og-image.png',
     imageAlt: 'CostGoblin&rsquo;s cost overview dashboard: daily spend by service, with account, region and service breakdowns',
@@ -331,9 +342,6 @@ ${FOOTER}`;
 
 const GRID_START = '<!-- plugin-grid:start -->';
 const GRID_END = '<!-- plugin-grid:end -->';
-
-/** The billing sources as the home grid's group labels name them. */
-const GROUP_SOURCE_NAMES = { aws: 'AWS', gcp: 'Google Cloud', focus: 'Azure and other FOCUS files' };
 
 /** The group a plugin's card goes in: the billing sources that can feed it. */
 function sourceGroup(plugin) {
