@@ -65,13 +65,15 @@ code { font-family: var(--font-mono); font-size: 0.9em; color: var(--text); }
   border: 0;
 }
 
-/* --- Nav --- */
+/* --- Nav ---
+   The home page's nav (docs/index.html), copied: the same links in the same
+   order and the same look on every page of the site. */
 .site-nav {
   position: sticky;
   top: 0;
   z-index: 100;
   padding: 16px 24px;
-  background: rgba(5, 5, 5, 0.85);
+  background: rgba(5, 5, 5, 0.8);
   backdrop-filter: blur(20px);
   border-bottom: 1px solid var(--border);
 }
@@ -81,35 +83,60 @@ code { font-family: var(--font-mono); font-size: 0.9em; color: var(--text); }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
 }
 .nav-logo {
   font-family: var(--font-mono);
+  font-size: 14px;
   font-weight: 500;
-  font-size: 15px;
   color: var(--emerald);
-  text-decoration: none;
   letter-spacing: 0.05em;
+  text-decoration: none;
 }
-.nav-links { display: flex; align-items: center; gap: 24px; }
+.nav-links { display: flex; gap: 22px; align-items: center; }
 .nav-links a {
+  position: relative;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
   color: var(--text-dim);
   text-decoration: none;
-  letter-spacing: 0.03em;
+  padding: 4px 0;
   transition: color 0.2s;
 }
-.nav-links a:hover, .nav-links a[aria-current="page"] { color: var(--emerald); }
+.nav-links a:not(.gh-star)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  height: 1px;
+  width: 0;
+  background: var(--emerald);
+  box-shadow: 0 0 8px var(--emerald-glow-strong);
+  transition: width 0.25s ease;
+}
+.nav-links a:hover { color: var(--text); }
+.nav-links a:hover:not(.gh-star)::before { width: 100%; }
+.nav-links a.is-active { color: var(--emerald); }
+.nav-links a.is-active::before { width: 100%; }
 .gh-star {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-dim);
+  text-decoration: none;
+  transition: all 0.2s;
 }
-.gh-star svg { width: 14px; height: 14px; }
+.gh-star:hover {
+  border-color: var(--emerald);
+  color: var(--emerald);
+  background: rgba(16, 185, 129, 0.15);
+}
+.gh-star svg { width: 16px; height: 16px; }
 
 /* --- Breadcrumb --- */
 .crumbs { margin: 40px 0 0; }
@@ -296,14 +323,20 @@ footer a:hover { color: var(--emerald); }
 
 a:focus-visible { outline: 1px solid var(--emerald); outline-offset: 3px; border-radius: 4px; }
 
+@media (max-width: 768px) {
+  .nav-links { gap: 14px; }
+  .nav-links a { font-size: 12px; }
+  .nav-links a[href="/#why"],
+  .nav-links a[href="/#showcase"],
+  .nav-links a[href="/plugins/"],
+  .nav-links a[href="/#roadmap"] { display: none; }
+}
+
 @media (max-width: 900px) {
   .plugin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
-  .nav-links { gap: 14px; }
-  .nav-links a { font-size: 12px; }
-  .nav-links .nav-wide { display: none; }
   .plugin-grid { grid-template-columns: 1fr; }
   .lede { font-size: 16.5px; }
   .closing-cta { padding: 28px 22px; }

@@ -90,6 +90,13 @@ describe('costgoblin.com plugin pages', () => {
     }
   });
 
+  it('carry the home page\'s nav: the same links, in the same order', () => {
+    const labels = (document) => [...document.querySelectorAll('nav .nav-links a')].map((a) => a.textContent.trim());
+    const home = labels(homepage);
+    expect(home.length).toBeGreaterThan(0);
+    for (const { file, document } of pages) expect(labels(document), file).toEqual(home);
+  });
+
   it('link only to pages, files and anchors that exist', () => {
     for (const { file, document } of pages) {
       const links = [...document.querySelectorAll('a[href^="/"], link[href^="/"], img[src^="/"]')]

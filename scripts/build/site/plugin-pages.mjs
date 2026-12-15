@@ -98,10 +98,12 @@ function head({ title, description, path, image, imageAlt, breadcrumb }) {
     <div class="inner">
       <a href="/" class="nav-logo">CostGoblin</a>
       <div class="nav-links">
-        <a href="/plugins/"${path === '/plugins/' ? ' aria-current="page"' : ''}>Plugins</a>
-        <a href="/#showcase" class="nav-wide">Features</a>
+        <a href="/#why">Why</a>
+        <a href="/#showcase">Features</a>
+        <a href="/plugins/"${path === '/plugins/' ? ' aria-current="page"' : ''}${path.startsWith('/plugins/') ? ' class="is-active"' : ''}>Plugins</a>
         <a href="/#download">Download</a>
-        <a href="/#get-started" class="nav-wide">Setup</a>
+        <a href="/#get-started">Setup</a>
+        <a href="/#roadmap">Roadmap</a>
         <a href="${REPO}" target="_blank" rel="noopener" class="gh-star">${STAR_ICON} Star</a>
       </div>
     </div>
