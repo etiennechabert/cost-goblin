@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PLUGIN_IDS, PLUGINS, resolvePluginStatuses, SOURCE_CAPABILITIES, workspaceCapabilities } from '../../packages/core/src/browser.ts';
+import { PLUGIN_IDS, PLUGINS, resolvePluginStatuses, SOURCE_CAPABILITIES, withPluginChoice, workspaceCapabilities } from '../../packages/core/src/browser.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const SITE = 'https://costgoblin.com/';
@@ -502,5 +502,19 @@ describe('costgoblin.com plugins demo matches the app', () => {
     switchOf(document, 'forecast').click();
     switchOf(document, 'budgets').click();
     expectRowsToMatch(document, 'aws', { forecast: true, 'ai-assistant': true, budgets: true });
+  });
+
+  it('turns on what a plugin needs when it is turned on, as the app does', () => {
+    const { document } = loadPage();
+    switchOf(document, 'forecast').click();
+    switchOf(document, 'budgets').click();
+    const bothOff = { forecast: false, budgets: false };
+    expectRowsToMatch(document, 'aws', bothOff);
+
+    // Budgets back on brings Forecast with it, rather than coming up blocked.
+    switchOf(document, 'budgets').click();
+    expectRowsToMatch(document, 'aws', withPluginChoice(bothOff, 'budgets', true));
+    expect(rowOf(document, 'forecast').dataset.status).toBe('on');
+    expect(rowOf(document, 'budgets').dataset.status).toBe('on');
   });
 });

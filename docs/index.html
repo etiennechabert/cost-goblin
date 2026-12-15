@@ -1085,8 +1085,9 @@
     /* --- PLUGINS ---
        The app's Settings › Plugins, drawn in the site's own style: pick a
        billing source and the plugins it can't feed grey out with the reason
-       the app gives; flip a switch and its dependants follow. The rows and
-       their reasons mirror packages/core/src/plugins/manifest.ts. */
+       the app gives; flip a switch and its dependants follow. The rows mirror
+       packages/core/src/plugins/manifest.ts, and the reasons the requirements
+       in packages/core/src/commitments/ and savings/. */
     .plugins {
       padding: 100px 24px;
       border-top: 1px solid var(--border);
@@ -2692,7 +2693,7 @@
         <div class="slide-badge slide-badge--new">New in v0.11</div>
         <div class="section-label">Plugins<a class="anchor-link" href="#plugins" aria-label="Copy link to the Plugins section"></a></div>
         <h2 class="section-title">Keep the pages you use.<br>Switch off the rest.</h2>
-        <p class="plugins-intro">Every page in CostGoblin is a plugin: Explorer, Trends, Digest, Forecast, Budgets, Commitments and the rest. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and the app shows only what you leave on. Try it here: pick a billing source and flip a few switches.</p>
+        <p class="plugins-intro">Every analysis page in CostGoblin is a plugin: Explorer, Trends, Digest, Forecast, Budgets, Commitments and the rest. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and the app shows only what you leave on. Try it here: pick a billing source and flip a few switches.</p>
       </div>
 
       <div class="plugins-layout" data-animate>
@@ -2711,7 +2712,7 @@
           </li>
           <li>
             <h3>One folder each, in the open</h3>
-            <p>In the <a href="https://github.com/etiennechabert/cost-goblin/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, every plugin lives in its own folder under <code>packages/plugins</code>, with its pages, its queries and its AI tools side by side. To see how a feature works, you read one folder.</p>
+            <p>In the <a href="https://github.com/etiennechabert/cost-goblin/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, every plugin has its own folder under <code>packages/plugins</code>, so you can see at a glance what each one adds to the app.</p>
           </li>
         </ul>
 
@@ -3710,7 +3711,8 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
     // a plugin whose requirement the source doesn't provide is unavailable,
     // with the app's reason; Dashboards is always on; a plugin is otherwise on
     // or off as the reader leaves it, starting from its default, and one whose
-    // dependency is off stays switched on but blocked.
+    // dependency is off stays switched on but blocked. Turning a plugin on
+    // turns on the plugins it needs, as withPluginChoice does in the app.
     (function () {
       const demo = document.getElementById('plugins-demo');
       if (!demo) return;
@@ -3732,6 +3734,10 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
       const rows = [...demo.querySelectorAll('.plugin-row')];
       const choices = {};
       let source = 'aws';
+      // data-depends and data-requires hold space-separated lists, like the
+      // manifest's dependsOn and requires.capabilities.
+      const listOf = (value) => (value ?? '').split(' ').filter(Boolean);
+      const rowById = (id) => demo.querySelector(`.plugin-row[data-plugin="${id}"]`);
 
       function render() {
         const statuses = {};
@@ -3742,19 +3748,20 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
           const requires = row.dataset.requires;
           let status;
           let line = '';
-          if (requires && !provides[source].includes(requires)) {
+          const lacking = listOf(requires).find((capability) => !provides[source].includes(capability));
+          if (lacking !== undefined) {
             status = 'unavailable';
-            line = reasons[requires](source);
+            line = reasons[lacking](source);
           } else if (row.hasAttribute('data-locked')) {
             status = 'on';
             line = 'Always on.';
           } else if (!(choices[id] ?? row.dataset.default === 'on')) {
             status = 'off';
           } else {
-            const dependency = row.dataset.depends;
-            if (dependency && statuses[dependency] !== 'on') {
+            const missing = listOf(row.dataset.depends).find((dependency) => statuses[dependency] !== 'on');
+            if (missing !== undefined) {
               status = 'blocked';
-              const label = demo.querySelector(`[data-plugin="${dependency}"] .plugin-name`).textContent;
+              const label = rowById(missing).querySelector('.plugin-name').textContent;
               line = `Needs ${label}, which is off. Turn it on to use this plugin.`;
             } else {
               status = 'on';
@@ -3779,7 +3786,21 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
       for (const row of rows) {
         const toggle = row.querySelector('.plugin-switch');
         toggle.addEventListener('click', () => {
-          choices[row.dataset.plugin] = toggle.getAttribute('aria-checked') !== 'true';
+          const on = toggle.getAttribute('aria-checked') !== 'true';
+          choices[row.dataset.plugin] = on;
+          if (on) {
+            // Every plugin it needs, directly or through another, so it
+            // doesn't come up blocked. One that is always on needs nothing.
+            const seen = new Set([row.dataset.plugin]);
+            const pending = listOf(row.dataset.depends);
+            for (let dependency = pending.pop(); dependency !== undefined; dependency = pending.pop()) {
+              const needed = rowById(dependency);
+              if (seen.has(dependency) || needed.hasAttribute('data-locked')) continue;
+              seen.add(dependency);
+              choices[dependency] = true;
+              pending.push(...listOf(needed.dataset.depends));
+            }
+          }
           render();
         });
       }
