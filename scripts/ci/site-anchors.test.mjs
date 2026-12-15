@@ -133,6 +133,9 @@ function loadPage(url = SITE) {
   const scrolledTo = [];
   const focused = [];
   const copied = [];
+  const observers = [];
+  /** The intervals running, by id: the delay each was set with. */
+  const intervals = new Map();
   const dom = new JSDOM(html, {
     url,
     runScripts: 'dangerously',
@@ -150,10 +153,25 @@ function loadPage(url = SITE) {
       window.IntersectionObserver = class {
         constructor(callback) {
           this.callback = callback;
+          this.targets = [];
+          observers.push(this);
         }
-        observe() {}
+        observe(target) {
+          this.targets.push(target);
+        }
         unobserve() {}
         disconnect() {}
+      };
+      const setInterval = window.setInterval.bind(window);
+      const clearInterval = window.clearInterval.bind(window);
+      window.setInterval = (handler, ms, ...rest) => {
+        const id = setInterval(handler, ms, ...rest);
+        intervals.set(id, ms);
+        return id;
+      };
+      window.clearInterval = (id) => {
+        intervals.delete(id);
+        clearInterval(id);
       };
       window.fetch = () => Promise.reject(new Error('no network in tests'));
       Object.defineProperty(window.navigator, 'clipboard', {
@@ -168,7 +186,15 @@ function loadPage(url = SITE) {
   });
   const { window } = dom;
   loaded.push({ window, errors });
-  return { window, document: window.document, scrolledTo, focused, copied };
+  /** Reports `target` as scrolled into view to every observer watching it. */
+  function reveal(target) {
+    for (const observer of observers) {
+      if (observer.targets.includes(target)) observer.callback([{ target, isIntersecting: true }]);
+    }
+  }
+  /** Whether an interval of `ms` is running. */
+  const running = (ms) => [...intervals.values()].includes(ms);
+  return { window, document: window.document, scrolledTo, focused, copied, reveal, running };
 }
 
 /** Resolves on the window's next hashchange (history traversal is asynchronous). */
@@ -301,6 +327,30 @@ describe('costgoblin.com hero gallery', () => {
     tabs[2].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(shown(document)).toEqual([tabs[1].getAttribute('aria-controls')]);
     expect(document.activeElement).toBe(tabs[1]);
+  });
+
+  it('turns only in view, and waits while the pointer or the keyboard focus is on it', () => {
+    const { window, document, reveal, running } = loadPage();
+    const gallery = document.querySelector('[data-hero-gallery]');
+    expect(running(5000)).toBe(false);
+    reveal(gallery);
+    expect(running(5000)).toBe(true);
+
+    // Turning would hide the screenshot link that has the focus, and drop it.
+    document.querySelector('.hero-shot.is-active').focus();
+    expect(running(5000)).toBe(false);
+    document.activeElement.blur();
+    expect(running(5000)).toBe(true);
+
+    gallery.dispatchEvent(new window.MouseEvent('mouseenter'));
+    expect(running(5000)).toBe(false);
+    gallery.dispatchEvent(new window.MouseEvent('mouseleave'));
+    expect(running(5000)).toBe(true);
+
+    // Picked a tab: it stays there.
+    document.querySelector('.hero-tab:not(.is-active)').click();
+    document.activeElement.blur();
+    expect(running(5000)).toBe(false);
   });
 
   it('names a screenshot that exists for every screen', () => {

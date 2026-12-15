@@ -1000,6 +1000,10 @@
       transition: opacity 0.25s ease, visibility 0.25s;
     }
     .pgrid-shot.is-active { opacity: 1; visibility: visible; }
+    /* A preview fading out stays visible for the length of its transition,
+       and one later in the list paints over the one fading in: it takes no
+       click meant for the new one. */
+    .pgrid-shot:not(.is-active) { pointer-events: none; }
     .pgrid-frame {
       display: block;
       color: inherit;
@@ -3119,7 +3123,9 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
 
     // --- Hero gallery ---
     // Five screens behind tabs. It turns every few seconds while in view, and
-    // stops for good once the reader picks a tab or opens a screenshot.
+    // stops for good once the reader picks a tab or opens a screenshot. It
+    // waits while the pointer or the keyboard focus is on it: turning would
+    // hide the screenshot link that has the focus, and drop it.
     // Reduced motion: it never turns on its own.
     (function () {
       const gallery = document.querySelector('[data-hero-gallery]');
@@ -3130,6 +3136,9 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
       let current = 0;
       let timer = null;
       let stopped = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+      let inView = false;
+      let hovered = false;
+      let focused = false;
 
       function show(idx) {
         current = (idx + tabs.length) % tabs.length;
@@ -3145,9 +3154,10 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
         });
       }
       function pause() { clearInterval(timer); timer = null; }
+      // Turns only while in view, with neither the pointer nor the focus on it.
       function play() {
         pause();
-        if (!stopped) timer = setInterval(() => show(current + 1), INTERVAL);
+        if (!stopped && inView && !hovered && !focused) timer = setInterval(() => show(current + 1), INTERVAL);
       }
       function stop() { stopped = true; pause(); }
 
@@ -3157,15 +3167,25 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
           if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
           e.preventDefault();
           stop();
-          show(current + (e.key === 'ArrowRight' ? 1 : -1));
+          // From the tab that has the focus, whichever screen is showing.
+          show(i + (e.key === 'ArrowRight' ? 1 : -1));
           tabs[current].focus();
         });
       });
       shots.forEach((shot) => shot.addEventListener('click', stop));
-      gallery.addEventListener('mouseenter', pause);
-      gallery.addEventListener('mouseleave', play);
+      gallery.addEventListener('mouseenter', () => { hovered = true; pause(); });
+      gallery.addEventListener('mouseleave', () => { hovered = false; play(); });
+      gallery.addEventListener('focusin', () => { focused = true; pause(); });
+      gallery.addEventListener('focusout', (e) => {
+        if (gallery.contains(e.relatedTarget)) return;
+        focused = false;
+        play();
+      });
       new IntersectionObserver((entries) => {
-        for (const entry of entries) entry.isIntersecting ? play() : pause();
+        for (const entry of entries) {
+          inView = entry.isIntersecting;
+          play();
+        }
       }, { threshold: 0.3 }).observe(gallery);
     })();
 

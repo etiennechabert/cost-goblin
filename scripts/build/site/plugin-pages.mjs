@@ -268,11 +268,18 @@ ${page.tools.map((tool) => `          <li><code>${tool}</code></li>`).join('\n')
   }
 
   const settingsLines = [];
+  // A plugin some billing sources can't feed is on, or can be, only in a
+  // workspace on the others: elsewhere Settings greys it out.
+  const fed = sourceSupport(plugin).filter((s) => s.reason === null).map((s) => SOURCE_NAMES[s.type]);
+  const where = fed.length === sourceTypes().length ? '' : ` on ${fed.join(' or ')}`;
   if (plugin.alwaysOn === true) settingsLines.push(`${text(plugin.label)} is the home page, so it is always on.`);
   // Not every plugin has a page, widgets and AI tools (Forecast has no page,
   // Digest no tools), so this names none of them.
-  else if (plugin.defaultOn) settingsLines.push(`${text(plugin.label)} is on in a new workspace. Switch it off in <strong>Settings &rsaquo; Plugins</strong> and what it adds to the app leaves with it, and it does no work after a sync. Nothing is deleted: switch it back on and it is all there.`);
+  else if (plugin.defaultOn) settingsLines.push(`${text(plugin.label)} is on in a new workspace${where}. Switch it off in <strong>Settings &rsaquo; Plugins</strong> and what it adds to the app leaves with it, and it does no work after a sync. Nothing is deleted: switch it back on and it is all there.`);
   else settingsLines.push(`${text(plugin.label)} is off until you switch it on in <strong>Settings &rsaquo; Plugins</strong>, workspace by workspace.`);
+  if (plugin.alwaysOn !== true && where !== '') {
+    settingsLines.push('In a workspace on another billing source its switch is greyed out, with the reason the table above gives.');
+  }
   for (const dep of plugin.dependsOn ?? []) {
     settingsLines.push(`It needs <a href="${pagePath(dep)}">${text(PLUGINS[dep].label)}</a>: switching it on switches ${text(PLUGINS[dep].label)} on too.`);
   }

@@ -219,13 +219,13 @@ a.chip:hover { color: var(--emerald); border-color: var(--emerald-dim); }
 
 /* --- Body --- */
 .plugin-body { display: grid; gap: 48px; max-width: 760px; }
-.plugin-body h2, .related h2, .index-repo h2, .closing-cta h2 {
+.plugin-body h2, .related h2, .closing-cta h2 {
   font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.01em;
   margin-bottom: 14px;
 }
-.plugin-body p, .index-repo p { font-size: 16px; line-height: 1.7; color: var(--text-dim); }
+.plugin-body p { font-size: 16px; line-height: 1.7; color: var(--text-dim); }
 .plugin-body p + p { margin-top: 14px; }
 .plugin-body p strong { color: var(--text); font-weight: 500; }
 
@@ -289,8 +289,6 @@ a.chip:hover { color: var(--emerald); border-color: var(--emerald-dim); }
 .plugin-card .chips { margin-top: 16px; gap: 6px; }
 .plugin-card .chip { font-size: 10px; padding: 3px 8px; }
 .all-plugins { margin-top: 20px; font-family: var(--font-mono); font-size: 13px; }
-
-.index-repo { max-width: 760px; }
 
 /* --- Groups and their colors, as on the home page's plugin list: always on
    in emerald, every source in slate, a vendor's own plugins in its color. */

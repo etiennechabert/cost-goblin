@@ -30,7 +30,7 @@
 export const PLUGIN_PAGES = {
   dashboards: {
     title: 'Cloud cost dashboards that run on your laptop',
-    metaDescription: 'Build cloud cost dashboards for AWS and Google Cloud from stacked bars, pies, tables and summary cards. Free, open source, and your billing data stays local.',
+    metaDescription: 'Build cloud cost dashboards for AWS, Google Cloud and Azure from stacked bars, pies, tables and summary cards. Free, open source, and your data stays local.',
     headline: 'Cloud cost dashboards, built from your own billing data',
     lede: 'Dashboards is where CostGoblin opens: a set of ready-made dashboards that each answer one question about your bill, and as many of your own as you want, built from a library of widgets. Every widget reads the same local copy of your billing data, so a filter or a date change redraws the page in milliseconds.',
     shots: [
@@ -68,7 +68,7 @@ export const PLUGIN_PAGES = {
       'What do the newest days look like, before they are final?',
     ],
     how: [
-      'Explorer queries the billing files CostGoblin keeps on your disk, with DuckDB. Filter on any column or dimension, group by several columns at once, and see the daily totals of what you selected above the table. Thousands of rows come back in milliseconds, because nothing leaves your machine.',
+      'Explorer queries the billing files CostGoblin keeps on your disk, with DuckDB. Filter on any column or dimension, group by several columns at once, and see the daily totals of what you selected above the table. Thousands of rows come back in milliseconds, because the query runs on your machine.',
       'It follows your cost scope by default, the same exclusions and cost metric the rest of the app uses, and stops at the days your provider has finished billing. Switch the cost scope off to see every row as billed, including the newest days.',
       'Click any cell to drill deeper into the rows behind it.',
     ],
@@ -79,7 +79,7 @@ export const PLUGIN_PAGES = {
 
   trends: {
     title: 'Find what is driving your cloud bill up or down',
-    metaDescription: 'Compare two periods of AWS or Google Cloud spend and see which services, accounts and teams grew or shrank the most. Free, local, open source.',
+    metaDescription: 'Compare two periods of AWS, Google Cloud or Azure spend and see which services, accounts and teams grew or shrank the most. Free, local, open source.',
     headline: 'What grew, and what shrank',
     lede: 'Trends compares two periods and ranks every service, account, team or tag value by how much its cost moved. Increases and savings sit on one bubble chart, sized by what each one costs now.',
     shots: [
@@ -125,7 +125,7 @@ export const PLUGIN_PAGES = {
 
   forecast: {
     title: 'Forecast this month&rsquo;s cloud bill',
-    metaDescription: 'See where this month&rsquo;s AWS or Google Cloud spend will land, with a likely range, from your own billing data. Free and open source, and it runs locally.',
+    metaDescription: 'See where this month&rsquo;s AWS, Google Cloud or Azure spend will land, with a likely range, from your own billing data. Free, open source and local.',
     headline: 'Where this month&rsquo;s spend is heading',
     lede: 'Forecast projects the rest of the month from what you have spent so far and your recent daily run rate, and gives a likely range around it. Any date range that ends in the future gets a forecast, and a dashboard can show it as a burndown.',
     shots: [
@@ -193,7 +193,7 @@ export const PLUGIN_PAGES = {
 
   tags: {
     title: 'Find untagged cloud spend',
-    metaDescription: 'See which AWS and Google Cloud resources lack the tags your cost allocation reads, what they cost, and which ones can be tagged at all. Free and local.',
+    metaDescription: 'See which AWS, Google Cloud and Azure resources lack the tags your cost allocation reads, what they cost, and which can be tagged at all. Free and local.',
     headline: 'Find the spend your tags miss',
     lede: 'Tags lists the resources that lack the tags your dimensions read, such as a team or an environment tag, ranked by what they cost. It separates the ones you can tag from the ones your cloud never lets you tag, so the list is one you can act on.',
     shots: [
@@ -263,7 +263,7 @@ export const PLUGIN_PAGES = {
 
   'ai-assistant': {
     title: 'Ask an AI assistant about your cloud costs, locally',
-    metaDescription: 'A local MCP server that lets Claude or any Model Context Protocol assistant query your AWS and Google Cloud costs, budgets and forecasts on your machine.',
+    metaDescription: 'A local MCP server that lets Claude or any Model Context Protocol assistant query your AWS, Google Cloud and Azure costs and budgets on your machine.',
     headline: 'Talk to your cloud costs with an AI assistant',
     lede: 'The AI assistant plugin runs a Model Context Protocol server on your machine, so an assistant such as Claude can answer questions about your bill from the same local data the app shows. It is off until you turn it on, workspace by workspace.',
     shots: [],
