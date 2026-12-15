@@ -1,9 +1,9 @@
 import { ipcMain, shell } from 'electron';
-import { writeFile } from 'node:fs/promises';
 import { stringify } from 'yaml';
 import { dimensionIdSet, SEED_VIEWS_CONFIG, validateViews, viewsConfigToYaml } from '@costgoblin/core';
 import type { ViewsConfig } from '@costgoblin/core';
 import { loadOrSeedViews } from './views-load.js';
+import { replaceFile } from '@costgoblin/desktop/plugin-kit';
 import type { AppContext } from '@costgoblin/desktop/plugin-kit';
 
 export function registerViewsHandlers(app: AppContext): void {
@@ -17,12 +17,12 @@ export function registerViewsHandlers(app: AppContext): void {
     // the CUR-era renames — otherwise saving a view grouped by one would
     // silently persist a corrupted id.
     const validated = validateViews(raw, dimensionIdSet(await getQueryDimensions()));
-    await writeFile(ctx.viewsPath, stringify(viewsConfigToYaml(validated)));
+    await replaceFile(ctx.viewsPath, stringify(viewsConfigToYaml(validated)), { inPlaceFallback: false });
     invalidateViews();
   });
 
   ipcMain.handle('views:reset-defaults', async (): Promise<ViewsConfig> => {
-    await writeFile(ctx.viewsPath, stringify(viewsConfigToYaml(SEED_VIEWS_CONFIG)));
+    await replaceFile(ctx.viewsPath, stringify(viewsConfigToYaml(SEED_VIEWS_CONFIG)), { inPlaceFallback: false });
     invalidateViews();
     return SEED_VIEWS_CONFIG;
   });

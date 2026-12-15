@@ -16,6 +16,7 @@ import {
 import type { BundleSectionId, ConfigBundle, ConfigBundleSections, ProviderConfig } from '@costgoblin/core';
 import { optionalSection, type BrokenSection } from './bundle-sections.js';
 import type { AppContext } from './context.js';
+import { replaceFile } from '../atomic-file.js';
 
 /** The five YAML config file paths of one workspace. `IpcContext` satisfies
  *  this structurally for the active workspace; workspace creation builds one
@@ -107,16 +108,16 @@ export async function applyBundleSectionsToDisk(ctx: ConfigFilePaths, content: s
   // keyFile / impersonateServiceAccount have to be carried across by name.
   const existingProviders = await readExistingProviders(ctx);
   const config = bundleConfigWithProfile(sections.config, profile, existingProviders);
-  await fs.writeFile(ctx.configPath, stringify(costGoblinConfigToYaml(config)), 'utf-8');
-  await fs.writeFile(ctx.dimensionsPath, stringify(dimensionsConfigToYaml(sections.dimensions)), 'utf-8');
+  await replaceFile(ctx.configPath, stringify(costGoblinConfigToYaml(config)), { inPlaceFallback: false });
+  await replaceFile(ctx.dimensionsPath, stringify(dimensionsConfigToYaml(sections.dimensions)), { inPlaceFallback: false });
   if (sections.orgTree !== undefined) {
-    await fs.writeFile(ctx.orgTreePath, stringify(orgTreeToYaml(sections.orgTree)), 'utf-8');
+    await replaceFile(ctx.orgTreePath, stringify(orgTreeToYaml(sections.orgTree)), { inPlaceFallback: false });
   }
   if (sections.costScope !== undefined) {
-    await fs.writeFile(ctx.costScopePath, stringify(costScopeToYaml(sections.costScope)), 'utf-8');
+    await replaceFile(ctx.costScopePath, stringify(costScopeToYaml(sections.costScope)), { inPlaceFallback: false });
   }
   if (sections.views !== undefined) {
-    await fs.writeFile(ctx.viewsPath, stringify(viewsConfigToYaml(sections.views)), 'utf-8');
+    await replaceFile(ctx.viewsPath, stringify(viewsConfigToYaml(sections.views)), { inPlaceFallback: false });
   }
 
   return { sections, sectionIds: bundleSectionIds(sections), backupDir };
