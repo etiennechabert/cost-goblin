@@ -4,7 +4,8 @@
 // which billing sources can feed it; this file gives what a reader searching
 // for the problem needs to read. plugin-pages.mjs renders both, and
 // scripts/ci/site-plugin-pages.test.mjs fails when a plugin has no entry here,
-// or when an entry names an AI tool or a screenshot that doesn't exist.
+// when an entry's AI tools aren't the ones its plugin registers, or when it
+// names a screenshot that doesn't exist.
 //
 // Strings are HTML: use entities for typographic characters.
 

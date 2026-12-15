@@ -12,7 +12,7 @@
 // committed files differ, so run this after changing the manifest, a source's
 // capabilities or the content file.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_IDS, PLUGINS, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../../../packages/core/src/browser.ts';
@@ -28,6 +28,12 @@ const SOURCE_NOTES = { focus: 'Azure, or any other vendor&rsquo;s export' };
 /** Escapes text for HTML. The content file's strings are HTML already. */
 function text(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+/** A content string (HTML already, entities and all) put in a double-quoted
+ *  attribute: only a quote would end it early. */
+function attr(html) {
+  return String(html).replaceAll('"', '&quot;');
 }
 
 function pagePath(id) {
@@ -68,15 +74,15 @@ function head({ title, description, path, image, imageAlt, breadcrumb }) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title}</title>
-  <meta name="description" content="${description}">
+  <meta name="description" content="${attr(description)}">
   <link rel="canonical" href="${url}">
-  <meta property="og:title" content="${title}">
-  <meta property="og:description" content="${description}">
+  <meta property="og:title" content="${attr(title)}">
+  <meta property="og:description" content="${attr(description)}">
   <meta property="og:type" content="website">
   <meta property="og:url" content="${url}">
   <meta property="og:site_name" content="CostGoblin">
   <meta property="og:image" content="${SITE}/screenshots/${image}">
-  <meta property="og:image:alt" content="${imageAlt}">
+  <meta property="og:image:alt" content="${attr(imageAlt)}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -151,7 +157,7 @@ function sourceChips(plugin) {
 }
 
 function shot(s, eager) {
-  return `<a href="/screenshots/${s.src}" class="shot"><img src="/screenshots/${s.src}" alt="${s.alt}" width="${s.width}" height="${s.height}" loading="${eager ? 'eager' : 'lazy'}"></a>`;
+  return `<a href="/screenshots/${s.src}" class="shot"><img src="/screenshots/${s.src}" alt="${attr(s.alt)}" width="${s.width}" height="${s.height}" loading="${eager ? 'eager' : 'lazy'}"></a>`;
 }
 
 function pluginCard(id, heading = 'h3') {
@@ -281,7 +287,7 @@ function renderIndexPage() {
   const breadcrumb = [{ name: 'Home', path: '/' }, { name: 'Plugins', path }];
   let html = head({
     title: 'Plugins: the parts of CostGoblin, one switch each | CostGoblin',
-    description: 'Every CostGoblin page is a plugin: dashboards, explorer, trends, digest, forecast, budgets, baselines, tags, commitments, findings and an AI assistant.',
+    description: 'Every CostGoblin analysis page is a plugin: dashboards, explorer, trends, digest, forecast, budgets, baselines, tags, commitments, findings and an AI assistant.',
     path,
     image: 'og-image.png',
     imageAlt: 'CostGoblin&rsquo;s cost overview dashboard: daily spend by service, with account, region and service breakdowns',
@@ -329,7 +335,9 @@ export function renderPluginPages() {
   return pages;
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Compared as real paths: Node resolves the symlinks in the module's URL but
+// not in argv[1], so a checkout reached through a symlink would skip this.
+if (process.argv[1] !== undefined && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   const docs = fileURLToPath(new URL('../../../docs/', import.meta.url));
   for (const [file, html] of renderPluginPages()) {
     const target = join(docs, file);

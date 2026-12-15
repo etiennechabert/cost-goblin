@@ -4,11 +4,11 @@
 // nobody re-rendered fails here. The pages also stay findable and whole: each
 // has its own title and description of a length search results show, a
 // canonical URL, links that lead somewhere, the screenshots it names, and the
-// AI tools it lists are ones its plugin registers. The sitemap and the home
+// AI tools it lists are the ones its plugin registers. The sitemap and the home
 // page link to every one of them.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
@@ -20,13 +20,16 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const docs = join(repoRoot, 'docs');
 const rendered = renderPluginPages();
 
-/** Every file under `dir`, as a path relative to `base`. */
+/** Every file under `dir`, as a `/`-separated path relative to `base`. Dotfiles
+ *  (a Finder `.DS_Store`, which git ignores) are left out: the generator writes
+ *  none, and one on disk would otherwise fail the pre-commit hook. */
 function filesUnder(dir, base = docs) {
   const files = [];
   for (const entry of readdirSync(dir)) {
+    if (entry.startsWith('.')) continue;
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) files.push(...filesUnder(path, base));
-    else files.push(relative(base, path));
+    else files.push(relative(base, path).split(sep).join('/'));
   }
   return files;
 }
@@ -98,13 +101,16 @@ describe('costgoblin.com plugin pages', () => {
     }
   });
 
-  it('list only AI tools their plugin registers, and relate only to other plugins', () => {
+  it('list exactly the AI tools their plugin registers, and relate only to other plugins', () => {
     for (const [id, page] of Object.entries(PLUGIN_PAGES)) {
       const dirs = id === 'ai-assistant' ? ['packages/plugins/src/ai-assistant', 'packages/mcp/src'] : [`packages/plugins/src/${id}`];
       const sources = dirs.flatMap((dir) => filesUnder(join(repoRoot, dir), repoRoot).filter((f) => f.endsWith('.ts') && !f.includes('__tests__')))
         .map((f) => readFileSync(join(repoRoot, f), 'utf-8'))
         .join('\n');
-      for (const tool of page.tools) expect(sources, `${id} lists ${tool}`).toContain(`name: '${tool}'`);
+      // Every tool, both ways: a tool a plugin adds later belongs on its page,
+      // and in the AI assistant page's list of the other plugins' tools.
+      const registered = [...sources.matchAll(/defineTool\(\{\s*name: '([a-z_]+)'/g)].map((m) => m[1]).sort();
+      expect([...page.tools].sort(), `${id}'s tools`).toEqual(registered);
       expect(page.related.length, id).toBeGreaterThan(0);
       for (const other of page.related) {
         expect(PLUGIN_IDS, `${id} relates to ${other}`).toContain(other);

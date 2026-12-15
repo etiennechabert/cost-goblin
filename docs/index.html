@@ -78,7 +78,11 @@
       background: var(--bg);
       color: var(--text);
       line-height: 1.6;
+      /* clip, not hidden: with html's overflow-x set too, hidden makes the
+         body a scroll container that never scrolls, and position: sticky
+         (the plugins section's left column) then never sticks. */
       overflow-x: hidden;
+      overflow-x: clip;
       width: 100%;
       -webkit-font-smoothing: antialiased;
     }

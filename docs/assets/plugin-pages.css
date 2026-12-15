@@ -27,7 +27,10 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.6;
+  /* clip, not hidden: with html's overflow-x set too, hidden makes the body a
+     scroll container that never scrolls, and the sticky nav then scrolls away. */
   overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -217,7 +220,7 @@ a.chip:hover { color: var(--emerald); border-color: var(--emerald-dim); }
   color: var(--emerald);
 }
 
-.sources { width: 100%; border-collapse: collapse; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.sources { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .sources th, .sources td { text-align: left; vertical-align: top; padding: 14px 16px; border-top: 1px solid var(--border); font-size: 14.5px; }
 .sources tr:first-child th, .sources tr:first-child td { border-top: none; }
 .sources th { width: 34%; font-weight: 500; color: var(--text); }
