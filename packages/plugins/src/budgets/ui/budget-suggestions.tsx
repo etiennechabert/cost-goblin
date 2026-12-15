@@ -15,15 +15,8 @@ import {
   SUGGESTION_HEADROOM,
   SUGGESTIONS_PER_DIMENSION,
 } from '@costgoblin/core/browser';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useQuery } from '../hooks/use-query.js';
-import { daysAgo, shiftDay } from '../lib/dates.js';
-import { getDimensionId } from '../lib/dimensions.js';
-import { TOTALS_GROUP_BY } from '../widgets/widget.js';
 import { parseMonthlyAmount } from './budget-editor.js';
-import { formatDollars } from './format.js';
-import { TitledModal } from './titled-modal.js';
-import { Button } from './ui/button.js';
+import { Button, TOTALS_GROUP_BY, TitledModal, daysAgo, formatDollars, getDimensionId, shiftDay, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
 
 /** The suggestions of one dimension, and how many of its values were left
  *  out because a budget already covers exactly that value. */

@@ -2,18 +2,10 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChartLine, ChevronLeft, ChevronRight, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { Budget, BudgetMonthStatus, BudgetsConfig, BudgetStanding, BudgetStatusResult, CostScopeConfig, DateString, Dimension, WidgetSpec } from '@costgoblin/core/browser';
 import { DEFAULT_LAG_DAYS, MAX_BUDGETS, monthRange, shiftMonth } from '@costgoblin/core/browser';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useQuery } from '../hooks/use-query.js';
-import { BudgetEditor } from '../components/budget-editor.js';
-import { BudgetSuggestions } from '../components/budget-suggestions.js';
-import { CoinRainLoader } from '../components/coin-rain-loader.js';
-import { ConfigLoadError } from '../components/config-load-error.js';
-import { ConfirmModal } from '../components/confirm-modal.js';
-import { formatDollars, formatShortDate } from '../components/format.js';
-import { Button } from '../components/ui/button.js';
-import { daysAgo } from '../lib/dates.js';
-import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
-import { BurndownWidget } from '../widgets/burndown-widget.js';
+import { BudgetEditor } from './budget-editor.js';
+import { BudgetSuggestions } from './budget-suggestions.js';
+import { BurndownWidget } from '@costgoblin/plugins/forecast/ui';
+import { Button, CoinRainLoader, ConfigLoadError, ConfirmModal, EMPTY_VALUE_LABEL, daysAgo, formatDollars, formatShortDate, getDimensionId, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
 
 type Tone = 'positive' | 'warning' | 'negative' | 'neutral';
 

@@ -1,12 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Budget, Dimension, DimensionId, FilterMap } from '@costgoblin/core/browser';
 import { asDollars, DEFAULT_LAG_DAYS, MAX_BUDGET_NAME_LENGTH } from '@costgoblin/core/browser';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
-import { lastNDaysRange } from './date-range-picker.js';
-import { FilterBar } from './filter-bar.js';
-import { TitledModal } from './titled-modal.js';
-import { Button } from './ui/button.js';
+import { Button, EMPTY_VALUE_LABEL, FilterBar, TitledModal, getDimensionId, lastNDaysRange, useCostApi } from '@costgoblin/ui/plugin-kit';
 
 const FIELD = 'w-full rounded-md border border-border bg-bg-primary px-3 py-1.5 text-sm text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 

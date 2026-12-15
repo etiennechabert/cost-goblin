@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
-import { defineTool, filtersSchema, formatSchema, type PluginTool } from '../tools/define-tool.js';
-import { getSpendForecast } from '../tools/get-spend-forecast.js';
+import { getSpendForecast } from './get-spend-forecast.js';
+import { defineTool, filtersSchema, formatSchema } from '@costgoblin/mcp/plugin-kit';
+import type { PluginTool } from '@costgoblin/mcp/plugin-kit';
 
 /** The forecast plugin's tools. */
 export const forecastTools: readonly PluginTool[] = [

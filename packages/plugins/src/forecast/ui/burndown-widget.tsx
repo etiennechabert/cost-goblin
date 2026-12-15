@@ -1,15 +1,8 @@
 import { useMemo } from 'react';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useQuery } from '../hooks/use-query.js';
-import { BurndownChart } from '../components/burndown-chart.js';
-import { CoinRainLoader } from '../components/coin-rain-loader.js';
-import { formatDollars } from '../components/format.js';
 import { FORECAST_RATE_DAYS } from '@costgoblin/core/browser';
 import type { DailyCostsResult, DateRange, ForecastResult } from '@costgoblin/core/browser';
-import type { WidgetCommonProps } from './widget.js';
-import { filtersKey, TOTALS_GROUP_BY } from './widget.js';
-import { toCumulative, type CumulativePoint } from '../lib/day-series.js';
-import { daysBetween } from '../lib/dates.js';
+import { BurndownChart, CoinRainLoader, TOTALS_GROUP_BY, daysBetween, filtersKey, formatDollars, toCumulative, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
+import type { CumulativePoint, WidgetCommonProps } from '@costgoblin/ui/plugin-kit';
 
 const PROJECTION_NOTE = `Spend so far, plus the median day of the last ${String(FORECAST_RATE_DAYS)} days for each day left.`;
 

@@ -1,9 +1,8 @@
 import { ipcMain } from 'electron';
 import { asDateString, asDimensionId, computeForecast, freshnessCutoff, logger, toFilterMap } from '@costgoblin/core';
 import type { ForecastParams, ForecastResult } from '@costgoblin/core';
-import type { AppContext } from './context.js';
-import { readDailyCosts } from './query-costs.js';
-import { originStore } from '../query-log.js';
+import { originStore, readDailyCosts } from '@costgoblin/desktop/plugin-kit';
+import type { AppContext } from '@costgoblin/desktop/plugin-kit';
 
 /** The group-by of the forecast's reads, which only use each day's total.
  *  Service is locked on, so it is always in the rollup grain. */

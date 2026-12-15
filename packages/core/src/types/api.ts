@@ -1,10 +1,10 @@
 import type { QueryApi } from '../api/query.js';
-import type { ForecastApi } from '../api/forecast.js';
+import type { ForecastApi } from '@costgoblin/plugins/forecast/api';
 import type { TrendsApi } from '@costgoblin/plugins/trends/api';
 import type { TagsApi } from '@costgoblin/plugins/tags/api';
 import type { FindingsApi } from '@costgoblin/plugins/findings/api';
 import type { CommitmentsApi } from '@costgoblin/plugins/commitments/api';
-import type { BudgetsApi } from '../api/budgets.js';
+import type { BudgetsApi } from '@costgoblin/plugins/budgets/api';
 import type { PluginsApi } from '../api/plugins.js';
 import type { ExplorerApi } from '@costgoblin/plugins/explorer/api';
 import type { DashboardsApi } from '@costgoblin/plugins/dashboards/api';

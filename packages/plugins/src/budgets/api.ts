@@ -1,5 +1,7 @@
-import type { BudgetsConfig, BudgetStatusParams, BudgetStatusResult } from '../types/budgets.js';
-import type { ChannelMap } from './channel-map.js';
+// The Budgets plugin's contract with the renderer. Pure data and types: the
+// sandboxed preload bundles this file through `@costgoblin/core/api`.
+import type { BudgetsConfig, BudgetStatusParams, BudgetStatusResult } from '@costgoblin/core';
+import type { ChannelMap } from '@costgoblin/core/api';
 
 /** The budgets plugin: budgets.yaml and where each budget stands. */
 export interface BudgetsApi {

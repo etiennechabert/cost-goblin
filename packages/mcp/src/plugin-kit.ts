@@ -20,6 +20,7 @@ export {
   resolveFormat,
   resolveToolDateRange,
   structuredToolResult,
+  toDateRange,
   toDimensionId,
   toDollars,
   toFilterMap,

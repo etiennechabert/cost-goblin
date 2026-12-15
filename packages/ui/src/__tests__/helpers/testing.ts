@@ -13,7 +13,6 @@ export { PaletteProvider } from '../../hooks/use-palette.js';
 export { MOCK_ENDED_RESERVATION, MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../../__fixtures__/commitments.js';
 export { HourlyApi } from './hourly-api.js';
 export { WorkspaceCapabilitiesProvider } from '../../plugins/capabilities.js';
-export { BurndownWidget } from '../../widgets/burndown-widget.js';
 export { findBurndownSubtitle } from './burndown.js';
 export { FlatDailyApi } from './flat-daily-api.js';
 export type { CalendarPeriod } from '../../lib/dates.js';

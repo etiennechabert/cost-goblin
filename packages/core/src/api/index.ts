@@ -1,17 +1,18 @@
-// The per-plugin slices of `CostApi` and the channel maps the preload
-// bridges them with. Pure data and types: the sandboxed preload bundles this
-// entry (`@costgoblin/core/api`), so nothing here may import a value from
-// outside this folder, except a plugin's own `api.ts` in `packages/plugins`,
-// which is pure data too.
+// The slices of `CostApi` and the channel maps the preload bridges them
+// with: the app's own features in this folder, each plugin's in its `api.ts`
+// in `packages/plugins`. Pure data and types: the sandboxed preload bundles
+// this entry (`@costgoblin/core/api`), so nothing here may import a value
+// from outside this folder, except a plugin's own `api.ts`, which is pure
+// data too.
 import type { CostApi } from '../types/api.js';
 import type { BridgeOnlyChannels, ChannelMap } from './channel-map.js';
 import { queryChannels, queryBridgeOnly } from './query.js';
-import { forecastChannels } from './forecast.js';
+import { forecastChannels } from '@costgoblin/plugins/forecast/api';
 import { trendsChannels } from '@costgoblin/plugins/trends/api';
 import { tagsChannels } from '@costgoblin/plugins/tags/api';
 import { findingsChannels } from '@costgoblin/plugins/findings/api';
 import { commitmentsChannels } from '@costgoblin/plugins/commitments/api';
-import { budgetsChannels } from './budgets.js';
+import { budgetsChannels } from '@costgoblin/plugins/budgets/api';
 import { explorerChannels } from '@costgoblin/plugins/explorer/api';
 import { dashboardsChannels } from '@costgoblin/plugins/dashboards/api';
 import { baselinesChannels } from '@costgoblin/plugins/baselines/api';
@@ -34,12 +35,12 @@ export { CANCEL_PENDING_QUERIES_CHANNEL, CLEAR_COMPLETED_QUERY_LOG_CHANNEL } fro
 export { SYNC_LOG_APPEND_EVENT } from './sync.js';
 export { DIGEST_EVENT } from '@costgoblin/plugins/digest/api';
 export type { QueryApi } from './query.js';
-export type { ForecastApi } from './forecast.js';
+export type { ForecastApi } from '@costgoblin/plugins/forecast/api';
 export type { TrendsApi } from '@costgoblin/plugins/trends/api';
 export type { TagsApi } from '@costgoblin/plugins/tags/api';
 export type { FindingsApi } from '@costgoblin/plugins/findings/api';
 export type { CommitmentsApi } from '@costgoblin/plugins/commitments/api';
-export type { BudgetsApi } from './budgets.js';
+export type { BudgetsApi } from '@costgoblin/plugins/budgets/api';
 export type { ExplorerApi } from '@costgoblin/plugins/explorer/api';
 export type { DashboardsApi } from '@costgoblin/plugins/dashboards/api';
 export type { BaselinesCostApi } from '@costgoblin/plugins/baselines/api';

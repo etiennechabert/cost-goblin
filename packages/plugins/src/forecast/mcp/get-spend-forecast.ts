@@ -10,19 +10,8 @@ import {
   logger,
 } from '@costgoblin/core';
 import type { DateRange, DateString, FilterMap, ForecastDay } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import type { MetaField, StructuredResult } from '../formatters/result.js';
-import {
-  buildQueryContextOpts,
-  computeDataCoverage,
-  resolveFormat,
-  structuredToolResult,
-  toDateRange,
-  toFilterMap,
-  toNum,
-  toolError,
-  toStr,
-} from './tool-helpers.js';
+import { buildQueryContextOpts, computeDataCoverage, resolveFormat, structuredToolResult, toDateRange, toFilterMap, toNum, toStr, toolError } from '@costgoblin/mcp/plugin-kit';
+import type { McpContext, MetaField, StructuredResult } from '@costgoblin/mcp/plugin-kit';
 
 /** Each read only uses the day totals; Service is always in the rollup grain. */
 const TOTALS_GROUP_BY = asDimensionId('service');
