@@ -319,11 +319,11 @@ describe('costgoblin.com hero gallery', () => {
   it('shows one screen, the one whose tab is picked, from the tabs or the arrow keys', () => {
     const { window, document } = loadPage();
     const tabs = [...document.querySelectorAll('.hero-tab')];
-    expect(tabs.length).toBe(5);
+    expect(tabs.length).toBe(6);
     expect(shown(document)).toEqual([tabs[0].getAttribute('aria-controls')]);
     tabs[2].click();
     expect(shown(document)).toEqual([tabs[2].getAttribute('aria-controls')]);
-    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false']);
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false', 'false']);
     tabs[2].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(shown(document)).toEqual([tabs[1].getAttribute('aria-controls')]);
     expect(document.activeElement).toBe(tabs[1]);

@@ -408,7 +408,7 @@
       height: auto;
     }
 
-    /* The hero gallery: five screens, picked from the tabs above them, and
+    /* The hero gallery: six screens, picked from the tabs above them, and
        turning on their own every few seconds until the reader picks one. */
     .hero-tabs {
       display: flex;
@@ -2136,14 +2136,16 @@
     </div>
     <div class="hero-screenshot" data-hero-gallery>
       <div class="hero-tabs" role="tablist" aria-label="Screens of CostGoblin">
-        <button type="button" class="hero-tab is-active" role="tab" id="hero-tab-what-changed" aria-selected="true" aria-controls="hero-shot-what-changed" tabindex="0">What changed</button>
+        <button type="button" class="hero-tab is-active" role="tab" id="hero-tab-overview" aria-selected="true" aria-controls="hero-shot-overview" tabindex="0">Cost overview</button>
+        <button type="button" class="hero-tab" role="tab" id="hero-tab-what-changed" aria-selected="false" aria-controls="hero-shot-what-changed" tabindex="-1">What changed</button>
         <button type="button" class="hero-tab" role="tab" id="hero-tab-money" aria-selected="false" aria-controls="hero-shot-money" tabindex="-1">Where the money goes</button>
         <button type="button" class="hero-tab" role="tab" id="hero-tab-digest" aria-selected="false" aria-controls="hero-shot-digest" tabindex="-1">Digest</button>
         <button type="button" class="hero-tab" role="tab" id="hero-tab-budgets" aria-selected="false" aria-controls="hero-shot-budgets" tabindex="-1">Budgets</button>
         <button type="button" class="hero-tab" role="tab" id="hero-tab-commitments" aria-selected="false" aria-controls="hero-shot-commitments" tabindex="-1">Commitments</button>
       </div>
       <div class="hero-screenshot-inner">
-        <a href="screenshots/dashboard-what-changed.png" class="hero-shot is-active" id="hero-shot-what-changed" role="tabpanel" aria-labelledby="hero-tab-what-changed" data-lightbox><img src="screenshots/dashboard-what-changed.png" alt="CostGoblin's What changed dashboard: a waterfall of the services that moved the bill, usage against price for each, and a bubble chart of the accounts that grew or shrank" width="1440" height="900" loading="eager"></a>
+        <a href="screenshots/hero-final-service.png" class="hero-shot is-active" id="hero-shot-overview" role="tabpanel" aria-labelledby="hero-tab-overview" data-lightbox><img src="screenshots/hero-final-service.png" alt="CostGoblin cost overview dashboard: total cost for the month, daily spend stacked by service, and pie charts by account, region and service" width="1440" height="900" loading="eager"></a>
+        <a href="screenshots/dashboard-what-changed.png" class="hero-shot" id="hero-shot-what-changed" role="tabpanel" aria-labelledby="hero-tab-what-changed" data-lightbox hidden><img src="screenshots/dashboard-what-changed.png" alt="CostGoblin's What changed dashboard: a waterfall of the services that moved the bill, usage against price for each, and a bubble chart of the accounts that grew or shrank" width="1440" height="900" loading="lazy"></a>
         <a href="screenshots/dashboard-money.png" class="hero-shot" id="hero-shot-money" role="tabpanel" aria-labelledby="hero-tab-money" data-lightbox hidden><img src="screenshots/dashboard-money.png" alt="CostGoblin's Where the money goes dashboard: a treemap of spend by service, and concentration curves showing the few services and accounts that make up most of the bill" width="1440" height="900" loading="lazy"></a>
         <a href="screenshots/digest.png" class="hero-shot" id="hero-shot-digest" role="tabpanel" aria-labelledby="hero-tab-digest" data-lightbox hidden><img src="screenshots/digest.png" alt="CostGoblin digest for one week: the week&rsquo;s total against the week before, and a list of unusual days by account, team and product, each with a sparkline, what it cost and what it usually costs" width="1440" height="900" loading="lazy"></a>
         <a href="screenshots/budgets-pacing.png" class="hero-shot" id="hero-shot-budgets" role="tabpanel" aria-labelledby="hero-tab-budgets" data-lightbox hidden><img src="screenshots/budgets-pacing.png" alt="CostGoblin budget detail: the Amazon Elastic Compute Cloud budget at risk, with the spend so far, the month-end forecast and its likely range, charted against the budget line and the month before" width="1440" height="900" loading="lazy"></a>
@@ -3112,7 +3114,7 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
     document.querySelectorAll('[data-animate]').forEach(el => observer.observe(el));
 
     // --- Hero gallery ---
-    // Five screens behind tabs. It turns every two seconds while in view, and
+    // Six screens behind tabs. It turns every two seconds while in view, and
     // stops for good once the reader picks a tab or opens a screenshot. It
     // waits while the pointer or the keyboard focus is on it: turning would
     // hide the screenshot link that has the focus, and drop it.
