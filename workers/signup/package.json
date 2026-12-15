@@ -7,8 +7,8 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261129.1",
-    "wrangler": "^4.169.1"
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "wrangler": "^4.171.0"
   },
   "overrides": {
     "ws@8.21.0": "8.23.1"
