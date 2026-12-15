@@ -124,12 +124,12 @@ export function useRequirement(requirement: Requirement | undefined): Requiremen
  *  plugins.yaml can't be read, for a plugin the source serves; and at once
  *  for a plugin that is always on and needs nothing), `loading` until the
  *  sources are known, `unmet` when the source can't serve it, and `off` when
- *  the user turned it off or a plugin it needs is off (`blockedBy`). */
+ *  the user turned it off. */
 export type PluginCheck =
   | { readonly status: 'loading' }
   | { readonly status: 'on' }
   | { readonly status: 'unmet'; readonly reason: string }
-  | { readonly status: 'off'; readonly blockedBy: PluginId | null };
+  | { readonly status: 'off' };
 
 export function checkPlugin(state: CapabilityState, plugin: PluginId): PluginCheck {
   if (state.status === 'ungated') return { status: 'on' };
@@ -147,8 +147,7 @@ export function checkPlugin(state: CapabilityState, plugin: PluginId): PluginChe
   switch (status.status) {
     case 'on': return { status: 'on' };
     case 'unavailable': return { status: 'unmet', reason: status.reason };
-    case 'off': return { status: 'off', blockedBy: null };
-    case 'blocked': return { status: 'off', blockedBy: status.by };
+    case 'off': return { status: 'off' };
   }
 }
 
@@ -165,9 +164,6 @@ export function isPluginOffered(state: CapabilityState, plugin: PluginId): boole
 }
 
 /** The line a part of a plugin that is off shows in its place. */
-export function pluginOffReason(plugin: PluginId, blockedBy: PluginId | null): string {
-  const { label } = PLUGINS[plugin];
-  return blockedBy === null
-    ? `The ${label} plugin is off. Turn it on in Settings › Plugins.`
-    : `The ${label} plugin needs ${PLUGINS[blockedBy].label}, which is off. Turn it on in Settings › Plugins.`;
+export function pluginOffReason(plugin: PluginId): string {
+  return `The ${PLUGINS[plugin].label} plugin is off. Turn it on in Settings › Plugins.`;
 }

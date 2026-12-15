@@ -8,7 +8,6 @@ import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import type { PageShellProps } from '../plugins/page.js';
 import { renderAnalysisPage, type PageId } from '../plugins/registry.js';
 import { pinDate } from './helpers/pin-date.js';
-import { BUDGETS_NEEDS_DIGEST } from './helpers/plugin-registry.js';
 
 // The shell renders a page whose requirements the workspace's sources don't
 // meet as one shared panel with the plugin's reason, in place of the page.
@@ -111,13 +110,12 @@ describe('a page whose plugin is off', () => {
 
   it('shows the panel that says how to turn it back on, and reads nothing', async () => {
     const api = new MockCostApi();
-    api.pluginRegistry = BUDGETS_NEEDS_DIGEST;
-    api.pluginChoices = { digest: false };
+    api.pluginChoices = { budgets: false };
     const status = vi.spyOn(api, 'queryBudgetStatus');
     renderPage('budgets', api);
     const panel = await screen.findByRole('region', { name: 'Budgets is not available' });
     expect(panel.textContent).toContain('This plugin is off');
-    expect(panel.textContent).toContain('The Budgets plugin needs Digest, which is off. Turn it on in Settings › Plugins.');
+    expect(panel.textContent).toContain('The Budgets plugin is off. Turn it on in Settings › Plugins.');
     expect(status).not.toHaveBeenCalled();
   });
 });

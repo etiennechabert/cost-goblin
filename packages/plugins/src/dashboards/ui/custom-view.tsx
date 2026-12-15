@@ -374,7 +374,7 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
                     {reRolling && <UpdatingBadge />}
                     {check.status === 'loading' && <div aria-hidden="true" style={{ minHeight: placeholderMinHeight(w.type) }} />}
                     {check.status === 'unmet' && <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} reason={check.reason} />}
-                    {check.status === 'off' && <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} lead="Plugin off." reason={pluginOffReason(widgetPlugin(w.type), check.blockedBy)} />}
+                    {check.status === 'off' && <WidgetUnavailableNotice title={w.title ?? WIDGETS[w.type].label} lead="Plugin off." reason={pluginOffReason(widgetPlugin(w.type))} />}
                     {check.status === 'met' && (
                       <Renderer
                         spec={w}

@@ -8,7 +8,7 @@ import { validatePluginChoices, validatePluginsFile } from '../config/plugins-va
 import { ConfigValidationError } from '../config/validator.js';
 import { widgetPlugin, WIDGET_TYPES } from '../dashboards/widget-specs.js';
 import { PLUGIN_IDS, isPluginId } from '../plugins/ids.js';
-import { PLUGINS, type PluginRegistry } from '../plugins/manifest.js';
+import { PLUGINS } from '../plugins/manifest.js';
 import { pluginSwitchRefusal, resolvePluginStatuses, withPluginChoice } from '../plugins/state.js';
 import { workspaceCapabilities } from '../sources/capabilities.js';
 
@@ -17,22 +17,10 @@ const GCP = workspaceCapabilities(['gcp']);
 const FOCUS = workspaceCapabilities(['focus']);
 const NO_SOURCE = workspaceCapabilities([]);
 
-/** The manifest with Budgets needing Digest: no plugin needs another today,
- *  so the dependency rules are tried on this one. */
-const BUDGETS_NEEDS_DIGEST: PluginRegistry = { ...PLUGINS, budgets: { ...PLUGINS.budgets, dependsOn: ['digest'] } };
-
 describe('the plugin manifest', () => {
   it('lists each plugin under its own id', () => {
     for (const id of PLUGIN_IDS) expect(PLUGINS[id].id).toBe(id);
     expect(Object.keys(PLUGINS)).toEqual([...PLUGIN_IDS]);
-  });
-
-  it('puts every plugin after the plugins it depends on, and none on itself', () => {
-    for (const [index, id] of PLUGIN_IDS.entries()) {
-      for (const dep of PLUGINS[id].dependsOn ?? []) {
-        expect(PLUGIN_IDS.indexOf(dep), `${id} depends on ${dep}`).toBeLessThan(index);
-      }
-    }
   });
 
   it('keeps only Dashboards always on, and the AI assistant off by default', () => {
@@ -50,10 +38,6 @@ describe('the plugin manifest', () => {
     expect(widgetPlugin('baseline')).toBe('baselines');
     expect(widgetPlugin('burndown')).toBe('dashboards');
     expect(WIDGET_TYPES.filter(type => type !== 'baseline').every(type => widgetPlugin(type) === 'dashboards')).toBe(true);
-  });
-
-  it('has no plugin that needs another', () => {
-    expect(PLUGIN_IDS.filter(id => (PLUGINS[id].dependsOn ?? []).length > 0)).toEqual([]);
   });
 });
 
@@ -85,30 +69,12 @@ describe('resolvePluginStatuses', () => {
     expect(statuses.dashboards).toEqual({ status: 'on', locked: true });
     expect(statuses['ai-assistant']).toEqual({ status: 'on', locked: false });
   });
-
-  it('blocks a plugin while one it needs is off', () => {
-    const statuses = resolvePluginStatuses({ digest: false }, AWS, BUDGETS_NEEDS_DIGEST);
-    expect(statuses.digest).toEqual({ status: 'off' });
-    expect(statuses.budgets).toEqual({ status: 'blocked', by: 'digest' });
-    // Chosen off, it is off: what it needs doesn't matter then.
-    expect(resolvePluginStatuses({ digest: false, budgets: false }, AWS, BUDGETS_NEEDS_DIGEST).budgets).toEqual({ status: 'off' });
-  });
 });
 
 describe('withPluginChoice', () => {
-  it('turns on the plugins a plugin needs when it is turned on', () => {
-    expect(withPluginChoice({ digest: false, budgets: false }, 'budgets', true, BUDGETS_NEEDS_DIGEST)).toEqual({ digest: true, budgets: true });
-  });
-
-  it('leaves the plugins that need one as chosen when it is turned off, so they come back with it', () => {
-    const off = withPluginChoice({}, 'digest', false, BUDGETS_NEEDS_DIGEST);
-    expect(off).toEqual({ digest: false });
-    expect(resolvePluginStatuses(off, AWS, BUDGETS_NEEDS_DIGEST).budgets.status).toBe('blocked');
-    expect(resolvePluginStatuses(withPluginChoice(off, 'digest', true, BUDGETS_NEEDS_DIGEST), AWS, BUDGETS_NEEDS_DIGEST).budgets.status).toBe('on');
-  });
-
-  it('keeps the other choices, in the manifest order', () => {
+  it('sets the one choice and keeps the others, in the manifest order', () => {
     expect(Object.keys(withPluginChoice({ tags: false, trends: false }, 'digest', false))).toEqual(['trends', 'digest', 'tags']);
+    expect(withPluginChoice({ budgets: false, tags: false }, 'budgets', true)).toEqual({ budgets: true, tags: false });
   });
 });
 
