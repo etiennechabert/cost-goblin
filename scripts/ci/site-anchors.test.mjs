@@ -332,25 +332,25 @@ describe('costgoblin.com hero gallery', () => {
   it('turns only in view, and waits while the pointer or the keyboard focus is on it', () => {
     const { window, document, reveal, running } = loadPage();
     const gallery = document.querySelector('[data-hero-gallery]');
-    expect(running(5000)).toBe(false);
+    expect(running(2000)).toBe(false);
     reveal(gallery);
-    expect(running(5000)).toBe(true);
+    expect(running(2000)).toBe(true);
 
     // Turning would hide the screenshot link that has the focus, and drop it.
     document.querySelector('.hero-shot.is-active').focus();
-    expect(running(5000)).toBe(false);
+    expect(running(2000)).toBe(false);
     document.activeElement.blur();
-    expect(running(5000)).toBe(true);
+    expect(running(2000)).toBe(true);
 
     gallery.dispatchEvent(new window.MouseEvent('mouseenter'));
-    expect(running(5000)).toBe(false);
+    expect(running(2000)).toBe(false);
     gallery.dispatchEvent(new window.MouseEvent('mouseleave'));
-    expect(running(5000)).toBe(true);
+    expect(running(2000)).toBe(true);
 
     // Picked a tab: it stays there.
     document.querySelector('.hero-tab:not(.is-active)').click();
     document.activeElement.blur();
-    expect(running(5000)).toBe(false);
+    expect(running(2000)).toBe(false);
   });
 
   it('names a screenshot that exists for every screen', () => {

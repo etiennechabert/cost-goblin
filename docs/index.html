@@ -3112,7 +3112,7 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
     document.querySelectorAll('[data-animate]').forEach(el => observer.observe(el));
 
     // --- Hero gallery ---
-    // Five screens behind tabs. It turns every few seconds while in view, and
+    // Five screens behind tabs. It turns every two seconds while in view, and
     // stops for good once the reader picks a tab or opens a screenshot. It
     // waits while the pointer or the keyboard focus is on it: turning would
     // hide the screenshot link that has the focus, and drop it.
@@ -3122,7 +3122,7 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
       if (!gallery) return;
       const tabs = [...gallery.querySelectorAll('.hero-tab')];
       const shots = [...gallery.querySelectorAll('.hero-shot')];
-      const INTERVAL = 5000;
+      const INTERVAL = 2000;
       let current = 0;
       let timer = null;
       let stopped = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
