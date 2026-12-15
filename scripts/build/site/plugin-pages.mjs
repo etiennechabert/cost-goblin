@@ -343,13 +343,20 @@ ${FOOTER}`;
 const GRID_START = '<!-- plugin-grid:start -->';
 const GRID_END = '<!-- plugin-grid:end -->';
 
-/** The group a plugin's card goes in: the billing sources that can feed it. */
+/** The always-on group: the parts every workspace has (the billing sources,
+ *  dimensions) and the plugins it can't switch off, in the order they read. */
+const ALWAYS_ON = { key: 'always', label: 'Always on', rank: 0 };
+const ALWAYS_ON_ORDER = ['sources', 'dashboards', 'dimensions'];
+
+/** The group a plugin's card goes in: always on, then the plugins every
+ *  billing source can feed, then the vendor-specific ones, widest first. */
 function sourceGroup(plugin) {
+  if (plugin.alwaysOn === true) return ALWAYS_ON;
   const fed = sourceSupport(plugin).filter((s) => s.reason === null).map((s) => s.type);
   if (fed.length === 0) throw new Error(`No billing source can feed the plugin '${plugin.id}': its card would say nothing true`);
-  if (fed.length === sourceTypes().length) return { key: 'all', label: 'Every billing source', size: fed.length };
+  if (fed.length === sourceTypes().length) return { key: 'all', label: 'Every billing source', rank: 1 };
   const names = fed.map((type) => GROUP_SOURCE_NAMES[type]);
-  return { key: fed.join('+'), label: names.length === 1 ? `${names[0]} only` : names.join(', '), size: fed.length };
+  return { key: fed.join('+'), label: names.length === 1 ? `${names[0]} only` : names.join(', '), rank: 1 + sourceTypes().length - fed.length };
 }
 
 /** The terminal the AI assistant's card previews: the first tools, then a count of the rest. */
@@ -439,19 +446,23 @@ function gridItems() {
     href: part.href,
     anchors: part.anchors,
     chips: [],
-    group: { key: 'all', label: 'Every billing source', size: sourceTypes().length },
+    group: ALWAYS_ON,
     visual: { kind: 'shot', shot: part.shot },
     caption: `<strong>${part.label}.</strong> ${part.blurb} <a href="${part.href}">How to set it up</a>`,
   }));
-  // Grouped by the billing sources that feed them, the widest group first;
-  // the built-in parts feed every source, so they close the first group.
+  // Grouped: always on first, then by the billing sources that feed them.
   const groups = new Map();
   for (const item of [...plugins, ...builtIn]) {
     const group = groups.get(item.group.key) ?? { ...item.group, items: [] };
     group.items.push(item);
     groups.set(item.group.key, group);
   }
-  return [...groups.values()].sort((a, b) => b.size - a.size);
+  const always = groups.get(ALWAYS_ON.key);
+  if (always !== undefined) {
+    const at = (item) => (ALWAYS_ON_ORDER.includes(item.id) ? ALWAYS_ON_ORDER.indexOf(item.id) : ALWAYS_ON_ORDER.length);
+    always.items.sort((a, b) => at(a) - at(b));
+  }
+  return [...groups.values()].sort((a, b) => a.rank - b.rank);
 }
 
 function gridCard(item, active) {

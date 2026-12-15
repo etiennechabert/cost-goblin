@@ -2151,11 +2151,20 @@
            plugin-pages-content.mjs, then run it, rather than this block. -->
       <div class="pgrid" data-animate>
         <div class="pgrid-cards">
-          <div class="pgrid-group-label">Every billing source</div>
-          <a class="pgrid-card is-active" href="/plugins/dashboards/" data-preview="dashboards"><span id="feature-overview" class="pgrid-anchor"></span><span id="feature-views" class="pgrid-anchor"></span>
+          <div class="pgrid-group-label">Always on</div>
+          <a class="pgrid-card is-active" href="#get-started" data-preview="sources"><span id="feature-sources" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Billing sources</span>
+            <span class="pgrid-headline">AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</span>
+          </a>
+          <a class="pgrid-card" href="/plugins/dashboards/" data-preview="dashboards"><span id="feature-overview" class="pgrid-anchor"></span><span id="feature-views" class="pgrid-anchor"></span>
             <span class="pgrid-name">Dashboards</span>
             <span class="pgrid-headline">Cloud cost dashboards, built from your own billing data</span>
           </a>
+          <a class="pgrid-card" href="#get-started" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Dimensions</span>
+            <span class="pgrid-headline">Messy tags become clean dimensions, at query time</span>
+          </a>
+          <div class="pgrid-group-label">Every billing source</div>
           <a class="pgrid-card" href="/plugins/explorer/" data-preview="explorer"><span id="feature-explorer" class="pgrid-anchor"></span>
             <span class="pgrid-name">Explorer</span>
             <span class="pgrid-headline">Every line item behind every total</span>
@@ -2188,14 +2197,6 @@
             <span class="pgrid-name">AI assistant</span>
             <span class="pgrid-headline">Talk to your cloud costs with an AI assistant</span><span class="pgrid-chip">Off by default</span>
           </a>
-          <a class="pgrid-card" href="#get-started" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
-            <span class="pgrid-name">Dimensions</span>
-            <span class="pgrid-headline">Messy tags become clean dimensions, at query time</span>
-          </a>
-          <a class="pgrid-card" href="#get-started" data-preview="sources"><span id="feature-sources" class="pgrid-anchor"></span>
-            <span class="pgrid-name">Billing sources</span>
-            <span class="pgrid-headline">AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</span>
-          </a>
           <div class="pgrid-group-label">AWS, Azure and other FOCUS files</div>
           <a class="pgrid-card" href="/plugins/commitments/" data-preview="commitments"><span id="feature-commitments" class="pgrid-anchor"></span>
             <span class="pgrid-name">Commitments</span>
@@ -2208,11 +2209,23 @@
           </a>
         </div>
         <div class="pgrid-preview">
-        <figure class="pgrid-shot is-active" data-preview="dashboards">
+        <figure class="pgrid-shot is-active" data-preview="sources">
+          <a class="pgrid-frame" href="#get-started" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/sources.png" alt="CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Billing sources.</strong> Sync FOCUS&nbsp;1.2 exports from S3 and Cloud Storage, or open a folder of FOCUS files: an Azure Cost Management export, or any other vendor&rsquo;s. <a href="#get-started">How to set it up</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="dashboards">
           <a class="pgrid-frame" href="/plugins/dashboards/" tabindex="-1" aria-hidden="true">
             <img src="/screenshots/cost-overview.png" alt="CostGoblin cost overview dashboard showing total cost, daily spend by service, and account, region and service breakdowns" width="1440" height="900" loading="lazy">
           </a>
           <figcaption><strong>Dashboards.</strong> Dashboards is where CostGoblin opens: a set of ready-made dashboards that each answer one question about your bill, and as many of your own as you want, built from a library of widgets. Every widget reads the same local copy of your billing data, so a filter or a date change redraws the page in milliseconds. <a href="/plugins/dashboards/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="dimensions">
+          <a class="pgrid-frame" href="#get-started" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/dimensions.png" alt="CostGoblin dimensions configuration showing built-in and custom tag dimensions with drag-to-reorder" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Dimensions.</strong> Rename, alias, group and fall back across any tag key, so <code>prod</code>, <code>Prod</code> and <code>production</code> become one value. Every change applies at once, in every view, with no re-processing. <a href="#get-started">How to set it up</a></figcaption>
         </figure>
         <figure class="pgrid-shot" data-preview="explorer">
           <a class="pgrid-frame" href="/plugins/explorer/" tabindex="-1" aria-hidden="true">
@@ -2290,18 +2303,6 @@
             </div>
           </a>
           <figcaption><strong>AI assistant.</strong> The AI assistant plugin runs a Model Context Protocol server on your machine, so an assistant such as Claude can answer questions about your bill from the same local data the app shows. It is off until you turn it on, workspace by workspace. <a href="/plugins/ai-assistant/">Read more</a></figcaption>
-        </figure>
-        <figure class="pgrid-shot" data-preview="dimensions">
-          <a class="pgrid-frame" href="#get-started" tabindex="-1" aria-hidden="true">
-            <img src="/screenshots/dimensions.png" alt="CostGoblin dimensions configuration showing built-in and custom tag dimensions with drag-to-reorder" width="1440" height="900" loading="lazy">
-          </a>
-          <figcaption><strong>Dimensions.</strong> Rename, alias, group and fall back across any tag key, so <code>prod</code>, <code>Prod</code> and <code>production</code> become one value. Every change applies at once, in every view, with no re-processing. <a href="#get-started">How to set it up</a></figcaption>
-        </figure>
-        <figure class="pgrid-shot" data-preview="sources">
-          <a class="pgrid-frame" href="#get-started" tabindex="-1" aria-hidden="true">
-            <img src="/screenshots/sources.png" alt="CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files" width="1440" height="900" loading="lazy">
-          </a>
-          <figcaption><strong>Billing sources.</strong> Sync FOCUS&nbsp;1.2 exports from S3 and Cloud Storage, or open a folder of FOCUS files: an Azure Cost Management export, or any other vendor&rsquo;s. <a href="#get-started">How to set it up</a></figcaption>
         </figure>
         <figure class="pgrid-shot" data-preview="commitments">
           <a class="pgrid-frame" href="/plugins/commitments/" tabindex="-1" aria-hidden="true">
