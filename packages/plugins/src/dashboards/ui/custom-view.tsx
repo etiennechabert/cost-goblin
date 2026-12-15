@@ -240,8 +240,10 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
     for (const dim of dimensions) {
       const dimId = getDimensionId(dim);
       if (filterCacheRef.current.has(dimId)) continue;
+      // A prefetch for a range the view has since left (a running query isn't
+      // cancelled) can land after the new range's: it must not fill the cache.
       api.getFilterValues(dimId, {}, dateRange, undefined, `filter-bar:prefetch:${dimId}`).then(values => {
-        filterCacheRef.current.set(dimId, values);
+        if (filterCacheDateKeyRef.current === dateKey) filterCacheRef.current.set(dimId, values);
       }).catch(() => undefined);
     }
   }, [dimensions, dateRange, api]);
@@ -280,10 +282,7 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
   }
 
   function handleGetFilterValues(dimensionId: DimensionId, currentFilters: FilterMap): Promise<FilterValue[]> {
-    const hasActiveFilters = Object.keys(currentFilters).some(k => {
-      const v = currentFilters[k as DimensionId];
-      return v !== undefined && v.length > 0;
-    });
+    const hasActiveFilters = Object.values(currentFilters).some(v => v !== undefined && v.length > 0);
     const cached = filterCacheRef.current.get(dimensionId);
     if (!hasActiveFilters && cached !== undefined) {
       return Promise.resolve(cached);

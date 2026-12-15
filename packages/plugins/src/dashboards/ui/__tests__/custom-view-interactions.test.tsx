@@ -566,6 +566,40 @@ describe('CustomView — filter bar', () => {
     await waitFor(() => { expect(prefetches()).toBe(14); });
   });
 
+  it('drops a prefetch for the previous period that lands after the new one', async () => {
+    class SlowPrefetchApi extends ViewApi {
+      releaseStale: (() => void) | null = null;
+      override getFilterValues(
+        dimensionId?: string,
+        filters?: Record<string, readonly string[]>,
+        dateRange?: { start: string; end: string },
+        opts?: { bypassCostScope?: boolean },
+        origin?: string,
+      ): Promise<{ value: string; label: string; count: number }[]> {
+        const values = super.getFilterValues(dimensionId, filters, dateRange, opts, origin);
+        if (origin !== 'filter-bar:prefetch:service' || dateRange?.start !== DEFAULT_START) return values;
+        return new Promise((resolve) => {
+          this.releaseStale = () => { resolve([{ value: 'Amazon Stale', label: 'Amazon Stale', count: 1 }]); };
+        });
+      }
+    }
+    const api = new SlowPrefetchApi();
+    const { user } = renderView(SUMMARY, api);
+    const prefetches = (): number => api.filterValueCalls.filter(c => c.origin?.startsWith('filter-bar:prefetch:') === true).length;
+    await waitFor(() => { expect(prefetches()).toBe(7); });
+
+    await user.click(screen.getByRole('button', { name: /Last 30 days/ }));
+    await user.click(await screen.findByRole('button', { name: 'Last 90 days' }));
+    await waitFor(() => { expect(prefetches()).toBe(14); });
+    api.releaseStale?.();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    await user.click(screen.getByRole('button', { name: 'Service' }));
+    expect(await screen.findByRole('checkbox', { name: 'Amazon EC2' })).toBeDefined();
+    expect(screen.queryByRole('checkbox', { name: 'Amazon Stale' })).toBeNull();
+    expect(api.filterValueCalls.filter(c => c.origin === 'filter-bar:service')).toHaveLength(0);
+  });
+
   it('persists the session after a change and swallows a failed write', async () => {
     class ReadOnlyApi extends ViewApi {
       override saveExplorerPreferences(prefs: ExplorerPreferencesUpdate): Promise<void> {
