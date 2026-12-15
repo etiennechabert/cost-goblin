@@ -1228,6 +1228,13 @@
     }
     .plugin-note:empty { display: none; }
     .plugin-row.is-unavailable .plugin-name { color: var(--text-muted); }
+    .plugin-name a { color: inherit; text-decoration: none; }
+    .plugin-name a:hover { color: var(--emerald); text-decoration: underline; text-underline-offset: 3px; }
+    .plugins-intro a {
+      color: var(--emerald);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
 
     .plugin-switch {
       position: relative;
@@ -2693,7 +2700,7 @@
         <div class="slide-badge slide-badge--new">New in v0.11</div>
         <div class="section-label">Plugins<a class="anchor-link" href="#plugins" aria-label="Copy link to the Plugins section"></a></div>
         <h2 class="section-title">Keep the pages you use.<br>Switch off the rest.</h2>
-        <p class="plugins-intro">Every analysis page in CostGoblin is a plugin: Explorer, Trends, Digest, Forecast, Budgets, Commitments and the rest. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and the app shows only what you leave on. Try it here: pick a billing source and flip a few switches.</p>
+        <p class="plugins-intro">Every analysis page in CostGoblin is a plugin: Explorer, Trends, Digest, Forecast, Budgets, Commitments and the rest. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and the app shows only what you leave on. Try it here: pick a billing source and flip a few switches, or <a href="/plugins/">read about each plugin</a>.</p>
       </div>
 
       <div class="plugins-layout" data-animate>
@@ -2728,7 +2735,7 @@
           <ul class="plugins-list" aria-label="Plugins">
             <li class="plugin-row" data-plugin="dashboards" data-default="on" data-locked>
               <div>
-                <div class="plugin-name">Dashboards</div>
+                <div class="plugin-name"><a href="/plugins/dashboards/">Dashboards</a></div>
                 <div class="plugin-desc">Your dashboards and the widgets on them. The home page, so it is always on.</div>
                 <div class="plugin-note">Always on.</div>
               </div>
@@ -2736,7 +2743,7 @@
             </li>
             <li class="plugin-row" data-plugin="explorer" data-default="on">
               <div>
-                <div class="plugin-name">Explorer</div>
+                <div class="plugin-name"><a href="/plugins/explorer/">Explorer</a></div>
                 <div class="plugin-desc">Browse the billing line items behind any total, row by row.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2744,7 +2751,7 @@
             </li>
             <li class="plugin-row" data-plugin="trends" data-default="on">
               <div>
-                <div class="plugin-name">Trends</div>
+                <div class="plugin-name"><a href="/plugins/trends/">Trends</a></div>
                 <div class="plugin-desc">What grew and what shrank between two periods.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2752,7 +2759,7 @@
             </li>
             <li class="plugin-row" data-plugin="digest" data-default="on">
               <div>
-                <div class="plugin-name">Digest</div>
+                <div class="plugin-name"><a href="/plugins/digest/">Digest</a></div>
                 <div class="plugin-desc">A summary of unusual spend after each sync, with a notification.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2760,7 +2767,7 @@
             </li>
             <li class="plugin-row" data-plugin="forecast" data-default="on">
               <div>
-                <div class="plugin-name">Forecast</div>
+                <div class="plugin-name"><a href="/plugins/forecast/">Forecast</a></div>
                 <div class="plugin-desc">Where this month&rsquo;s spend is heading, and the burndown widget.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2768,7 +2775,7 @@
             </li>
             <li class="plugin-row" data-plugin="budgets" data-default="on" data-depends="forecast">
               <div>
-                <div class="plugin-name">Budgets</div>
+                <div class="plugin-name"><a href="/plugins/budgets/">Budgets</a></div>
                 <div class="plugin-desc">Monthly budgets checked against the month-end forecast.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2776,7 +2783,7 @@
             </li>
             <li class="plugin-row" data-plugin="baselines" data-default="on">
               <div>
-                <div class="plugin-name">Baselines</div>
+                <div class="plugin-name"><a href="/plugins/baselines/">Baselines</a></div>
                 <div class="plugin-desc">The normal range of a cost, and when it drifts out of it.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2784,7 +2791,7 @@
             </li>
             <li class="plugin-row" data-plugin="tags" data-default="on">
               <div>
-                <div class="plugin-name">Tags</div>
+                <div class="plugin-name"><a href="/plugins/tags/">Tags</a></div>
                 <div class="plugin-desc">Spend on resources that lack the tags your dimensions read.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2792,7 +2799,7 @@
             </li>
             <li class="plugin-row" data-plugin="commitments" data-default="on" data-requires="commitmentLines">
               <div>
-                <div class="plugin-name">Commitments</div>
+                <div class="plugin-name"><a href="/plugins/commitments/">Commitments</a></div>
                 <div class="plugin-desc">Savings plans and reservations: how much they cover, and what goes unused.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2800,7 +2807,7 @@
             </li>
             <li class="plugin-row" data-plugin="findings" data-default="on" data-requires="recommendationsExport">
               <div>
-                <div class="plugin-name">Findings</div>
+                <div class="plugin-name"><a href="/plugins/findings/">Findings</a></div>
                 <div class="plugin-desc">Savings recommendations from AWS Cost Optimization Hub.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -2808,7 +2815,7 @@
             </li>
             <li class="plugin-row" data-plugin="ai-assistant" data-default="off">
               <div>
-                <div class="plugin-name">AI assistant</div>
+                <div class="plugin-name"><a href="/plugins/ai-assistant/">AI assistant</a></div>
                 <div class="plugin-desc">A local MCP server that lets an AI assistant read your costs.</div>
                 <div class="plugin-note"></div>
               </div>
@@ -3026,6 +3033,7 @@
     <div class="inner">
       <div class="left">&copy; 2026 CostGoblin</div>
       <div class="right">
+        <a href="/plugins/">Plugins</a>
         <a href="/imprint.html">Imprint</a>
         <a href="/privacy.html">Privacy</a>
         <a href="/code-signing.html">Code Signing</a>

@@ -1,0 +1,340 @@
+// Writes costgoblin.com's plugin pages: docs/plugins/index.html, and one
+// docs/plugins/<id>/index.html per plugin of the app's manifest. Each page's
+// name, one-line description, default, dependencies and billing sources come
+// from packages/core (the manifest and the source capabilities, with the
+// app's own reason for a source that can't feed it); the rest of its words
+// come from plugin-pages-content.mjs.
+//
+//   npx tsx scripts/build/site/plugin-pages.mjs
+//
+// The pages are committed: GitHub Pages serves docs/ as it is.
+// scripts/ci/site-plugin-pages.test.mjs renders them again and fails when the
+// committed files differ, so run this after changing the manifest, a source's
+// capabilities or the content file.
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PLUGIN_IDS, PLUGINS, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../../../packages/core/src/browser.ts';
+import { PLUGIN_PAGES } from './plugin-pages-content.mjs';
+
+const SITE = 'https://costgoblin.com';
+const REPO = 'https://github.com/etiennechabert/cost-goblin';
+
+/** The billing sources, as the site names them, in the order it lists them. */
+const SOURCE_NAMES = { aws: 'AWS', gcp: 'Google Cloud', focus: 'FOCUS 1.2 files' };
+const SOURCE_NOTES = { focus: 'Azure, or any other vendor&rsquo;s export' };
+
+/** Escapes text for HTML. The content file's strings are HTML already. */
+function text(value) {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+function pagePath(id) {
+  return `/plugins/${id}/`;
+}
+
+function sourceTypes() {
+  const types = Object.keys(SOURCE_CAPABILITIES);
+  const order = Object.keys(SOURCE_NAMES);
+  for (const type of types) {
+    if (!order.includes(type)) throw new Error(`plugin-pages.mjs has no name for the source type '${type}': add it to SOURCE_NAMES`);
+  }
+  return order.filter((type) => types.includes(type));
+}
+
+/** For each source type, null when it feeds the plugin, else the app's reason. */
+function sourceSupport(plugin) {
+  return sourceTypes().map((type) => ({ type, reason: unmetRequirement(plugin.requires, workspaceCapabilities([type])) }));
+}
+
+function dependantsOf(id) {
+  return PLUGIN_IDS.filter((other) => (PLUGINS[other].dependsOn ?? []).includes(id));
+}
+
+const STAR_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
+const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+
+function head({ title, description, path, image, imageAlt, breadcrumb }) {
+  const url = `${SITE}${path}`;
+  const crumbs = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: breadcrumb.map((crumb, i) => ({ '@type': 'ListItem', position: i + 1, name: crumb.name, item: `${SITE}${crumb.path}` })),
+  };
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${title}</title>
+  <meta name="description" content="${description}">
+  <link rel="canonical" href="${url}">
+  <meta property="og:title" content="${title}">
+  <meta property="og:description" content="${description}">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="${url}">
+  <meta property="og:site_name" content="CostGoblin">
+  <meta property="og:image" content="${SITE}/screenshots/${image}">
+  <meta property="og:image:alt" content="${imageAlt}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <script type="application/ld+json">
+  ${JSON.stringify(crumbs)}
+  </script>
+  <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+  <link href="https://fonts.bunny.net/css?family=dm-mono:400,500|outfit:300,400,500,600,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/plugin-pages.css">
+</head>
+<body>
+  <nav class="site-nav">
+    <div class="inner">
+      <a href="/" class="nav-logo">CostGoblin</a>
+      <div class="nav-links">
+        <a href="/plugins/"${path === '/plugins/' ? ' aria-current="page"' : ''}>Plugins</a>
+        <a href="/#showcase" class="nav-wide">Features</a>
+        <a href="/#download">Download</a>
+        <a href="/#get-started" class="nav-wide">Setup</a>
+        <a href="${REPO}" target="_blank" rel="noopener" class="gh-star">${STAR_ICON} Star</a>
+      </div>
+    </div>
+  </nav>
+`;
+}
+
+function breadcrumbNav(breadcrumb) {
+  const items = breadcrumb.map((crumb, i) => (i === breadcrumb.length - 1
+    ? `<li><span aria-current="page">${text(crumb.name)}</span></li>`
+    : `<li><a href="${crumb.path}">${text(crumb.name)}</a></li>`));
+  return `    <nav class="crumbs" aria-label="Breadcrumb"><ol>${items.join('')}</ol></nav>\n`;
+}
+
+const FOOTER = `  <footer>
+    <div class="inner">
+      <div class="left">&copy; 2026 CostGoblin</div>
+      <div class="right">
+        <a href="/plugins/">Plugins</a>
+        <a href="/imprint.html">Imprint</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/code-signing.html">Code Signing</a>
+        <a href="${REPO}" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
+`;
+
+function closingCta() {
+  return `    <section class="closing-cta">
+      <h2>Free, open source, and your billing data stays on your laptop</h2>
+      <p>CostGoblin syncs your billing exports to your machine and queries them with DuckDB. No servers, no SaaS fees, no cross-account role.</p>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary">${DOWNLOAD_ICON} Download CostGoblin</a>
+        <a href="/#get-started" class="btn-secondary">Connect your billing data</a>
+      </div>
+    </section>
+`;
+}
+
+/** The chip saying how the plugin starts in a workspace. */
+function defaultChip(plugin) {
+  if (plugin.alwaysOn === true) return '<span class="chip chip-on">Always on</span>';
+  return plugin.defaultOn ? '<span class="chip chip-on">On by default</span>' : '<span class="chip">Off by default</span>';
+}
+
+function sourceChips(plugin) {
+  return sourceSupport(plugin).map(({ type, reason }) => (reason === null
+    ? `<span class="chip chip-source">${SOURCE_NAMES[type]}</span>`
+    : `<span class="chip chip-missing"><span class="visually-hidden">Not on </span>${SOURCE_NAMES[type]}</span>`)).join('');
+}
+
+function shot(s, eager) {
+  return `<a href="/screenshots/${s.src}" class="shot"><img src="/screenshots/${s.src}" alt="${s.alt}" width="${s.width}" height="${s.height}" loading="${eager ? 'eager' : 'lazy'}"></a>`;
+}
+
+function pluginCard(id, heading = 'h3') {
+  const plugin = PLUGINS[id];
+  const page = PLUGIN_PAGES[id];
+  return `<a class="plugin-card" href="${pagePath(id)}">
+          <${heading}>${text(plugin.label)}</${heading}>
+          <p class="plugin-card-headline">${page.headline}</p>
+          <div class="chips">${defaultChip(plugin)}${sourceChips(plugin)}</div>
+        </a>`;
+}
+
+/** The plugins whose tools the AI assistant's page lists beside its own. */
+function toolsOfOthers() {
+  return PLUGIN_IDS.filter((id) => id !== 'ai-assistant' && PLUGIN_PAGES[id].tools.length > 0);
+}
+
+function renderPluginPage(id) {
+  const plugin = PLUGINS[id];
+  const page = PLUGIN_PAGES[id];
+  const path = pagePath(id);
+  const breadcrumb = [{ name: 'Home', path: '/' }, { name: 'Plugins', path: '/plugins/' }, { name: plugin.label, path }];
+  const image = page.shots[0] ?? { src: 'og-image.png', alt: 'CostGoblin&rsquo;s cost overview dashboard: daily spend by service, with account, region and service breakdowns' };
+  let html = head({ title: `${page.title} | CostGoblin`, description: page.metaDescription, path, image: image.src, imageAlt: image.alt, breadcrumb });
+  html += '  <main class="container">\n';
+  html += breadcrumbNav(breadcrumb);
+
+  html += `    <header class="plugin-hero">
+      <div class="section-label">${text(plugin.label)} plugin</div>
+      <h1>${page.headline}</h1>
+      <p class="lede">${page.lede}</p>
+      <div class="chips">${defaultChip(plugin)}${(plugin.dependsOn ?? []).map((dep) => `<a class="chip" href="${pagePath(dep)}">Needs ${text(PLUGINS[dep].label)}</a>`).join('')}${sourceChips(plugin)}</div>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary">${DOWNLOAD_ICON} Download CostGoblin</a>
+${page.feature === undefined ? '' : `        <a href="/#${page.feature}" class="btn-secondary">See it on the home page</a>\n`}      </div>
+    </header>
+`;
+
+  if (page.shots.length > 0) {
+    html += `    <div class="shots">\n      ${page.shots.map((s, i) => shot(s, i === 0)).join('\n      ')}\n    </div>\n`;
+  }
+
+  html += `    <div class="plugin-body">
+      <section>
+        <h2>Questions it answers</h2>
+        <ul class="questions">
+${page.questions.map((q) => `          <li>${q}</li>`).join('\n')}
+        </ul>
+      </section>
+
+      <section>
+        <h2>How it works</h2>
+${page.how.map((p) => `        <p>${p}</p>`).join('\n')}
+      </section>
+
+      <section>
+        <h2>Billing sources</h2>
+        <table class="sources">
+          <tbody>
+${sourceSupport(plugin).map(({ type, reason }) => `            <tr${reason === null ? '' : ' class="is-missing"'}>
+              <th scope="row">${SOURCE_NAMES[type]}${SOURCE_NOTES[type] === undefined ? '' : `<span class="source-note">${SOURCE_NOTES[type]}</span>`}</th>
+              <td>${reason === null ? 'Available' : `Not available. ${text(reason)}`}</td>
+            </tr>`).join('\n')}
+          </tbody>
+        </table>
+      </section>
+`;
+
+  if (id === 'ai-assistant') {
+    html += `
+      <section>
+        <h2>Its tools</h2>
+        <ul class="tools">
+${page.tools.map((tool) => `          <li><code>${tool}</code></li>`).join('\n')}
+        </ul>
+        <p>And the tools of the other plugins that are on in the workspace:</p>
+        <ul class="tools tools-by-plugin">
+${toolsOfOthers().map((other) => `          <li><a href="${pagePath(other)}">${text(PLUGINS[other].label)}</a>: ${PLUGIN_PAGES[other].tools.map((tool) => `<code>${tool}</code>`).join(', ')}</li>`).join('\n')}
+        </ul>
+      </section>
+`;
+  } else if (page.tools.length > 0) {
+    html += `
+      <section>
+        <h2>AI assistant tools</h2>
+        <p>With the <a href="${pagePath('ai-assistant')}">AI assistant</a> plugin on, an assistant connected to CostGoblin can use:</p>
+        <ul class="tools">
+${page.tools.map((tool) => `          <li><code>${tool}</code></li>`).join('\n')}
+        </ul>
+      </section>
+`;
+  }
+
+  const settingsLines = [];
+  if (plugin.alwaysOn === true) settingsLines.push(`${text(plugin.label)} is the home page, so it is always on.`);
+  else if (plugin.defaultOn) settingsLines.push(`${text(plugin.label)} is on in a new workspace. Switch it off in <strong>Settings &rsaquo; Plugins</strong> and its page, widgets and AI tools leave the app, and it does no work after a sync. Nothing is deleted: switch it back on and it is all there.`);
+  else settingsLines.push(`${text(plugin.label)} is off until you switch it on in <strong>Settings &rsaquo; Plugins</strong>, workspace by workspace.`);
+  for (const dep of plugin.dependsOn ?? []) {
+    settingsLines.push(`It needs <a href="${pagePath(dep)}">${text(PLUGINS[dep].label)}</a>: switching it on switches ${text(PLUGINS[dep].label)} on too.`);
+  }
+  for (const dependant of dependantsOf(id)) {
+    settingsLines.push(`<a href="${pagePath(dependant)}">${text(PLUGINS[dependant].label)}</a> needs it, and waits while it is off.`);
+  }
+  html += `
+      <section>
+        <h2>In Settings &rsaquo; Plugins</h2>
+${settingsLines.map((line) => `        <p>${line}</p>`).join('\n')}
+      </section>
+    </div>
+
+    <section class="related">
+      <h2>Related plugins</h2>
+      <div class="plugin-grid">
+        ${page.related.map((other) => pluginCard(other)).join('\n        ')}
+      </div>
+      <p class="all-plugins"><a href="/plugins/">See all ${PLUGIN_IDS.length} plugins</a></p>
+    </section>
+
+${closingCta()}  </main>
+
+${FOOTER}`;
+  return html;
+}
+
+function renderIndexPage() {
+  const path = '/plugins/';
+  const breadcrumb = [{ name: 'Home', path: '/' }, { name: 'Plugins', path }];
+  let html = head({
+    title: 'Plugins: the parts of CostGoblin, one switch each | CostGoblin',
+    description: 'Every CostGoblin page is a plugin: dashboards, explorer, trends, digest, forecast, budgets, baselines, tags, commitments, findings and an AI assistant.',
+    path,
+    image: 'og-image.png',
+    imageAlt: 'CostGoblin&rsquo;s cost overview dashboard: daily spend by service, with account, region and service breakdowns',
+    breadcrumb,
+  });
+  html += `  <main class="container">
+${breadcrumbNav(breadcrumb)}    <header class="plugin-hero">
+      <div class="section-label">Plugins</div>
+      <h1>The parts of CostGoblin, one switch each</h1>
+      <p class="lede">Every analysis page in CostGoblin is a plugin. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and every workspace keeps its own set. A plugin your billing source can&rsquo;t feed is greyed out with the reason, and one you switch off leaves the nav, the widget catalog and the AI assistant&rsquo;s tools without deleting anything.</p>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary">${DOWNLOAD_ICON} Download CostGoblin</a>
+        <a href="/#plugins" class="btn-secondary">Try the switches</a>
+      </div>
+    </header>
+
+    <section class="index-grid">
+      <h2 class="visually-hidden">All plugins</h2>
+      <div class="plugin-grid">
+        ${PLUGIN_IDS.map((id) => pluginCard(id)).join('\n        ')}
+      </div>
+    </section>
+
+    <section class="index-repo">
+      <h2>One folder each, in the open</h2>
+      <p>In the <a href="${REPO}/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, every plugin has its own folder under <code>packages/plugins</code>, so you can see at a glance what each one adds to the app.</p>
+    </section>
+
+${closingCta()}  </main>
+
+${FOOTER}`;
+  return html;
+}
+
+/** Every page, keyed by its path under docs/. */
+export function renderPluginPages() {
+  for (const id of PLUGIN_IDS) {
+    if (PLUGIN_PAGES[id] === undefined) throw new Error(`plugin-pages-content.mjs has no page for the plugin '${id}'`);
+  }
+  for (const id of Object.keys(PLUGIN_PAGES)) {
+    if (!PLUGIN_IDS.includes(id)) throw new Error(`plugin-pages-content.mjs has a page for '${id}', which is no plugin`);
+  }
+  const pages = new Map([['plugins/index.html', renderIndexPage()]]);
+  for (const id of PLUGIN_IDS) pages.set(`plugins/${id}/index.html`, renderPluginPage(id));
+  return pages;
+}
+
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const docs = fileURLToPath(new URL('../../../docs/', import.meta.url));
+  for (const [file, html] of renderPluginPages()) {
+    const target = join(docs, file);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, html);
+  }
+  process.stdout.write(`Wrote ${PLUGIN_IDS.length + 1} plugin pages to docs/plugins/\n`);
+}
