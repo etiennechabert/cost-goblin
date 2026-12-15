@@ -332,14 +332,16 @@ ${FOOTER}`;
 const GRID_START = '<!-- plugin-grid:start -->';
 const GRID_END = '<!-- plugin-grid:end -->';
 
-/** A chip for a plugin that not every billing source can feed, or null. */
-function sourceLimit(plugin) {
-  const support = sourceSupport(plugin);
-  const missing = support.filter((s) => s.reason !== null).map((s) => SOURCE_NAMES[s.type]);
-  if (missing.length === 0) return null;
-  const fed = support.filter((s) => s.reason === null).map((s) => SOURCE_NAMES[s.type]);
+/** The billing sources as the home grid's group labels name them. */
+const GROUP_SOURCE_NAMES = { aws: 'AWS', gcp: 'Google Cloud', focus: 'Azure and other FOCUS files' };
+
+/** The group a plugin's card goes in: the billing sources that can feed it. */
+function sourceGroup(plugin) {
+  const fed = sourceSupport(plugin).filter((s) => s.reason === null).map((s) => s.type);
   if (fed.length === 0) throw new Error(`No billing source can feed the plugin '${plugin.id}': its card would say nothing true`);
-  return missing.length === 1 ? `Not on ${missing[0]}` : `${fed.join(' and ')} only`;
+  if (fed.length === sourceTypes().length) return { key: 'all', label: 'Every billing source', size: fed.length };
+  const names = fed.map((type) => GROUP_SOURCE_NAMES[type]);
+  return { key: fed.join('+'), label: names.length === 1 ? `${names[0]} only` : names.join(', '), size: fed.length };
 }
 
 /** The terminal the AI assistant's card previews: the first tools, then a count of the rest. */
@@ -405,8 +407,6 @@ function gridItems() {
     const page = PLUGIN_PAGES[id];
     const chips = [];
     if (plugin.alwaysOn !== true && !plugin.defaultOn) chips.push('Off by default');
-    const limit = sourceLimit(plugin);
-    if (limit !== null) chips.push(limit);
     let visual;
     if (page.shots[0] !== undefined) visual = { kind: 'shot', shot: page.shots[0] };
     else if (id === 'ai-assistant') visual = { kind: 'html', html: assistantTerminal() };
@@ -419,6 +419,7 @@ function gridItems() {
       href: pagePath(id),
       anchors: page.anchors,
       chips,
+      group: sourceGroup(plugin),
       visual,
       caption: `<strong>${text(plugin.label)}.</strong> ${page.lede} <a href="${pagePath(id)}">Read more</a>`,
     };
@@ -430,21 +431,27 @@ function gridItems() {
     href: part.href,
     anchors: part.anchors,
     chips: [],
+    group: { key: 'all', label: 'Every billing source', size: sourceTypes().length },
     visual: { kind: 'shot', shot: part.shot },
     caption: `<strong>${part.label}.</strong> ${part.blurb} <a href="${part.href}">How to set it up</a>`,
   }));
-  return { plugins, builtIn };
+  // Grouped by the billing sources that feed them, the widest group first;
+  // the built-in parts feed every source, so they close the first group.
+  const groups = new Map();
+  for (const item of [...plugins, ...builtIn]) {
+    const group = groups.get(item.group.key) ?? { ...item.group, items: [] };
+    group.items.push(item);
+    groups.set(item.group.key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.size - a.size);
 }
 
 function gridCard(item, active) {
   const anchors = item.anchors.map((anchor) => `<span id="${anchor}" class="pgrid-anchor"></span>`).join('');
-  const chips = item.chips.length === 0 ? '' : `\n            <span class="pgrid-chips">${item.chips.map((chip) => `<span class="pgrid-chip">${chip}</span>`).join('')}</span>`;
-  const thumb = item.visual.kind === 'shot'
-    ? `\n            <img class="pgrid-thumb" src="/screenshots/${item.visual.shot.src}" alt="" width="${item.visual.shot.width}" height="${item.visual.shot.height}" loading="lazy">`
-    : '';
+  const chips = item.chips.map((chip) => `<span class="pgrid-chip">${chip}</span>`).join('');
   return `          <a class="pgrid-card${active ? ' is-active' : ''}" href="${item.href}" data-preview="${item.id}">${anchors}
             <span class="pgrid-name">${item.label}</span>
-            <span class="pgrid-headline">${item.headline}</span>${chips}${thumb}
+            <span class="pgrid-headline">${item.headline}</span>${chips}
           </a>`;
 }
 
@@ -462,17 +469,16 @@ function gridShot(item, active) {
 
 /** The grid, as it goes between the markers in docs/index.html. */
 export function renderHomeGrid() {
-  const { plugins, builtIn } = gridItems();
-  const all = [...plugins, ...builtIn];
+  const groups = gridItems();
+  const all = groups.flatMap((group) => group.items);
+  const cards = groups.map((group) => `          <div class="pgrid-group-label">${group.label}</div>
+${group.items.map((item) => gridCard(item, item === all[0])).join('\n')}`);
   return `${GRID_START}
       <!-- Written by scripts/build/site/plugin-pages.mjs: edit that file or
            plugin-pages-content.mjs, then run it, rather than this block. -->
       <div class="pgrid" data-animate>
         <div class="pgrid-cards">
-          <div class="pgrid-group-label">Plugins</div>
-${plugins.map((item, i) => gridCard(item, i === 0)).join('\n')}
-          <div class="pgrid-group-label">Built in</div>
-${builtIn.map((item) => gridCard(item, false)).join('\n')}
+${cards.join('\n')}
         </div>
         <div class="pgrid-preview">
 ${all.map((item, i) => gridShot(item, i === 0)).join('\n')}

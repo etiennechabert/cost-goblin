@@ -828,7 +828,7 @@
        the app's manifest and one per built-in part, which
        scripts/build/site/plugin-pages.mjs writes between the plugin-grid
        markers. Hovering or focusing a card shows its preview beside the grid;
-       on a narrow screen each card shows its own screenshot instead. */
+       on a narrow screen the list stands alone, and each card opens its page. */
     .plugins {
       padding: 100px 24px;
       border-top: 1px solid var(--border);
@@ -859,7 +859,7 @@
 
     .pgrid {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
       gap: 36px;
       align-items: start;
       opacity: 0;
@@ -870,28 +870,28 @@
 
     .pgrid-cards {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
+      gap: 4px;
     }
     .pgrid-group-label {
-      grid-column: 1 / -1;
       font-family: var(--font-mono);
       font-size: 11px;
       letter-spacing: 0.14em;
       text-transform: uppercase;
       color: var(--emerald);
-      margin: 20px 0 2px;
+      margin: 14px 0 2px;
     }
     .pgrid-group-label:first-child { margin-top: 0; }
 
+    /* One row per card: the name, its one-line pitch, and a chip at the end. */
     .pgrid-card {
       position: relative;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding: 14px 16px;
+      display: grid;
+      grid-template-columns: 104px minmax(0, 1fr) auto;
+      align-items: baseline;
+      column-gap: 12px;
+      padding: 8px 12px;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 8px;
       background: var(--bg-card);
       color: var(--text);
       text-decoration: none;
@@ -906,20 +906,19 @@
     .pgrid-card.is-active .pgrid-name { color: var(--emerald); }
     /* An old #feature-… link lands on its card, below the fixed nav. */
     .pgrid-anchor { position: absolute; top: 0; left: 0; }
-    .pgrid-name { font-size: 15px; font-weight: 600; transition: color 0.2s ease; }
-    .pgrid-headline { font-size: 13px; line-height: 1.45; color: var(--text-dim); }
-    .pgrid-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .pgrid-name { font-size: 14px; font-weight: 600; transition: color 0.2s ease; }
+    .pgrid-headline { font-size: 13px; line-height: 1.4; color: var(--text-dim); }
     .pgrid-chip {
       font-family: var(--font-mono);
       font-size: 9.5px;
       letter-spacing: 0.06em;
       text-transform: uppercase;
+      white-space: nowrap;
       color: var(--text-muted);
       border: 1px solid var(--border);
       border-radius: 999px;
       padding: 2px 7px;
     }
-    .pgrid-thumb { display: none; }
 
     .pgrid-preview {
       position: sticky;
@@ -965,18 +964,11 @@
     @media (max-width: 1000px) {
       .pgrid { grid-template-columns: 1fr; }
       .pgrid-preview { display: none; }
-      .pgrid-thumb {
-        display: block;
-        width: 100%;
-        height: auto;
-        margin-top: 10px;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-      }
     }
 
     @media (max-width: 560px) {
-      .pgrid-cards { grid-template-columns: 1fr; }
+      .pgrid-card { grid-template-columns: minmax(0, 1fr) auto; }
+      .pgrid-headline { grid-column: 1 / -1; grid-row: 2; }
     }
 
     /* --- DOWNLOAD --- */
@@ -2152,36 +2144,30 @@
            plugin-pages-content.mjs, then run it, rather than this block. -->
       <div class="pgrid" data-animate>
         <div class="pgrid-cards">
-          <div class="pgrid-group-label">Plugins</div>
+          <div class="pgrid-group-label">Every billing source</div>
           <a class="pgrid-card is-active" href="/plugins/dashboards/" data-preview="dashboards"><span id="feature-overview" class="pgrid-anchor"></span><span id="feature-views" class="pgrid-anchor"></span>
             <span class="pgrid-name">Dashboards</span>
             <span class="pgrid-headline">Cloud cost dashboards, built from your own billing data</span>
-            <img class="pgrid-thumb" src="/screenshots/cost-overview.png" alt="" width="1440" height="900" loading="lazy">
           </a>
           <a class="pgrid-card" href="/plugins/explorer/" data-preview="explorer"><span id="feature-explorer" class="pgrid-anchor"></span>
             <span class="pgrid-name">Explorer</span>
             <span class="pgrid-headline">Every line item behind every total</span>
-            <img class="pgrid-thumb" src="/screenshots/explorer.png" alt="" width="1440" height="900" loading="lazy">
           </a>
           <a class="pgrid-card" href="/plugins/trends/" data-preview="trends"><span id="feature-trends" class="pgrid-anchor"></span>
             <span class="pgrid-name">Trends</span>
             <span class="pgrid-headline">What grew, and what shrank</span>
-            <img class="pgrid-thumb" src="/screenshots/trends.png" alt="" width="1440" height="900" loading="lazy">
           </a>
           <a class="pgrid-card" href="/plugins/digest/" data-preview="digest"><span id="feature-digest" class="pgrid-anchor"></span>
             <span class="pgrid-name">Digest</span>
             <span class="pgrid-headline">What changed in your bill this week?</span>
-            <img class="pgrid-thumb" src="/screenshots/digest.png" alt="" width="1440" height="900" loading="lazy">
           </a>
           <a class="pgrid-card" href="/plugins/forecast/" data-preview="forecast">
             <span class="pgrid-name">Forecast</span>
             <span class="pgrid-headline">Where this month&rsquo;s spend is heading</span>
-            <img class="pgrid-thumb" src="/screenshots/budgets-pacing.png" alt="" width="1440" height="680" loading="lazy">
           </a>
           <a class="pgrid-card" href="/plugins/budgets/" data-preview="budgets"><span id="feature-budgets" class="pgrid-anchor"></span>
             <span class="pgrid-name">Budgets</span>
             <span class="pgrid-headline">Budgets that know where the month is heading</span>
-            <img class="pgrid-thumb" src="/screenshots/budgets.png" alt="" width="1440" height="900" loading="lazy">
           </a>
           <a class="pgrid-card" href="/plugins/baselines/" data-preview="baselines">
             <span class="pgrid-name">Baselines</span>
@@ -2190,35 +2176,28 @@
           <a class="pgrid-card" href="/plugins/tags/" data-preview="tags"><span id="feature-tags" class="pgrid-anchor"></span>
             <span class="pgrid-name">Tags</span>
             <span class="pgrid-headline">Find the spend your tags miss</span>
-            <img class="pgrid-thumb" src="/screenshots/tags-missing.png" alt="" width="1440" height="900" loading="lazy">
-          </a>
-          <a class="pgrid-card" href="/plugins/commitments/" data-preview="commitments"><span id="feature-commitments" class="pgrid-anchor"></span>
-            <span class="pgrid-name">Commitments</span>
-            <span class="pgrid-headline">Are your reservations and savings plans paying off?</span>
-            <span class="pgrid-chips"><span class="pgrid-chip">Not on Google Cloud</span></span>
-            <img class="pgrid-thumb" src="/screenshots/commitments.png" alt="" width="1440" height="900" loading="lazy">
-          </a>
-          <a class="pgrid-card" href="/plugins/findings/" data-preview="findings"><span id="feature-optimization" class="pgrid-anchor"></span>
-            <span class="pgrid-name">Findings</span>
-            <span class="pgrid-headline">Savings recommendations, ranked and counted once</span>
-            <span class="pgrid-chips"><span class="pgrid-chip">AWS only</span></span>
-            <img class="pgrid-thumb" src="/screenshots/cost-optimization.png" alt="" width="1440" height="900" loading="lazy">
           </a>
           <a class="pgrid-card" href="/plugins/ai-assistant/" data-preview="ai-assistant"><span id="feature-mcp-server" class="pgrid-anchor"></span>
             <span class="pgrid-name">AI assistant</span>
-            <span class="pgrid-headline">Talk to your cloud costs with an AI assistant</span>
-            <span class="pgrid-chips"><span class="pgrid-chip">Off by default</span></span>
+            <span class="pgrid-headline">Talk to your cloud costs with an AI assistant</span><span class="pgrid-chip">Off by default</span>
           </a>
-          <div class="pgrid-group-label">Built in</div>
           <a class="pgrid-card" href="#get-started" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
             <span class="pgrid-name">Dimensions</span>
             <span class="pgrid-headline">Messy tags become clean dimensions, at query time</span>
-            <img class="pgrid-thumb" src="/screenshots/dimensions.png" alt="" width="1440" height="900" loading="lazy">
           </a>
           <a class="pgrid-card" href="#get-started" data-preview="sources"><span id="feature-sources" class="pgrid-anchor"></span>
             <span class="pgrid-name">Billing sources</span>
             <span class="pgrid-headline">AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</span>
-            <img class="pgrid-thumb" src="/screenshots/sources.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <div class="pgrid-group-label">AWS, Azure and other FOCUS files</div>
+          <a class="pgrid-card" href="/plugins/commitments/" data-preview="commitments"><span id="feature-commitments" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Commitments</span>
+            <span class="pgrid-headline">Are your reservations and savings plans paying off?</span>
+          </a>
+          <div class="pgrid-group-label">AWS only</div>
+          <a class="pgrid-card" href="/plugins/findings/" data-preview="findings"><span id="feature-optimization" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Findings</span>
+            <span class="pgrid-headline">Savings recommendations, ranked and counted once</span>
           </a>
         </div>
         <div class="pgrid-preview">
@@ -2281,18 +2260,6 @@
           </a>
           <figcaption><strong>Tags.</strong> Tags lists the resources that lack the tags your dimensions read, such as a team or an environment tag, ranked by what they cost. It separates the ones you can tag from the ones your cloud never lets you tag, so the list is one you can act on. <a href="/plugins/tags/">Read more</a></figcaption>
         </figure>
-        <figure class="pgrid-shot" data-preview="commitments">
-          <a class="pgrid-frame" href="/plugins/commitments/" tabindex="-1" aria-hidden="true">
-            <img src="/screenshots/commitments.png" alt="CostGoblin commitments page: effective savings rate, net savings, coverage, utilization and unused commitment, with charts of covered usage and of used against unused commitment cost" width="1440" height="900" loading="lazy">
-          </a>
-          <figcaption><strong>Commitments.</strong> Commitments shows how what you have already bought performs: coverage, utilization, unused commitment and the effective savings rate over any date range, split by service, account or tag, and a detail view for each reservation and savings plan. <a href="/plugins/commitments/">Read more</a></figcaption>
-        </figure>
-        <figure class="pgrid-shot" data-preview="findings">
-          <a class="pgrid-frame" href="/plugins/findings/" tabindex="-1" aria-hidden="true">
-            <img src="/screenshots/cost-optimization.png" alt="CostGoblin cost optimization view showing AWS savings recommendations with effort badges and expandable details" width="1440" height="900" loading="lazy">
-          </a>
-          <figcaption><strong>Findings.</strong> Findings reads the recommendations AWS Cost Optimization Hub exports, rightsizing, deletions, reservations and savings plans, and ranks them by monthly savings, with the effort each one takes and the resource behind it. <a href="/plugins/findings/">Read more</a></figcaption>
-        </figure>
         <figure class="pgrid-shot" data-preview="ai-assistant">
           <a class="pgrid-frame" href="/plugins/ai-assistant/" tabindex="-1" aria-hidden="true">
             <div class="showcase-terminal">
@@ -2328,6 +2295,18 @@
             <img src="/screenshots/sources.png" alt="CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files" width="1440" height="900" loading="lazy">
           </a>
           <figcaption><strong>Billing sources.</strong> Sync FOCUS&nbsp;1.2 exports from S3 and Cloud Storage, or open a folder of FOCUS files: an Azure Cost Management export, or any other vendor&rsquo;s. <a href="#get-started">How to set it up</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="commitments">
+          <a class="pgrid-frame" href="/plugins/commitments/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/commitments.png" alt="CostGoblin commitments page: effective savings rate, net savings, coverage, utilization and unused commitment, with charts of covered usage and of used against unused commitment cost" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Commitments.</strong> Commitments shows how what you have already bought performs: coverage, utilization, unused commitment and the effective savings rate over any date range, split by service, account or tag, and a detail view for each reservation and savings plan. <a href="/plugins/commitments/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="findings">
+          <a class="pgrid-frame" href="/plugins/findings/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/cost-optimization.png" alt="CostGoblin cost optimization view showing AWS savings recommendations with effort badges and expandable details" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Findings.</strong> Findings reads the recommendations AWS Cost Optimization Hub exports, rightsizing, deletions, reservations and savings plans, and ranks them by monthly savings, with the effort each one takes and the resource behind it. <a href="/plugins/findings/">Read more</a></figcaption>
         </figure>
         </div>
       </div>
