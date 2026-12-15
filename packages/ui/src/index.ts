@@ -98,7 +98,6 @@ export type { ReleaseNoteNode } from './lib/release-notes.js';
 export { MockCostApi } from './__fixtures__/mock-api.js';
 // The AI assistant plugin's Settings tab, which the app shell renders.
 export { McpView } from '@costgoblin/plugins/ai-assistant/ui';
-// The Dashboards plugin's canvas, editor and widget catalog, which the app
-// shell renders.
-export { CustomView, CostOverview, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError, WIDGET_REGISTRY, WIDGET_CATALOG, availableWidgetCatalog } from '@costgoblin/plugins/dashboards/ui';
-export type { WidgetCatalogEntry } from '@costgoblin/plugins/dashboards/ui';
+// The Dashboards plugin's canvas, its editor and its load error, which the app
+// shell renders, and the seed view it falls back to.
+export { CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError } from '@costgoblin/plugins/dashboards/ui';
