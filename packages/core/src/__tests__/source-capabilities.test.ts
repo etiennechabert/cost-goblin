@@ -55,6 +55,11 @@ describe('unmetRequirement', () => {
     expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['focus']))).toBe(AWS_ONLY_COMMITMENTS_NOTE);
     expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities([]))).toBe(AWS_ONLY_COMMITMENTS_NOTE);
   });
+
+  it('gives both sentences for commitments to a legacy workspace mixing Google Cloud with a FOCUS folder', () => {
+    expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['gcp', 'focus']))).toBe(`${GCP_COMMITMENTS_NOTE} ${AWS_ONLY_COMMITMENTS_NOTE}`);
+    expect(partlyMetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['aws', 'focus', 'gcp']))).toBe(`${GCP_COMMITMENTS_NOTE} ${AWS_ONLY_COMMITMENTS_NOTE}`);
+  });
 });
 
 describe('a requirement of several capabilities', () => {

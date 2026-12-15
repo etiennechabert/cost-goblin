@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AWS_ONLY_COMMITMENTS_NOTE, COMMITMENTS_REQUIREMENT, resolvePluginStatuses, workspaceCapabilities, type PluginChoices } from '@costgoblin/core/browser';
+import { COMMITMENTS_REQUIREMENT, resolvePluginStatuses, workspaceCapabilities, type PluginChoices } from '@costgoblin/core/browser';
 import { checkPlugin, checkRequirement, isPluginOffered, pluginOffReason, type CapabilityState } from '../plugins/capabilities.js';
 
 const LOADING: CapabilityState = { status: 'loading' };
@@ -31,7 +31,6 @@ describe('checkRequirement', () => {
     const check = checkRequirement(ready('gcp'), COMMITMENTS_REQUIREMENT);
     expect(check.status).toBe('unmet');
     expect(check.status === 'unmet' ? check.reason : '').toMatch(/committed use discounts as credits/);
-    expect(checkRequirement(ready('focus'), COMMITMENTS_REQUIREMENT)).toEqual({ status: 'unmet', reason: AWS_ONLY_COMMITMENTS_NOTE });
     expect(checkRequirement(ready('aws'), COMMITMENTS_REQUIREMENT)).toEqual({ status: 'met' });
   });
 });
