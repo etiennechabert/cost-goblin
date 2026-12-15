@@ -87,7 +87,11 @@ costgoblin/
         findings/        # api.ts, ui/, main/, mcp/
         digest/          # api.ts, ui/, main/
         baselines/       # api.ts, ui/, main/, mcp/
-        explorer/        # api.ts, ui/, main/, mcp/ (Dashboards, Forecast, Budgets, Commitments and the AI assistant move here next)
+        explorer/        # api.ts, ui/, main/, mcp/
+        commitments/     # api.ts, ui/, main/
+        ai-assistant/    # api.ts, ui/, mcp/ (the server and its toggle stay in desktop)
+        dashboards/      # api.ts, ui/, main/ (widget specs stay in core, the widget contract in ui)
+        (Forecast and Budgets move here next)
     web-backend/         # (Maybe Later) Express/Fastify server — imports @costgoblin/core
 ```
 

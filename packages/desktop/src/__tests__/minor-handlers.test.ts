@@ -11,7 +11,7 @@ import { POST_SETUP_FLAG } from '../main/handlers/setup.js';
 import { registerSyncLogHandlers } from '../main/handlers/sync-log.js';
 import { registerTelemetryHandlers } from '../main/handlers/telemetry.js';
 import { registerUpdateHandlers } from '../main/handlers/update.js';
-import { registerViewsHandlers } from '../main/handlers/views.js';
+import { registerViewsHandlers } from '@costgoblin/plugins/dashboards/main';
 import { regenerateMcpToken, startMcpServer } from '../main/mcp.js';
 import { clearSyncLog } from '../main/sync-log.js';
 import { app as electronApp, newIpcScope, openFakeWindow, resetElectronFakes, shell } from './helpers/electron-fake.js';

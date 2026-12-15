@@ -4,7 +4,6 @@ import type { AppContext } from './context.js';
 import { registerCostHandlers } from './query-costs.js';
 import { registerForecastHandlers } from './query-forecast.js';
 import { registerFilterHandlers } from './query-filters.js';
-import { registerCommitmentHandlers } from './query-commitments.js';
 
 export function registerQueryHandlers(app: AppContext): void {
   ipcMain.handle('query:cancel-pending', () => {
@@ -25,5 +24,4 @@ export function registerQueryHandlers(app: AppContext): void {
   registerCostHandlers(app);
   registerForecastHandlers(app);
   registerFilterHandlers(app);
-  registerCommitmentHandlers(app);
 }

@@ -25,6 +25,7 @@ export {
   toFilterMap,
   toNum,
   toStr,
+  toolError,
   toolResult,
   withinLagResult,
 } from './tools/tool-helpers.js';

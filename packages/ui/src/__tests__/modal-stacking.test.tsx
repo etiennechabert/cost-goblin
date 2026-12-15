@@ -9,7 +9,7 @@ import { TitledModal } from '../components/titled-modal.js';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '../components/ui/dialog.js';
 import { ModalShell, ModalShellTitle } from '../components/ui/modal-shell.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
-import { ViewYamlModal } from '../components/view-yaml-modal.js';
+import { ViewYamlModal } from '@costgoblin/plugins/dashboards/ui';
 import { getOpenModalLayerKinds } from '../hooks/modal-layers.js';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { DataManagement } from '../views/data-management.js';

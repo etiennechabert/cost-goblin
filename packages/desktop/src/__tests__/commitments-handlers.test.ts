@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sqlStringLiteral } from '@costgoblin/core';
-import { registerQueryHandlers } from '../main/handlers/query.js';
+import { registerCommitmentHandlers } from '@costgoblin/plugins/commitments/main';
 import { at, createHarness, FEBRUARY_READABLE_NOW_MS, FIXTURE_AWS_PROVIDER, list, num, queryStatements, setCostScopeLag, str, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
 /** The Commitments page's channels, end to end against a real (in-process)
@@ -24,7 +24,7 @@ afterEach(async () => {
 
 async function queryApp(options: HarnessOptions = { data: 'synthetic', now: () => FEBRUARY_READABLE_NOW_MS }): Promise<Harness> {
   const h = await createHarness(options);
-  registerQueryHandlers(h.app);
+  registerCommitmentHandlers(h.app);
   harnesses.push(h);
   return h;
 }

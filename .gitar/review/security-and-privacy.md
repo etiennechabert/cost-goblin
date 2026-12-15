@@ -33,7 +33,7 @@ Billing data, account names and cloud credentials sit on the user's machine, and
 ## Intentional, don't flag
 
 - `rejectUnauthorized: false` in the peer client: it is TLS-PSK with no certificates, pinned by publisher key. It only becomes a bug if a non-PSK cipher is added.
-- The `run_sql` regex guard is bypassable by design (`packages/mcp/src/tools/run-sql.ts`); the sandbox is the control. Report only escapes from the sandbox.
+- The `run_sql` regex guard (`validateRunSqlQuery`) is bypassable by design; the sandbox is the control. Report only escapes from the sandbox.
 - The unauthenticated, Host-checked MCP `/health`; `http:` allowed in `validateUrl`, since it only opens the system browser; the update check being on by default.
 - SPEC.md's Electron Security section is stale (it says `sandbox: false`). The code is right.
 - Existing `as` casts on explorer payloads and missing `senderFrame` checks are tracked already; flag new ones only.

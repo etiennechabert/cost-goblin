@@ -5,7 +5,7 @@ import { ANALYSIS_PAGES, analysisPage, isPageId } from '../plugins/registry.js';
 import type { PageId } from '../plugins/registry.js';
 import { Baselines } from '@costgoblin/plugins/baselines/ui';
 import { Budgets } from '../views/budgets.js';
-import { Commitments } from '../views/commitments.js';
+import { Commitments } from '@costgoblin/plugins/commitments/ui';
 import { CostTrends } from '@costgoblin/plugins/trends/ui';
 import { ExplorerView } from '@costgoblin/plugins/explorer/ui';
 import { MissingTags } from '@costgoblin/plugins/tags/ui';

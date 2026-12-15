@@ -14,6 +14,10 @@
     "./testing": {
       "import": "./src/__tests__/helpers/testing.ts",
       "types": "./src/__tests__/helpers/testing.ts"
+    },
+    "./testing/memo-renders": {
+      "import": "./src/__tests__/memo-renders.ts",
+      "types": "./src/__tests__/memo-renders.ts"
     }
   },
   "scripts": {
