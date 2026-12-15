@@ -408,7 +408,7 @@ function EmptyPeriod({ hourly, filtered }: Readonly<{ hourly: boolean; filtered:
 /** The group-by the coverage table opens on: the service, where a
  *  commitment's reach is easiest to read, else the first dimension. */
 function defaultGroupBy(dimensions: readonly Dimension[]): DimensionId | null {
-  const ids = dimensions.map(getDimensionId);
+  const ids = dimensions.map(d => getDimensionId(d));
   return ids.find(id => id === 'service') ?? ids[0] ?? null;
 }
 
