@@ -510,7 +510,7 @@
 
     .compare-row {
       display: grid;
-      grid-template-columns: 1.05fr 1.45fr 1.6fr;
+      grid-template-columns: 1.05fr 1.6fr 1.45fr;
     }
     .compare-row + .compare-row {
       border-top: 1px solid var(--border);
@@ -1975,10 +1975,10 @@
         padding: 14px 18px;
         align-items: flex-start;
       }
-      .compare-row > .compare-them { border-left: none; border-right: 1px solid var(--border); }
+      .compare-row > .compare-us { border-left: none; }
       .compare-head { display: grid; grid-template-columns: 1fr 1fr; }
       .compare-head .compare-label { display: none; }
-      .compare-head .compare-them { border-left: none; border-right: 1px solid var(--border); }
+      .compare-head .compare-us { border-left: none; }
       .positioning-stack { border-radius: 14px; padding: 16px 18px; font-size: 11.5px; }
       .signup-form { flex-direction: column; }
       .signup-form button { padding: 14px; }
@@ -2072,10 +2072,6 @@
       <div class="compare" data-animate>
         <div class="compare-row compare-head">
           <div class="compare-cell compare-label"></div>
-          <div class="compare-cell compare-them">
-            <span class="compare-col-label">FinOps SaaS</span>
-            <span class="compare-col-sub">CloudHealth, Vantage, Cloudability…</span>
-          </div>
           <div class="compare-cell compare-us">
             <span class="compare-col-label">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
@@ -2083,42 +2079,46 @@
             </span>
             <span class="compare-col-sub">Open source · runs on your laptop</span>
           </div>
+          <div class="compare-cell compare-them">
+            <span class="compare-col-label">FinOps SaaS</span>
+            <span class="compare-col-sub">CloudHealth, Vantage, Cloudability…</span>
+          </div>
         </div>
 
         <div class="compare-row">
           <div class="compare-cell compare-label">Built for</div>
-          <div class="compare-cell compare-them">FinOps analysts &amp; procurement</div>
           <div class="compare-cell compare-us">Engineers, architects &amp; small teams</div>
+          <div class="compare-cell compare-them">FinOps analysts &amp; procurement</div>
         </div>
 
         <div class="compare-row">
           <div class="compare-cell compare-label">Pricing</div>
-          <div class="compare-cell compare-them">% of cloud spend, annual contract</div>
           <div class="compare-cell compare-us">Free &amp; open source</div>
+          <div class="compare-cell compare-them">% of cloud spend, annual contract</div>
         </div>
 
         <div class="compare-row">
           <div class="compare-cell compare-label">Onboarding</div>
-          <div class="compare-cell compare-them">Sales call, MSA, cross-account IAM role</div>
           <div class="compare-cell compare-us">Download the app, point it at your billing export</div>
+          <div class="compare-cell compare-them">Sales call, MSA, cross-account IAM role</div>
         </div>
 
         <div class="compare-row">
           <div class="compare-cell compare-label">Your billing data</div>
-          <div class="compare-cell compare-them">Stored in the vendor's cloud</div>
           <div class="compare-cell compare-us">Stays on your laptop, always</div>
+          <div class="compare-cell compare-them">Stored in the vendor's cloud</div>
         </div>
 
         <div class="compare-row">
           <div class="compare-cell compare-label">Data pipeline</div>
-          <div class="compare-cell compare-them">Proprietary collector &amp; schema</div>
           <div class="compare-cell compare-us">Native FOCUS 1.2 exports: AWS, Google Cloud, Azure</div>
+          <div class="compare-cell compare-them">Proprietary collector &amp; schema</div>
         </div>
 
         <div class="compare-row">
           <div class="compare-cell compare-label">Time to first answer</div>
-          <div class="compare-cell compare-them">Days to weeks</div>
           <div class="compare-cell compare-us">Minutes</div>
+          <div class="compare-cell compare-them">Days to weeks</div>
         </div>
       </div>
 
