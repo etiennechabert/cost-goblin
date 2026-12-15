@@ -1,5 +1,6 @@
 import type { BaselineWidgetSpec } from '../baseline/widget-spec.js';
 import type { BubbleWidgetSpec } from '../dashboards/widgets/bubble.js';
+import type { BurndownWidgetSpec } from '../dashboards/widgets/burndown.js';
 import type { HeatmapWidgetSpec } from '../dashboards/widgets/heatmap.js';
 import type { LineWidgetSpec } from '../dashboards/widgets/line.js';
 import type { ParetoWidgetSpec } from '../dashboards/widgets/pareto.js';
@@ -11,7 +12,6 @@ import type { TableWidgetSpec } from '../dashboards/widgets/table.js';
 import type { TopNBarWidgetSpec } from '../dashboards/widgets/top-n-bar.js';
 import type { TreemapWidgetSpec } from '../dashboards/widgets/treemap.js';
 import type { WaterfallWidgetSpec } from '../dashboards/widgets/waterfall.js';
-import type { BurndownWidgetSpec } from '../forecast/widget-spec.js';
 
 export type { SummaryMetric } from '../dashboards/widgets/summary.js';
 

@@ -22,7 +22,7 @@ function BurndownFields({ widget, onChange }: WidgetFieldsProps<WidgetSpecOf<'bu
   );
 }
 
-/** The Forecast plugin's widget on the Dashboards plugin's extension point. */
+/** Cumulative spend against the previous period, with the forecast to its end. */
 export const burndownWidget: WidgetDefinition<'burndown'> = {
   type: 'burndown',
   label: 'Burndown',

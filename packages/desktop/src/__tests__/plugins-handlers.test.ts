@@ -37,14 +37,14 @@ describe('plugins:get and plugins:set', () => {
     expect(await readdir(h.ws.configDir)).not.toContain('plugins.yaml');
   });
 
-  it('stores a switch in plugins.yaml, with the plugins it needs, and answers the new statuses', async () => {
+  it('stores a switch in plugins.yaml, and answers the new statuses', async () => {
     const h = await pluginsApp();
-    await h.ipc.invoke('plugins:set', 'forecast', false);
-    expect(await h.ipc.invoke('plugins:get')).toMatchObject({ forecast: { status: 'off' }, budgets: { status: 'blocked', by: 'forecast' } });
+    await h.ipc.invoke('plugins:set', 'budgets', false);
+    expect(await h.ipc.invoke('plugins:get')).toMatchObject({ budgets: { status: 'off' }, digest: { status: 'on' } });
 
-    const after = await h.ipc.invoke('plugins:set', 'budgets', true);
-    expect(after).toMatchObject({ forecast: { status: 'on' }, budgets: { status: 'on' } });
-    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { forecast: true, budgets: true } });
+    const after = await h.ipc.invoke('plugins:set', 'trends', false);
+    expect(after).toMatchObject({ trends: { status: 'off' }, budgets: { status: 'off' } });
+    expect(parse(await readFile(pluginsFile(h), 'utf-8'))).toEqual({ plugins: { trends: false, budgets: false } });
     expect((await readdir(h.ws.configDir)).filter(f => f.endsWith('.tmp'))).toEqual([]);
   });
 

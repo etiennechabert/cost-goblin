@@ -102,6 +102,7 @@ import {
   computeBudgetStatuses,
   computeForecast,
   computeRollupEstimate,
+  PLUGINS,
   pluginSwitchRefusal,
   resolvePluginStatuses,
   tagSqlColumn,
@@ -111,6 +112,7 @@ import {
   workspaceCapabilities,
   type PluginChoices,
   type PluginId,
+  type PluginRegistry,
   type PluginStatuses,
   type WorkspaceCapabilities,
 } from '@costgoblin/core/browser';
@@ -814,11 +816,14 @@ export class MockCostApi implements CostApi {
   /** What plugins.yaml holds: what `getPlugins` reads against this API's
    *  config, and what `setPluginEnabled` changes. A test seeds it. */
   pluginChoices: PluginChoices = {};
+  /** The plugin manifest the statuses are worked out from. A test seeds one
+   *  where a plugin needs another, which none does in the real manifest. */
+  pluginRegistry: PluginRegistry = PLUGINS;
   private async pluginCapabilities(): Promise<WorkspaceCapabilities> {
     return workspaceCapabilities((await this.getConfig()).providers.map(p => p.type));
   }
   async getPlugins(): Promise<PluginStatuses> {
-    return resolvePluginStatuses(this.pluginChoices, await this.pluginCapabilities());
+    return resolvePluginStatuses(this.pluginChoices, await this.pluginCapabilities(), this.pluginRegistry);
   }
   /** Refuses what the main process refuses: a plugin the source can't serve,
    *  and one that is always on. The message carries the prefix Electron puts
@@ -827,8 +832,8 @@ export class MockCostApi implements CostApi {
     const capabilities = await this.pluginCapabilities();
     const refusal = pluginSwitchRefusal(id, on, capabilities);
     if (refusal !== null) throw new Error(`Error invoking remote method 'plugins:set': ConfigValidationError: ${refusal}`);
-    this.pluginChoices = withPluginChoice(this.pluginChoices, id, on);
-    return resolvePluginStatuses(this.pluginChoices, capabilities);
+    this.pluginChoices = withPluginChoice(this.pluginChoices, id, on, this.pluginRegistry);
+    return resolvePluginStatuses(this.pluginChoices, capabilities, this.pluginRegistry);
   }
   /** The period of every preview requested, oldest first. */
   readonly costScopePreviewRanges: CostScopePreviewRange[] = [];

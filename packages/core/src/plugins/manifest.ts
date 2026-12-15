@@ -53,17 +53,10 @@ export const PLUGINS: PluginRegistry = {
     description: 'A summary of unusual spend after each sync, with a notification.',
     defaultOn: true,
   },
-  forecast: {
-    id: 'forecast',
-    label: 'Forecast',
-    description: 'Where this month\'s spend is heading, and the burndown widget.',
-    defaultOn: true,
-  },
   budgets: {
     id: 'budgets',
     label: 'Budgets',
     description: 'Monthly budgets checked against the month-end forecast.',
-    dependsOn: ['forecast'],
     defaultOn: true,
   },
   baselines: {

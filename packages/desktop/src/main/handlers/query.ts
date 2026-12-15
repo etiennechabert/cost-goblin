@@ -3,6 +3,7 @@ import { workspaceCurrencyOf, type WorkspaceCurrency } from '@costgoblin/core';
 import type { AppContext } from './context.js';
 import { registerCostHandlers } from './query-costs.js';
 import { registerFilterHandlers } from './query-filters.js';
+import { registerForecastHandlers } from './query-forecast.js';
 
 export function registerQueryHandlers(app: AppContext): void {
   ipcMain.handle('query:cancel-pending', () => {
@@ -22,4 +23,5 @@ export function registerQueryHandlers(app: AppContext): void {
   });
   registerCostHandlers(app);
   registerFilterHandlers(app);
+  registerForecastHandlers(app);
 }

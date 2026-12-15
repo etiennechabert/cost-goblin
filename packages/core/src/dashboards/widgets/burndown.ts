@@ -1,8 +1,8 @@
-import { parseOptionalNumber, type WidgetSpecDefinition } from '../dashboards/widget-spec.js';
-import type { WidgetBase } from '../types/views.js';
+import type { WidgetBase } from '../../types/views.js';
+import { parseOptionalNumber, type WidgetSpecDefinition } from '../widget-spec.js';
 
-/** The Forecast plugin's dashboard widget: cumulative spend against the
- *  previous period, with the projection to the period's end. */
+/** Cumulative spend against the previous period, with the forecast to the
+ *  period's end. */
 export type BurndownWidgetSpec = WidgetBase & {
   readonly type: 'burndown';
   /** Optional spend ceiling drawn as a reference line ($ for the period). */
@@ -11,7 +11,7 @@ export type BurndownWidgetSpec = WidgetBase & {
 
 export const burndownWidgetSpec: WidgetSpecDefinition<BurndownWidgetSpec> = {
   type: 'burndown',
-  plugin: 'forecast',
+  plugin: 'dashboards',
   validate: (raw, ctx, base) => {
     const budget = parseOptionalNumber(raw, 'budget', ctx);
     return { type: 'burndown', ...base, ...(budget === undefined ? {} : { budget }) };

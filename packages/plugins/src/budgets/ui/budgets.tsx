@@ -4,7 +4,7 @@ import type { Budget, BudgetMonthStatus, BudgetsConfig, BudgetStanding, BudgetSt
 import { DEFAULT_LAG_DAYS, MAX_BUDGETS, monthRange, shiftMonth } from '@costgoblin/core/browser';
 import { BudgetEditor } from './budget-editor.js';
 import { BudgetSuggestions } from './budget-suggestions.js';
-import { BurndownWidget } from '@costgoblin/plugins/forecast/ui';
+import { BurndownWidget } from '@costgoblin/plugins/dashboards/ui';
 import { Button, CoinRainLoader, ConfigLoadError, ConfirmModal, EMPTY_VALUE_LABEL, daysAgo, formatDollars, formatShortDate, getDimensionId, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
 
 type Tone = 'positive' | 'warning' | 'negative' | 'neutral';

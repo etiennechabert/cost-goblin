@@ -1,7 +1,6 @@
 import { asDateString, computeBudgetStatuses, daysBefore, freshnessCutoff, logger, monthRange } from '@costgoblin/core';
 import type { Budget, BudgetMonthStatus, BudgetStanding } from '@costgoblin/core';
-import { readDailyTotals } from '@costgoblin/plugins/forecast/mcp';
-import { computeDataCoverage, redactHome, resolveFormat, structuredToolResult } from '@costgoblin/mcp/plugin-kit';
+import { computeDataCoverage, readDailyTotals, redactHome, resolveFormat, structuredToolResult } from '@costgoblin/mcp/plugin-kit';
 import type { Cell, Column, McpContext, StructuredResult, Table } from '@costgoblin/mcp/plugin-kit';
 
 const STANDING_LABELS: Readonly<Record<BudgetStanding, string>> = {

@@ -7,7 +7,6 @@ export const PLUGIN_IDS = [
   'explorer',
   'trends',
   'digest',
-  'forecast',
   'budgets',
   'baselines',
   'tags',

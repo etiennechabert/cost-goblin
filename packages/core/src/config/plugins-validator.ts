@@ -3,8 +3,9 @@ import type { PluginChoices } from '../plugins/state.js';
 import { assertObject, ConfigValidationError } from './validator.js';
 
 /** plugins.yaml as read: the choices for the plugins this version knows, and
- *  the ones a newer version wrote for plugins it doesn't, kept so that a
- *  switch made here writes them back. */
+ *  the ones for plugins it doesn't, kept so that a switch made here writes
+ *  them back: a newer version's plugin, or one an older version had and this
+ *  one retired (`forecast`, now the app's own, its widget part of Dashboards). */
 export interface PluginsFile {
   readonly choices: PluginChoices;
   readonly others: readonly (readonly [string, boolean])[];
@@ -16,9 +17,9 @@ const OTHER_PLUGIN_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 /** Validate a `{ plugins: { <id>: true | false } }` document (plugins.yaml).
  *  A plugin this version doesn't know is set aside in `others`, not refused:
- *  a file written by a newer version still loads here, and keeps its choices
- *  when this version writes it. A value that isn't true or false is refused
- *  for a known plugin, so a typo doesn't read as the default. */
+ *  a file written by a newer or an older version still loads here, and keeps
+ *  its choices when this version writes it. A value that isn't true or false
+ *  is refused for a known plugin, so a typo doesn't read as the default. */
 export function validatePluginsFile(raw: unknown): PluginsFile {
   assertObject(raw, 'plugins file');
   const section = raw['plugins'];

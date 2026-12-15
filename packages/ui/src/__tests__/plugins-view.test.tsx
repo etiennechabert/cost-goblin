@@ -7,6 +7,7 @@ import { MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../_
 import { useShownAnalysisPages } from '../plugins/registry.js';
 import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import { PluginsView } from '../views/plugins.js';
+import { BUDGETS_NEEDS_DIGEST } from './helpers/plugin-registry.js';
 
 afterEach(() => {
   cleanup();
@@ -40,7 +41,7 @@ describe('Settings › Plugins', () => {
   it('lists every plugin with its switch, Dashboards locked on and the AI assistant off', async () => {
     renderView(new MockCostApi());
     const list = await screen.findByRole('list', { name: 'Plugins' });
-    expect(within(list).getAllByRole('switch')).toHaveLength(11);
+    expect(within(list).getAllByRole('switch')).toHaveLength(10);
     expect(pluginSwitch('Dashboards').getAttribute('aria-checked')).toBe('true');
     expect(pluginSwitch('Dashboards').hasAttribute('disabled')).toBe(true);
     expect(within(list).getByText('Always on.')).toBeDefined();
@@ -111,14 +112,15 @@ describe('Settings › Plugins', () => {
     expect(screen.getByTestId('nav').textContent).toContain('digest');
   });
 
-  it('shows a plugin whose dependency is off as blocked, and turning it on turns the dependency on', async () => {
+  it('shows a plugin whose dependency is off as blocked, and turning the dependency on unblocks it', async () => {
     const api = new MockCostApi();
-    api.pluginChoices = { forecast: false };
+    api.pluginRegistry = BUDGETS_NEEDS_DIGEST;
+    api.pluginChoices = { digest: false };
     const user = userEvent.setup();
     renderView(api);
-    expect(await screen.findByText('Needs Forecast, which is off. Turn it on to use this plugin.')).toBeDefined();
-    await user.click(pluginSwitch('Forecast'));
-    await waitFor(() => { expect(screen.queryByText(/Needs Forecast/)).toBeNull(); });
+    expect(await screen.findByText('Needs Digest, which is off. Turn it on to use this plugin.')).toBeDefined();
+    await user.click(pluginSwitch('Digest'));
+    await waitFor(() => { expect(screen.queryByText(/Needs Digest/)).toBeNull(); });
     expect(pluginSwitch('Budgets').getAttribute('aria-checked')).toBe('true');
   });
 

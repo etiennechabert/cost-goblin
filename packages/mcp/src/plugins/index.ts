@@ -1,5 +1,4 @@
 import { coreTools } from './core.js';
-import { forecastTools } from '@costgoblin/plugins/forecast/mcp';
 import { budgetsTools } from '@costgoblin/plugins/budgets/mcp';
 import { trendsTools } from '@costgoblin/plugins/trends/mcp';
 import { tagsTools } from '@costgoblin/plugins/tags/mcp';
@@ -17,7 +16,6 @@ export const PLUGIN_TOOLSETS: { readonly [K in PluginId]?: readonly PluginTool[]
   'ai-assistant': [...coreTools, ...aiAssistantTools],
   explorer: explorerTools,
   trends: trendsTools,
-  forecast: forecastTools,
   budgets: budgetsTools,
   baselines: baselinesTools,
   tags: tagsTools,

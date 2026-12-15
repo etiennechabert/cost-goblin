@@ -2,7 +2,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { asDateString, asDollars, asHourString } from '@costgoblin/core/browser';
 import type { DateRange, ForecastParams, ForecastResult } from '@costgoblin/core/browser';
-import { BurndownWidget } from '../burndown-widget.js';
+import { BurndownWidget } from '../widgets/burndown-widget.js';
 import { CostApiProvider, FlatDailyApi, PaletteProvider, findBurndownSubtitle, pinDate, setReducedMotion } from '@costgoblin/ui/testing';
 import type { CalendarPeriod, MockCostApi } from '@costgoblin/ui/testing';
 

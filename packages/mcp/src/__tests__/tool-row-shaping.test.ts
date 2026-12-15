@@ -8,7 +8,7 @@ import type { McpContext, RawRow } from '../context.js';
 import { getBudgets } from '@costgoblin/plugins/budgets/mcp';
 import { getCostOverview } from '../tools/get-cost-overview.js';
 import { getFilterValues } from '../tools/get-filter-values.js';
-import { getSpendForecast } from '@costgoblin/plugins/forecast/mcp';
+import { getSpendForecast } from '../tools/get-spend-forecast.js';
 import { listDimensions } from '../tools/list-dimensions.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';
