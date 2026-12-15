@@ -5,6 +5,7 @@ import type { SupervisedDuckDBClient } from '../duckdb-supervisor.js';
 import { LRUCache } from '../lru-cache.js';
 import { QueryLog } from '../query-log.js';
 import { awaitWithTimeout } from '../async-timeout.js';
+import { replaceFile } from '../atomic-file.js';
 import { DEFAULT_ROLLUP_CONCURRENCY } from '../duckdb-tuning.js';
 import { RollupStore, type BuildPartitionSql, type RollupShape } from '../rollup-store.js';
 import { ResourceRollupStore, type ResourceBuildSql } from '../resource-rollup-store.js';
@@ -328,17 +329,10 @@ export function createAppContext(ctx: IpcContext): AppContext {
     // write only means the migration re-runs on the next load.
     const { config: views, changed } = migrateRetiredSeedViews(loaded);
     if (changed) {
-      const fs = await import('node:fs/promises');
-      const { randomUUID } = await import('node:crypto');
-      // Unique per call: two overlapping first loads must not share (and
-      // truncate) one temp file.
-      const tmpPath = `${ctx.viewsPath}.${randomUUID()}.tmp`;
       try {
-        await fs.writeFile(tmpPath, stringify(viewsConfigToYaml(views)));
-        await fs.rename(tmpPath, ctx.viewsPath);
+        await replaceFile(ctx.viewsPath, stringify(viewsConfigToYaml(views)), { inPlaceFallback: false });
       } catch (err: unknown) {
         logger.warn(`views: could not persist the dashboard migration: ${err instanceof Error ? err.message : String(err)}`);
-        await fs.rm(tmpPath, { force: true }).catch(() => undefined);
       }
     }
     state.views = views;

@@ -12,7 +12,9 @@ import { describe, expect, it } from 'vitest';
 const REPO = join(import.meta.dirname, '..', '..', '..', '..');
 const ROOTS = [join(REPO, 'packages', 'desktop', 'src', 'main'), join(REPO, 'packages', 'plugins', 'src')];
 const CONFIG_PATHS = ['configPath', 'dimensionsPath', 'orgTreePath', 'costScopePath', 'viewsPath'];
-const IN_PLACE_WRITE = new RegExp(String.raw`writeFile(?:Sync)?\(\s*\w+\.(?:${CONFIG_PATHS.join('|')})\b[^;]*;`, 'g');
+// Any receiver chain, or none: `ctx.viewsPath`, `app.ctx.viewsPath`, a
+// destructured `viewsPath`.
+const IN_PLACE_WRITE = new RegExp(String.raw`writeFile(?:Sync)?\(\s*(?:\w+\.)*(?:${CONFIG_PATHS.join('|')})\b[^;]*;`, 'g');
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -33,8 +35,11 @@ describe('config file writes', () => {
     expect(inPlace).toEqual([]);
   });
 
-  it('finds an in-place write when there is one', () => {
-    const found = [...'await fs.writeFile(ctx.viewsPath, yaml);'.matchAll(IN_PLACE_WRITE)];
-    expect(found).toHaveLength(1);
+  it.each([
+    'await fs.writeFile(ctx.viewsPath, yaml);',
+    'await writeFile(app.ctx.costScopePath, yaml);',
+    'writeFileSync(configPath, yaml);',
+  ])('finds the in-place write in %s', (source) => {
+    expect([...source.matchAll(IN_PLACE_WRITE)]).toHaveLength(1);
   });
 });
