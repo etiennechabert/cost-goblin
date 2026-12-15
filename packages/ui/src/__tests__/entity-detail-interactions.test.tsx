@@ -28,6 +28,7 @@ import {
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MockCostApi } from '../__fixtures__/mock-api.js';
+import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import { daysAgo } from '../lib/dates.js';
 import { EntityDetail } from '../views/entity-detail.js';
 import { pinDate } from './helpers/pin-date.js';
@@ -600,6 +601,44 @@ describe('EntityDetail — baselines panel', () => {
     expect(names).toEqual(['Platform spend', 'platform · Amazon EC2']);
     expect(within(panel).getByText('$120.00/mo').className).toContain('text-warning');
     expect(within(panel).getByText('$0.00/mo').className).toContain('text-text-muted');
+  });
+
+  /** The page under the workspace's plugin choices, read as the app reads
+   *  them; resolves once those choices have been read. */
+  async function renderGated(api: MockCostApi): Promise<void> {
+    const getPlugins = vi.spyOn(api, 'getPlugins');
+    render(
+      <PaletteProvider>
+        <CostApiProvider value={api}>
+          <WorkspaceCapabilitiesProvider>
+            <EntityDetail entity="platform" dimension="account" onBack={vi.fn()} />
+          </WorkspaceCapabilitiesProvider>
+        </CostApiProvider>
+      </PaletteProvider>,
+    );
+    await screen.findByText('Breakdown');
+    await waitFor(() => { expect(getPlugins).toHaveBeenCalled(); });
+    await getPlugins.mock.results[0]?.value;
+  }
+
+  it('shows the panel under the plugin choices while the Baselines plugin is on', async () => {
+    const api = new DetailApi();
+    vi.spyOn(api, 'listBaselines').mockResolvedValue(listResult([
+      baseline('by-value', { kind: 'filter', filters: { [account]: [asTagValue('platform')] } }, 'platform', 120, 'Platform spend'),
+    ]));
+    await renderGated(api);
+    expect(await screen.findByText('Baselines')).toBeTruthy();
+  });
+
+  it('leaves the panel out, and reads no baselines, while the Baselines plugin is off', async () => {
+    const api = new DetailApi();
+    api.pluginChoices = { baselines: false };
+    const listBaselines = vi.spyOn(api, 'listBaselines').mockResolvedValue(listResult([
+      baseline('by-value', { kind: 'filter', filters: { [account]: [asTagValue('platform')] } }, 'platform', 120, 'Platform spend'),
+    ]));
+    await renderGated(api);
+    expect(screen.queryByText('Baselines')).toBeNull();
+    expect(listBaselines).not.toHaveBeenCalled();
   });
 
   it('matches tag-scoped baselines by value only', async () => {

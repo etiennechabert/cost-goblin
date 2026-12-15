@@ -270,6 +270,41 @@ describe('baselines, MCP and sync-log channels', () => {
     expect(win.webContents.send.mock.calls.every(c => c[0] === 'baselines:status-changed')).toBe(true);
   });
 
+  it('rejects baselines payloads the channels do not take, before they reach the store', async () => {
+    const h = await harness();
+    const create = vi.spyOn(h.app.baselineStore, 'create');
+    const update = vi.spyOn(h.app.baselineStore, 'update');
+    const setConfig = vi.spyOn(h.app.baselineStore, 'setConfig');
+    registerBaselinesHandlers(h.app);
+    await expect(h.ipc.invoke('baselines:create', { scope: { kind: 'filter', filters: { tag_team: ['payments'] } } }))
+      .rejects.toThrow('baselines:create: scope.filters: "tag_team" is not a built-in dimension');
+    await expect(h.ipc.invoke('baselines:create', { scope: { kind: 'filter', filters: { service: 'EC2' } } })).rejects.toThrow('baselines:create:');
+    await expect(h.ipc.invoke('baselines:update', 'id-1', { manualBand: { mode: 'magic' } })).rejects.toThrow('baselines:update:');
+    await expect(h.ipc.invoke('baselines:update', 'id-1', { triageStatus: 'done' })).rejects.toThrow('baselines:update: triageStatus');
+    await expect(h.ipc.invoke('baselines:update', 42, {})).rejects.toThrow('baselines:update: expects a baseline id');
+    await expect(h.ipc.invoke('baselines:set-config', { lookbackDays: -1 })).rejects.toThrow('baselines:set-config:');
+    await expect(h.ipc.invoke('baselines:list', { sortBy: 'cost' })).rejects.toThrow('baselines:list: sortBy');
+    await expect(h.ipc.invoke('baselines:drift', 'id-1', 7)).rejects.toThrow('baselines:drift: expects a dimension id');
+    await expect(h.ipc.invoke('baselines:recompute', { startFresh: 'yes' })).rejects.toThrow('baselines:recompute: startFresh');
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(setConfig).not.toHaveBeenCalled();
+  });
+
+  it('hands the store the baselines payloads it does take', async () => {
+    const h = await harness();
+    const update = vi.spyOn(h.app.baselineStore, 'update').mockResolvedValue(null);
+    const setConfig = vi.spyOn(h.app.baselineStore, 'setConfig');
+    registerBaselinesHandlers(h.app);
+    await h.ipc.invoke('baselines:update', 'id-1', { manualBand: null, note: { text: 'Reset', ticket: 'OPS-1' }, triageStatus: 'acting' });
+    expect(update).toHaveBeenCalledWith(h.app.baselineEngineDeps, 'id-1', { manualBand: null, triageStatus: 'acting', note: { text: 'Reset', ticket: 'OPS-1' } });
+    const { config } = h.app.baselineStore.getConfigState();
+    await h.ipc.invoke('baselines:set-config', { ...config, grainDimensions: ['service'] });
+    expect(setConfig).toHaveBeenCalledWith(h.app.baselineEngineDeps, { ...config, grainDimensions: ['service'] });
+    expect(await h.ipc.invoke('baselines:list', { triage: 'open', sortBy: 'potential', sortDir: 'desc', limit: 10 }))
+      .toMatchObject({ items: [] });
+  });
+
   it('serves and rotates the MCP token, and persists the enable switch', async () => {
     const h = await harness();
     registerMcpHandlers(h.app);

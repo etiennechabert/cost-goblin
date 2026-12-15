@@ -40,7 +40,7 @@ function validateScope(raw: unknown, builtInIds: ReadonlySet<string>, ctx: strin
   return { kind: 'filter', filters };
 }
 
-function validateManualBand(raw: unknown, ctx: string): ManualBand {
+export function validateManualBand(raw: unknown, ctx: string): ManualBand {
   assertObject(raw, ctx);
   assertString(raw['mode'], `${ctx}.mode`);
   if (raw['mode'] !== 'absolute' && raw['mode'] !== 'percentile') {
@@ -96,6 +96,12 @@ function validateSpec(raw: unknown, builtInIds: ReadonlySet<string>, liveDimensi
     createdAt: raw['createdAt'],
     updatedAt: raw['updatedAt'],
   };
+}
+
+/** Validate one baseline scope, as a stored spec's is: built-in dimensions
+ *  only, or a view. For a scope that comes from the renderer. */
+export function validateBaselineScope(raw: unknown, dimensions: DimensionsConfig, ctx: string): BaselineScope {
+  return validateScope(raw, new Set<string>(dimensions.builtIn.map((d) => String(d.name))), ctx);
 }
 
 /** Validate a `{ baselines: [...] }` block. The `dimensions` config supplies the

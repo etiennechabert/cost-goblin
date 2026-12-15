@@ -17,7 +17,7 @@ export { validateViews } from './views-validator.js';
 export type { InvalidTopNMode, ValidateViewsOptions } from './views-validator.js';
 export { LEGACY_DIMENSION_ID_RENAMES, RETIRED_DIMENSION_COLUMNS, RETIRED_DIMENSION_IDS, dimensionIdSet, isRetiredDimensionId, migrateLegacyDimensionId } from './legacy-renames.js';
 export { validateCostScope } from './cost-scope-validator.js';
-export { validateBaselines } from './baselines-validator.js';
+export { validateBaselines, validateBaselineScope, validateManualBand } from './baselines-validator.js';
 export { MAX_BUDGETS, MAX_BUDGET_NAME_LENGTH, validateBudgets } from './budgets-validator.js';
 export { budgetsConfigToYaml } from './budgets-serialize.js';
 export { validatePluginChoices, validatePluginsFile } from './plugins-validator.js';
