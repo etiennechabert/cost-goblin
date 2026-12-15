@@ -1,5 +1,6 @@
 import type { Capability } from '../sources/capabilities.js';
 import { SOURCE_CAPABILITIES } from '../sources/capabilities.js';
+import { PROVIDER_TYPES } from '../sources/registry.js';
 import type { ProviderType } from '../types/config.js';
 import { PLUGIN_IDS } from './ids.js';
 import type { PluginId } from './ids.js';
@@ -34,7 +35,7 @@ const GROUP_SOURCE_NAMES: Readonly<Record<ProviderType, string>> = {
 /** The source types in the order groups name them, and tied groups are
  *  listed in: the source registry's order. */
 function sourceOrder(capabilities: Readonly<Record<ProviderType, ReadonlySet<Capability>>>): readonly ProviderType[] {
-  return Object.keys(GROUP_SOURCE_NAMES).filter((type): type is ProviderType => Object.hasOwn(capabilities, type));
+  return PROVIDER_TYPES.filter(type => Object.hasOwn(capabilities, type));
 }
 
 export const ALWAYS_ON_GROUP: PluginGroup = { key: 'always', label: 'Always on', rank: 0, tone: 'core' };
@@ -87,7 +88,7 @@ export function groupByPluginGroup<T extends { readonly group: PluginGroup }>(it
 
 /** Two groups of one rank, by the first source type they differ on. */
 function compareSources(a: string, b: string): number {
-  const order = Object.keys(GROUP_SOURCE_NAMES);
+  const order: readonly string[] = PROVIDER_TYPES;
   const left = a.split('+').map(type => order.indexOf(type));
   const right = b.split('+').map(type => order.indexOf(type));
   for (let i = 0; i < Math.min(left.length, right.length); i++) {

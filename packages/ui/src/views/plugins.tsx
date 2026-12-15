@@ -86,8 +86,9 @@ function PluginSwitch({ label, checked, disabled, onToggle }: Readonly<{ label: 
 
 /** Settings › Plugins: every plugin, with a switch, in groups by the billing
  *  sources that feed them. A plugin the workspace's source can't serve is
- *  listed with the reason and can't be turned on; Dashboards is always on. A switch applies at once: the nav, the widget
- *  catalog and the pages follow it. */
+ *  listed with the reason and can't be turned on; Dashboards is always on. A
+ *  switch applies at once: the nav, the widget catalog and the pages follow
+ *  it. */
 export function PluginsView() {
   const api = useCostApi();
   const headingId = useId();
