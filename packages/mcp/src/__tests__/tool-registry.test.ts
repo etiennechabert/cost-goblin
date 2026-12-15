@@ -132,10 +132,10 @@ describe('registerTools with the workspace\'s plugins', () => {
   }
 
   it('lists no tool of a plugin that is off, and always the AI assistant\'s own', async () => {
-    const plugins = resolvePluginStatuses({ budgets: false, forecast: false, 'ai-assistant': false }, workspaceCapabilities(['gcp']));
+    const plugins = resolvePluginStatuses({ budgets: false, 'ai-assistant': false }, workspaceCapabilities(['gcp']));
     const names = await listedTools(plugins);
     expect(names).not.toContain('get_budgets');
-    expect(names).not.toContain('get_spend_forecast');
+    expect(names).toContain('get_spend_forecast');
     expect(names).not.toContain('list_savings_recommendations');
     expect(names).toContain('get_cost_overview');
     expect(names).toContain('run_sql');

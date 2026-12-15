@@ -10,8 +10,9 @@ import {
   logger,
 } from '@costgoblin/core';
 import type { DateRange, DateString, FilterMap, ForecastDay } from '@costgoblin/core';
-import { buildQueryContextOpts, computeDataCoverage, resolveFormat, structuredToolResult, toDateRange, toFilterMap, toNum, toStr, toolError } from '@costgoblin/mcp/plugin-kit';
-import type { McpContext, MetaField, StructuredResult } from '@costgoblin/mcp/plugin-kit';
+import type { McpContext } from '../context.js';
+import type { MetaField, StructuredResult } from '../formatters/result.js';
+import { buildQueryContextOpts, computeDataCoverage, resolveFormat, structuredToolResult, toDateRange, toFilterMap, toNum, toStr, toolError } from './tool-helpers.js';
 
 /** Each read only uses the day totals; Service is always in the rollup grain. */
 const TOTALS_GROUP_BY = asDimensionId('service');
@@ -36,7 +37,8 @@ function isCalendarDay(day: string): boolean {
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === day;
 }
 
-/** Day totals for a range under filters, read as query_daily_costs reads them. */
+/** Day totals for a range under filters, read as query_daily_costs reads them.
+ *  get_spend_forecast's reader, and get_budgets'. */
 export async function readDailyTotals(ctx: McpContext, dateRange: DateRange, filters: FilterMap): Promise<ForecastDay[]> {
   const { opts, empty } = await buildQueryContextOpts(ctx, dateRange);
   if (empty) return [];

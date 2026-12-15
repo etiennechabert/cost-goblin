@@ -366,9 +366,10 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
 
   it('shows a widget whose plugin is off as a notice, and reads nothing for it, not even while the plugins are read', async () => {
     const api = new ViewApi();
-    api.pluginChoices = { forecast: false };
+    api.pluginChoices = { baselines: false };
+    const baselines = vi.spyOn(api, 'listBaselines');
     // The plugins are answered only once Dashboards' own widget has queried:
-    // that one doesn't wait for them, the burndown does.
+    // that one doesn't wait for them, the baseline widget does.
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const read = api.getPlugins.bind(api);
@@ -379,7 +380,7 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
           <WorkspaceCapabilitiesProvider>
             <CustomView spec={view([
               { id: 'bars', type: 'stackedBar', size: 'full', groupBy: asDimensionId('service') },
-              { id: 'pacing', type: 'burndown', size: 'large', title: 'Pacing' },
+              { id: 'drift', type: 'baseline', size: 'large', title: 'Drift' },
             ])} />
           </WorkspaceCapabilitiesProvider>
         </CostApiProvider>
@@ -387,9 +388,8 @@ describe('CustomView — group-bys on a dimension that is not enabled', () => {
     );
     await waitFor(() => { expect(api.dailyCalls.length).toBeGreaterThan(0); });
     release();
-    expect(await screen.findByText('Plugin off. The Forecast plugin is off. Turn it on in Settings › Plugins.')).toBeDefined();
-    expect(api.dailyCalls.filter(c => c.origin?.startsWith('widget:burndown') === true)).toEqual([]);
-    expect(api.forecastCalls).toEqual([]);
+    expect(await screen.findByText('Plugin off. The Baselines plugin is off. Turn it on in Settings › Plugins.')).toBeDefined();
+    expect(baselines).not.toHaveBeenCalled();
   });
 
   it('hands the burndown the calendar period picked with This month, until another range is picked', async () => {

@@ -1,6 +1,7 @@
 import { WIDGET_TYPES, type WidgetType } from '@costgoblin/core/browser';
 import { baselineWidget } from '@costgoblin/plugins/baselines/ui';
 import { bubbleWidget } from './widgets/bubble.js';
+import { burndownWidget } from './widgets/burndown.js';
 import { heatmapWidget } from './widgets/heatmap.js';
 import { lineWidget } from './widgets/line.js';
 import { paretoWidget } from './widgets/pareto.js';
@@ -12,7 +13,6 @@ import { tableWidget } from './widgets/table.js';
 import { topNBarWidget } from './widgets/top-n-bar.js';
 import { treemapWidget } from './widgets/treemap.js';
 import { waterfallWidget } from './widgets/waterfall.js';
-import { burndownWidget } from '@costgoblin/plugins/forecast/ui';
 import type { WidgetDefinition } from '@costgoblin/ui/plugin-kit';
 
 /** Each widget type's definition under its own type. Written as a mapped

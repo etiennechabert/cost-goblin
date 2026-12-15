@@ -1,9 +1,8 @@
-// The Forecast plugin's contract with the renderer. Pure data and types: the
-// sandboxed preload bundles this file through `@costgoblin/core/api`.
-import type { ForecastParams, ForecastResult } from '@costgoblin/core';
-import type { ChannelMap } from '@costgoblin/core/api';
+import type { ForecastParams, ForecastResult } from '../forecast/compute-forecast.js';
+import type { ChannelMap } from './channel-map.js';
 
-/** The forecast plugin: where a period's spend will end. */
+/** Where a period's spend will end. The app's own, outside any plugin: the
+ *  burndown widget reads it, on dashboards and on the Budgets page. */
 export interface ForecastApi {
   /** Where the period will end, from its spend so far and the recent daily
    *  run rate; the actual total once the period is over. */

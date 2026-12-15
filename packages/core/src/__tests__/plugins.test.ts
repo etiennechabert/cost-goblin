@@ -8,7 +8,7 @@ import { validatePluginChoices, validatePluginsFile } from '../config/plugins-va
 import { ConfigValidationError } from '../config/validator.js';
 import { widgetPlugin, WIDGET_TYPES } from '../dashboards/widget-specs.js';
 import { PLUGIN_IDS, isPluginId } from '../plugins/ids.js';
-import { PLUGINS } from '../plugins/manifest.js';
+import { PLUGINS, type PluginRegistry } from '../plugins/manifest.js';
 import { pluginSwitchRefusal, resolvePluginStatuses, withPluginChoice } from '../plugins/state.js';
 import { workspaceCapabilities } from '../sources/capabilities.js';
 
@@ -16,6 +16,10 @@ const AWS = workspaceCapabilities(['aws']);
 const GCP = workspaceCapabilities(['gcp']);
 const FOCUS = workspaceCapabilities(['focus']);
 const NO_SOURCE = workspaceCapabilities([]);
+
+/** The manifest with Budgets needing Digest: no plugin needs another today,
+ *  so the dependency rules are tried on this one. */
+const BUDGETS_NEEDS_DIGEST: PluginRegistry = { ...PLUGINS, budgets: { ...PLUGINS.budgets, dependsOn: ['digest'] } };
 
 describe('the plugin manifest', () => {
   it('lists each plugin under its own id', () => {
@@ -42,10 +46,14 @@ describe('the plugin manifest', () => {
     expect(isPluginId('__proto__')).toBe(false);
   });
 
-  it('gives the forecast and baseline widgets to their plugins, and the rest to Dashboards', () => {
-    const owners = Object.fromEntries(WIDGET_TYPES.map(type => [type, widgetPlugin(type)]));
-    expect(owners).toMatchObject({ burndown: 'forecast', baseline: 'baselines' });
-    expect(WIDGET_TYPES.filter(type => !['burndown', 'baseline'].includes(type)).every(type => widgetPlugin(type) === 'dashboards')).toBe(true);
+  it('gives the baseline widget to its plugin, and the rest, the burndown included, to Dashboards', () => {
+    expect(widgetPlugin('baseline')).toBe('baselines');
+    expect(widgetPlugin('burndown')).toBe('dashboards');
+    expect(WIDGET_TYPES.filter(type => type !== 'baseline').every(type => widgetPlugin(type) === 'dashboards')).toBe(true);
+  });
+
+  it('has no plugin that needs another', () => {
+    expect(PLUGIN_IDS.filter(id => (PLUGINS[id].dependsOn ?? []).length > 0)).toEqual([]);
   });
 });
 
@@ -79,24 +87,24 @@ describe('resolvePluginStatuses', () => {
   });
 
   it('blocks a plugin while one it needs is off', () => {
-    const statuses = resolvePluginStatuses({ forecast: false }, AWS);
-    expect(statuses.forecast).toEqual({ status: 'off' });
-    expect(statuses.budgets).toEqual({ status: 'blocked', by: 'forecast' });
+    const statuses = resolvePluginStatuses({ digest: false }, AWS, BUDGETS_NEEDS_DIGEST);
+    expect(statuses.digest).toEqual({ status: 'off' });
+    expect(statuses.budgets).toEqual({ status: 'blocked', by: 'digest' });
     // Chosen off, it is off: what it needs doesn't matter then.
-    expect(resolvePluginStatuses({ forecast: false, budgets: false }, AWS).budgets).toEqual({ status: 'off' });
+    expect(resolvePluginStatuses({ digest: false, budgets: false }, AWS, BUDGETS_NEEDS_DIGEST).budgets).toEqual({ status: 'off' });
   });
 });
 
 describe('withPluginChoice', () => {
   it('turns on the plugins a plugin needs when it is turned on', () => {
-    expect(withPluginChoice({ forecast: false, budgets: false }, 'budgets', true)).toEqual({ forecast: true, budgets: true });
+    expect(withPluginChoice({ digest: false, budgets: false }, 'budgets', true, BUDGETS_NEEDS_DIGEST)).toEqual({ digest: true, budgets: true });
   });
 
   it('leaves the plugins that need one as chosen when it is turned off, so they come back with it', () => {
-    const off = withPluginChoice({}, 'forecast', false);
-    expect(off).toEqual({ forecast: false });
-    expect(resolvePluginStatuses(off, AWS).budgets.status).toBe('blocked');
-    expect(resolvePluginStatuses(withPluginChoice(off, 'forecast', true), AWS).budgets.status).toBe('on');
+    const off = withPluginChoice({}, 'digest', false, BUDGETS_NEEDS_DIGEST);
+    expect(off).toEqual({ digest: false });
+    expect(resolvePluginStatuses(off, AWS, BUDGETS_NEEDS_DIGEST).budgets.status).toBe('blocked');
+    expect(resolvePluginStatuses(withPluginChoice(off, 'digest', true, BUDGETS_NEEDS_DIGEST), AWS, BUDGETS_NEEDS_DIGEST).budgets.status).toBe('on');
   });
 
   it('keeps the other choices, in the manifest order', () => {
@@ -138,6 +146,15 @@ describe('plugins.yaml', () => {
     const path = await file('plugins:\n  findings: false\n  later-plugin: true\n  __proto__: true\n  odd key: false\n  ai-assistant: true\n');
     expect(await loadPluginChoices(path)).toEqual({ 'ai-assistant': true, findings: false });
     expect((await loadPluginsFile(path)).others).toEqual([['later-plugin', true]]);
+  });
+
+  it('sets aside the choice of the retired Forecast plugin, and keeps it when it writes the file', async () => {
+    const path = await file('plugins:\n  forecast: false\n  budgets: true\n');
+    const stored = await loadPluginsFile(path);
+    expect(stored).toEqual({ choices: { budgets: true }, others: [['forecast', false]] });
+    expect(resolvePluginStatuses(stored.choices, AWS).budgets).toEqual({ status: 'on', locked: false });
+    expect(pluginChoicesToYaml(withPluginChoice(stored.choices, 'trends', false), stored.others))
+      .toEqual({ plugins: { trends: false, budgets: true, forecast: false } });
   });
 
   it('refuses a value that is not true or false, and a section that is not a map', () => {

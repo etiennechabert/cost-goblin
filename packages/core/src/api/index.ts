@@ -7,7 +7,7 @@
 import type { CostApi } from '../types/api.js';
 import type { BridgeOnlyChannels, ChannelMap } from './channel-map.js';
 import { queryChannels, queryBridgeOnly } from './query.js';
-import { forecastChannels } from '@costgoblin/plugins/forecast/api';
+import { forecastChannels } from './forecast.js';
 import { trendsChannels } from '@costgoblin/plugins/trends/api';
 import { tagsChannels } from '@costgoblin/plugins/tags/api';
 import { findingsChannels } from '@costgoblin/plugins/findings/api';
@@ -35,7 +35,7 @@ export { CANCEL_PENDING_QUERIES_CHANNEL, CLEAR_COMPLETED_QUERY_LOG_CHANNEL } fro
 export { SYNC_LOG_APPEND_EVENT } from './sync.js';
 export { DIGEST_EVENT } from '@costgoblin/plugins/digest/api';
 export type { QueryApi } from './query.js';
-export type { ForecastApi } from '@costgoblin/plugins/forecast/api';
+export type { ForecastApi } from './forecast.js';
 export type { TrendsApi } from '@costgoblin/plugins/trends/api';
 export type { TagsApi } from '@costgoblin/plugins/tags/api';
 export type { FindingsApi } from '@costgoblin/plugins/findings/api';

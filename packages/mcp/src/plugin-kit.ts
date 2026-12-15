@@ -9,6 +9,7 @@ export type { PluginTool } from './tools/define-tool.js';
 export { formatDollars, truncateFooter, truncateRows } from './formatters/cost.js';
 export type { Cell, Column, MetaField, StructuredResult, Table } from './formatters/result.js';
 export { redactHome, toSingleLine } from './formatters/neutralize.js';
+export { readDailyTotals } from './tools/get-spend-forecast.js';
 export {
   buildQueryContextOpts,
   computeDataCoverage,

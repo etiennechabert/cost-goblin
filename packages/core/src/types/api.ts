@@ -1,5 +1,5 @@
 import type { QueryApi } from '../api/query.js';
-import type { ForecastApi } from '@costgoblin/plugins/forecast/api';
+import type { ForecastApi } from '../api/forecast.js';
 import type { TrendsApi } from '@costgoblin/plugins/trends/api';
 import type { TagsApi } from '@costgoblin/plugins/tags/api';
 import type { FindingsApi } from '@costgoblin/plugins/findings/api';
