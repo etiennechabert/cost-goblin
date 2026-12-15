@@ -40,7 +40,7 @@ export { SOURCE_CAPABILITIES, partlyMetRequirement, unmetRequirement, workspaceC
 export type { Capability, Requirement, WorkspaceCapabilities } from './sources/capabilities.js';
 // The UI half of each provider type takes that type's config.
 export type { ProviderConfigOf } from './sources/definition.js';
-export { COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from './commitments/requirement.js';
+export { AWS_ONLY_COMMITMENTS_NOTE, COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from './commitments/requirement.js';
 export { SAVINGS_REQUIREMENT } from './savings/requirement.js';
 // The Settings tab lists the plugins, and the shell shows only those on. No
 // Node imports.

@@ -14,9 +14,11 @@ export type SharedProviderConfigOf<K extends ProviderType> = Extract<SharedProvi
 /** Something a billing source provides that a feature may need. Only the
  *  capabilities a feature checks are listed: add one with its first reader.
  *
- *  - `commitmentLines`: the files carry the commitment of each usage row
- *    (`CommitmentDiscountStatus` Used / Unused, `CommitmentDiscountId`), which
- *    the commitment queries (`commitments/query.ts`) count.
+ *  - `commitmentLines`: the files carry the AWS savings plan or reservation
+ *    of each usage row (`CommitmentDiscountStatus` Used / Unused,
+ *    `CommitmentDiscountId`), which the commitment queries
+ *    (`commitments/query.ts`) count. Only AWS provides it: those queries
+ *    follow AWS's commitment rules.
  *  - `recommendationsExport`: the source has a savings recommendations export
  *    the app downloads (AWS Cost Optimization Hub, `sync.costOptimization`). */
 export type Capability = 'commitmentLines' | 'recommendationsExport';

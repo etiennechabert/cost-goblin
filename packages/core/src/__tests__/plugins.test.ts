@@ -64,8 +64,8 @@ describe('resolvePluginStatuses', () => {
     expect(gcp.findings).toEqual({ status: 'unavailable', reason: expect.stringContaining('Cost Optimization Hub') });
     expect(gcp.trends).toEqual({ status: 'on', locked: false });
 
-    const focus = resolvePluginStatuses({}, FOCUS);
-    expect(focus.commitments.status).toBe('on');
+    const focus = resolvePluginStatuses({ commitments: true }, FOCUS);
+    expect(focus.commitments).toEqual({ status: 'unavailable', reason: expect.stringContaining('AWS savings plan and reservation lines only') });
     expect(focus.findings.status).toBe('unavailable');
 
     expect(resolvePluginStatuses({}, NO_SOURCE).commitments.status).toBe('unavailable');

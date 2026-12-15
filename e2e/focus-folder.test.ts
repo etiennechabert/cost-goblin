@@ -96,18 +96,17 @@ test.describe('a folder of FOCUS files', () => {
     await assertNoReactCrash(page);
   });
 
-  test('leaves Findings out of the nav, saying why in Settings › Plugins, and keeps Commitments', async () => {
-    // A FOCUS folder has no recommendations export (no Cost Optimization Hub)
-    // and does carry commitment lines (CommitmentDiscount* are FOCUS columns).
+  test('leaves Findings and Commitments out of the nav, saying why in Settings › Plugins', async () => {
+    // A FOCUS folder has no recommendations export (no Cost Optimization Hub),
+    // and Commitments reads AWS savings plan and reservation lines only.
     await ensureViewMode(page);
     await expect(analysisNavButton(page, 'Findings')).toHaveCount(0);
-    await clickNavButton(page, 'Commitments');
-    await expect(page.getByText('What your reservations and savings plans cover, what they save, and what goes unused.')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Not available for this source')).toHaveCount(0);
+    await expect(analysisNavButton(page, 'Commitments')).toHaveCount(0);
     await clickNavButton(page, 'Plugins');
     await expect(page.getByRole('switch', { name: 'Findings' })).toBeDisabled();
     await expect(page.getByText(/this workspace's billing source has no such export/)).toBeVisible();
-    await expect(page.getByRole('switch', { name: 'Commitments' })).toBeEnabled();
+    await expect(page.getByRole('switch', { name: 'Commitments' })).toBeDisabled();
+    await expect(page.getByText('Commitments reads AWS savings plan and reservation lines only.')).toBeVisible();
     await assertNoReactCrash(page);
   });
 
