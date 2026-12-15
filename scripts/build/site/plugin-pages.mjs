@@ -345,7 +345,7 @@ const GRID_END = '<!-- plugin-grid:end -->';
 
 /** The always-on group: the parts every workspace has (the billing sources,
  *  dimensions) and the plugins it can't switch off, in the order they read. */
-const ALWAYS_ON = { key: 'always', label: 'Always on', rank: 0 };
+const ALWAYS_ON = { key: 'always', label: 'Always on', rank: 0, tone: 'core' };
 const ALWAYS_ON_ORDER = ['sources', 'dashboards', 'dimensions'];
 
 /** The group a plugin's card goes in: always on, then the plugins every
@@ -354,9 +354,11 @@ function sourceGroup(plugin) {
   if (plugin.alwaysOn === true) return ALWAYS_ON;
   const fed = sourceSupport(plugin).filter((s) => s.reason === null).map((s) => s.type);
   if (fed.length === 0) throw new Error(`No billing source can feed the plugin '${plugin.id}': its card would say nothing true`);
-  if (fed.length === sourceTypes().length) return { key: 'all', label: 'Every billing source', rank: 1 };
+  if (fed.length === sourceTypes().length) return { key: 'all', label: 'Every billing source', rank: 1, tone: 'all' };
   const names = fed.map((type) => GROUP_SOURCE_NAMES[type]);
-  return { key: fed.join('+'), label: names.length === 1 ? `${names[0]} only` : names.join(', '), rank: 1 + sourceTypes().length - fed.length };
+  // One vendor's group takes that vendor's color; a group several feed, a shared one.
+  const tone = fed.length === 1 ? `source-${fed[0]}` : 'vendors';
+  return { key: fed.join('+'), label: names.length === 1 ? `${names[0]} only` : names.join(', '), rank: 1 + sourceTypes().length - fed.length, tone };
 }
 
 /** The terminal the AI assistant's card previews: the first tools, then a count of the rest. */
@@ -465,10 +467,10 @@ function gridItems() {
   return [...groups.values()].sort((a, b) => a.rank - b.rank);
 }
 
-function gridCard(item, active) {
+function gridCard(item, active, tone) {
   const anchors = item.anchors.map((anchor) => `<span id="${anchor}" class="pgrid-anchor"></span>`).join('');
   const chips = item.chips.map((chip) => `<span class="pgrid-chip">${chip}</span>`).join('');
-  return `          <a class="pgrid-card${active ? ' is-active' : ''}" href="${item.href}" data-preview="${item.id}">${anchors}
+  return `          <a class="pgrid-card tone-${tone}${active ? ' is-active' : ''}" href="${item.href}" data-preview="${item.id}">${anchors}
             <span class="pgrid-name">${item.label}</span>
             <span class="pgrid-headline">${item.headline}</span>${chips}
           </a>`;
@@ -490,8 +492,8 @@ function gridShot(item, active) {
 export function renderHomeGrid() {
   const groups = gridItems();
   const all = groups.flatMap((group) => group.items);
-  const cards = groups.map((group) => `          <div class="pgrid-group-label">${group.label}</div>
-${group.items.map((item) => gridCard(item, item === all[0])).join('\n')}`);
+  const cards = groups.map((group) => `          <div class="pgrid-group-label tone-${group.tone}">${group.label}</div>
+${group.items.map((item) => gridCard(item, item === all[0], group.tone)).join('\n')}`);
   return `${GRID_START}
       <!-- Written by scripts/build/site/plugin-pages.mjs: edit that file or
            plugin-pages-content.mjs, then run it, rather than this block. -->

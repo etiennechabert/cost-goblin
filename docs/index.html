@@ -1026,6 +1026,28 @@
       white-space: nowrap;
     }
 
+    /* Each group has a color: always on in the site's emerald, the plugins
+       every source feeds in a quiet slate, and a vendor's own plugins in that
+       vendor's color. The generator puts tone-<group> on each label and card. */
+    .tone-core { --tone: 16, 185, 129; }
+    .tone-all { --tone: 143, 160, 143; }
+    .tone-source-aws { --tone: 255, 153, 0; }
+    .tone-source-gcp { --tone: 66, 133, 244; }
+    .tone-source-focus { --tone: 0, 137, 214; }
+    .tone-vendors { --tone: 167, 139, 250; }
+    .pgrid-group-label[class*="tone-"] { color: rgb(var(--tone)); }
+    .pgrid-card[class*="tone-"] {
+      border-left: 3px solid rgba(var(--tone), 0.75);
+      background: linear-gradient(90deg, rgba(var(--tone), 0.09), rgba(var(--tone), 0.02) 60%), var(--bg-card);
+    }
+    .pgrid-card[class*="tone-"]:hover,
+    .pgrid-card[class*="tone-"].is-active {
+      border-color: rgba(var(--tone), 0.6);
+      border-left-color: rgb(var(--tone));
+      background: linear-gradient(90deg, rgba(var(--tone), 0.18), rgba(var(--tone), 0.05) 70%), var(--bg-card);
+    }
+    .pgrid-card[class*="tone-"].is-active .pgrid-name { color: rgb(var(--tone)); }
+
     @media (prefers-reduced-motion: reduce) {
       .pgrid-shot, .pgrid-card, .pgrid-name { transition: none; }
     }
@@ -2232,59 +2254,59 @@
            plugin-pages-content.mjs, then run it, rather than this block. -->
       <div class="pgrid" data-animate>
         <div class="pgrid-cards">
-          <div class="pgrid-group-label">Always on</div>
-          <a class="pgrid-card is-active" href="#get-started" data-preview="sources"><span id="feature-sources" class="pgrid-anchor"></span>
+          <div class="pgrid-group-label tone-core">Always on</div>
+          <a class="pgrid-card tone-core is-active" href="#get-started" data-preview="sources"><span id="feature-sources" class="pgrid-anchor"></span>
             <span class="pgrid-name">Billing sources</span>
             <span class="pgrid-headline">AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</span>
           </a>
-          <a class="pgrid-card" href="/plugins/dashboards/" data-preview="dashboards"><span id="feature-overview" class="pgrid-anchor"></span><span id="feature-views" class="pgrid-anchor"></span>
+          <a class="pgrid-card tone-core" href="/plugins/dashboards/" data-preview="dashboards"><span id="feature-overview" class="pgrid-anchor"></span><span id="feature-views" class="pgrid-anchor"></span>
             <span class="pgrid-name">Dashboards</span>
             <span class="pgrid-headline">Cloud cost dashboards, built from your own billing data</span>
           </a>
-          <a class="pgrid-card" href="#get-started" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
+          <a class="pgrid-card tone-core" href="#get-started" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
             <span class="pgrid-name">Dimensions</span>
             <span class="pgrid-headline">Messy tags become clean dimensions, at query time</span>
           </a>
-          <div class="pgrid-group-label">Every billing source</div>
-          <a class="pgrid-card" href="/plugins/explorer/" data-preview="explorer"><span id="feature-explorer" class="pgrid-anchor"></span>
+          <div class="pgrid-group-label tone-all">Every billing source</div>
+          <a class="pgrid-card tone-all" href="/plugins/explorer/" data-preview="explorer"><span id="feature-explorer" class="pgrid-anchor"></span>
             <span class="pgrid-name">Explorer</span>
             <span class="pgrid-headline">Every line item behind every total</span>
           </a>
-          <a class="pgrid-card" href="/plugins/trends/" data-preview="trends"><span id="feature-trends" class="pgrid-anchor"></span>
+          <a class="pgrid-card tone-all" href="/plugins/trends/" data-preview="trends"><span id="feature-trends" class="pgrid-anchor"></span>
             <span class="pgrid-name">Trends</span>
             <span class="pgrid-headline">What grew, and what shrank</span>
           </a>
-          <a class="pgrid-card" href="/plugins/digest/" data-preview="digest"><span id="feature-digest" class="pgrid-anchor"></span>
+          <a class="pgrid-card tone-all" href="/plugins/digest/" data-preview="digest"><span id="feature-digest" class="pgrid-anchor"></span>
             <span class="pgrid-name">Digest</span>
             <span class="pgrid-headline">What changed in your bill this week?</span>
           </a>
-          <a class="pgrid-card" href="/plugins/forecast/" data-preview="forecast">
+          <a class="pgrid-card tone-all" href="/plugins/forecast/" data-preview="forecast">
             <span class="pgrid-name">Forecast</span>
             <span class="pgrid-headline">Where this month&rsquo;s spend is heading</span>
           </a>
-          <a class="pgrid-card" href="/plugins/budgets/" data-preview="budgets"><span id="feature-budgets" class="pgrid-anchor"></span>
+          <a class="pgrid-card tone-all" href="/plugins/budgets/" data-preview="budgets"><span id="feature-budgets" class="pgrid-anchor"></span>
             <span class="pgrid-name">Budgets</span>
             <span class="pgrid-headline">Budgets that know where the month is heading</span>
           </a>
-          <a class="pgrid-card" href="/plugins/baselines/" data-preview="baselines">
+          <a class="pgrid-card tone-all" href="/plugins/baselines/" data-preview="baselines">
             <span class="pgrid-name">Baselines</span>
             <span class="pgrid-headline">The normal range of a cost, and when it drifts out of it</span>
           </a>
-          <a class="pgrid-card" href="/plugins/tags/" data-preview="tags"><span id="feature-tags" class="pgrid-anchor"></span>
+          <a class="pgrid-card tone-all" href="/plugins/tags/" data-preview="tags"><span id="feature-tags" class="pgrid-anchor"></span>
             <span class="pgrid-name">Tags</span>
             <span class="pgrid-headline">Find the spend your tags miss</span>
           </a>
-          <a class="pgrid-card" href="/plugins/ai-assistant/" data-preview="ai-assistant"><span id="feature-mcp-server" class="pgrid-anchor"></span>
+          <a class="pgrid-card tone-all" href="/plugins/ai-assistant/" data-preview="ai-assistant"><span id="feature-mcp-server" class="pgrid-anchor"></span>
             <span class="pgrid-name">AI assistant</span>
             <span class="pgrid-headline">Talk to your cloud costs with an AI assistant</span><span class="pgrid-chip">Off by default</span>
           </a>
-          <div class="pgrid-group-label">AWS, Azure and other FOCUS files</div>
-          <a class="pgrid-card" href="/plugins/commitments/" data-preview="commitments"><span id="feature-commitments" class="pgrid-anchor"></span>
+          <div class="pgrid-group-label tone-vendors">AWS, Azure and other FOCUS files</div>
+          <a class="pgrid-card tone-vendors" href="/plugins/commitments/" data-preview="commitments"><span id="feature-commitments" class="pgrid-anchor"></span>
             <span class="pgrid-name">Commitments</span>
             <span class="pgrid-headline">Are your reservations and savings plans paying off?</span>
           </a>
-          <div class="pgrid-group-label">AWS only</div>
-          <a class="pgrid-card" href="/plugins/findings/" data-preview="findings"><span id="feature-optimization" class="pgrid-anchor"></span>
+          <div class="pgrid-group-label tone-source-aws">AWS only</div>
+          <a class="pgrid-card tone-source-aws" href="/plugins/findings/" data-preview="findings"><span id="feature-optimization" class="pgrid-anchor"></span>
             <span class="pgrid-name">Findings</span>
             <span class="pgrid-headline">Savings recommendations, ranked and counted once</span>
           </a>
