@@ -1,12 +1,13 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PLUGINS, type CostGoblinConfig } from '@costgoblin/core/browser';
+import type { CostGoblinConfig } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
 import { useShownAnalysisPages } from '../plugins/registry.js';
 import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import { PluginsView } from '../views/plugins.js';
+import { BUDGETS_NEEDS_DIGEST } from './helpers/plugin-registry.js';
 
 afterEach(() => {
   cleanup();
@@ -111,10 +112,9 @@ describe('Settings › Plugins', () => {
     expect(screen.getByTestId('nav').textContent).toContain('digest');
   });
 
-  it('shows a plugin whose dependency is off as blocked, and turning it on turns the dependency on', async () => {
-    // No plugin needs another in the manifest: this one has Budgets need Digest.
+  it('shows a plugin whose dependency is off as blocked, and turning the dependency on unblocks it', async () => {
     const api = new MockCostApi();
-    api.pluginRegistry = { ...PLUGINS, budgets: { ...PLUGINS.budgets, dependsOn: ['digest'] } };
+    api.pluginRegistry = BUDGETS_NEEDS_DIGEST;
     api.pluginChoices = { digest: false };
     const user = userEvent.setup();
     renderView(api);

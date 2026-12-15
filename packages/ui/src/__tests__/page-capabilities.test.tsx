@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PLUGINS, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core/browser';
+import type { CostGoblinConfig, ProviderConfig } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
@@ -8,6 +8,7 @@ import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import type { PageShellProps } from '../plugins/page.js';
 import { renderAnalysisPage, type PageId } from '../plugins/registry.js';
 import { pinDate } from './helpers/pin-date.js';
+import { BUDGETS_NEEDS_DIGEST } from './helpers/plugin-registry.js';
 
 // The shell renders a page whose requirements the workspace's sources don't
 // meet as one shared panel with the plugin's reason, in place of the page.
@@ -109,9 +110,8 @@ describe('a page whose plugin is off', () => {
   pinDate('2026-03-20T12:00:00Z');
 
   it('shows the panel that says how to turn it back on, and reads nothing', async () => {
-    // No plugin needs another in the manifest: this one has Budgets need Digest.
     const api = new MockCostApi();
-    api.pluginRegistry = { ...PLUGINS, budgets: { ...PLUGINS.budgets, dependsOn: ['digest'] } };
+    api.pluginRegistry = BUDGETS_NEEDS_DIGEST;
     api.pluginChoices = { digest: false };
     const status = vi.spyOn(api, 'queryBudgetStatus');
     renderPage('budgets', api);

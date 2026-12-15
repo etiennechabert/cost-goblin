@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { COMMITMENTS_REQUIREMENT, PLUGINS, resolvePluginStatuses, workspaceCapabilities, type PluginChoices } from '@costgoblin/core/browser';
+import { COMMITMENTS_REQUIREMENT, resolvePluginStatuses, workspaceCapabilities, type PluginChoices } from '@costgoblin/core/browser';
 import { checkPlugin, checkRequirement, isPluginOffered, pluginOffReason, type CapabilityState } from '../plugins/capabilities.js';
+import { BUDGETS_NEEDS_DIGEST } from './helpers/plugin-registry.js';
 
 const LOADING: CapabilityState = { status: 'loading' };
 
 const ready = (...types: Parameters<typeof workspaceCapabilities>[0]): CapabilityState =>
   ({ status: 'ready', capabilities: workspaceCapabilities(types), sourceNames: types.map(String), plugins: null });
 
-/** No plugin needs another in the manifest: this one has Budgets need Digest. */
-const BUDGETS_NEEDS_DIGEST = { ...PLUGINS, budgets: { ...PLUGINS.budgets, dependsOn: ['digest' as const] } };
-
-/** A workspace of one AWS source, with plugins.yaml holding `choices`. */
+/** A workspace of one AWS source, with plugins.yaml holding `choices`, under
+ *  a manifest where Budgets needs Digest. */
 const awsWith = (choices: PluginChoices): CapabilityState => {
   const capabilities = workspaceCapabilities(['aws']);
   return { status: 'ready', capabilities, sourceNames: ['aws'], plugins: resolvePluginStatuses(choices, capabilities, BUDGETS_NEEDS_DIGEST) };
