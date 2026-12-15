@@ -24,11 +24,11 @@ export const focusSource = {
   // source for: it fills x_ServiceCode with the service name and leaves
   // x_Operation NULL unless the files carry one.
   absentDimensions: new Set(['service_code', 'operation']),
-  // `CommitmentDiscount*` are FOCUS columns a vendor (an Azure export) writes
-  // and the canonicalizer keeps. Where the files carry no `x_Operation`, the
-  // coverage split matches usage on service and pricing unit alone. No
-  // recommendations export.
-  capabilities: new Set<Capability>(['commitmentLines']),
+  // None. Commitments reads AWS savings plan and reservation lines only, so a
+  // folder of any vendor's files doesn't offer it, even one whose files carry
+  // `CommitmentDiscount*` columns (an Azure export): each vendor's commitments
+  // follow their own rules. No recommendations export either.
+  capabilities: new Set<Capability>(),
   // No SDK, no CLI, no credential lookup to block.
   sandbox: { prefixes: [], names: [], pins: () => ({}), dirs: [], holdsCredentials: () => false },
   bundle: {
