@@ -129,6 +129,7 @@ export const PLUGIN_PAGES = {
     headline: 'Budgets that know where the month is heading',
     lede: 'Budgets gives a team, an account or a service a monthly budget and checks it against the month-end forecast, not just the spend so far. A budget reads at risk or forecast over while there is still time to do something about it.',
     shots: [
+      { src: 'budgets-pacing.png', alt: 'CostGoblin budget detail: the Amazon Elastic Compute Cloud budget at risk, with the spend so far, the month-end forecast and its likely range, charted against the budget line and the month before', width: 1440, height: 900 },
       { src: 'budgets.png', alt: 'CostGoblin budgets page: one card per service with the spend so far, the month-end forecast, its likely range and a standing such as At risk or Forecast over budget', width: 1440, height: 900 },
       { src: 'budgets-suggest.png', alt: 'CostGoblin Suggest budgets dialog: a proposed monthly budget for each of the ten costliest services, from their average month plus 10%', width: 1440, height: 900 },
     ],

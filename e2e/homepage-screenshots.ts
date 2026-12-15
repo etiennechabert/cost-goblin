@@ -257,7 +257,9 @@ async function shootBudgets(session: Session): Promise<void> {
   await settle(page);
   await page.waitForTimeout(800);
   await parkPointer(page);
-  await shoot(page, 'budgets-pacing', 680);
+  // Full height: the landing page's hero and the Budgets plugin page show it
+  // next to 1440 by 900 shots.
+  await shoot(page, 'budgets-pacing');
 }
 
 /** One launch, closed whether its shots went through or not: a script that
