@@ -22,7 +22,7 @@ export function registerBaselinesHandlers(app: AppContext): void {
 
   ipcMain.handle('baselines:list', (_e, params: unknown) => store.list(deps, parseListParams(params)));
   ipcMain.handle('baselines:get', (_e, id: unknown) => store.getDetail(deps, parseBaselineId(id, 'baselines:get')));
-  ipcMain.handle('baselines:create', async (_e, input: unknown) => store.create(deps, parseCreateInput(input, await deps.getQueryDimensions())));
+  ipcMain.handle('baselines:create', async (_e, input: unknown) => store.create(deps, await parseCreateInput(input, () => deps.getQueryDimensions())));
   ipcMain.handle('baselines:update', (_e, id: unknown, patch: unknown) => store.update(deps, parseBaselineId(id, 'baselines:update'), parseUpdatePatch(patch)));
   ipcMain.handle('baselines:delete', (_e, id: unknown) => store.delete(deps, parseBaselineId(id, 'baselines:delete')));
   ipcMain.handle('baselines:recompute', (_e, opts: unknown) => store.recompute(deps, parseRecomputeOptions(opts)));

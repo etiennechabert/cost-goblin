@@ -811,6 +811,8 @@ describe('BaselineStore — list', () => {
     expect(ids((await store.list(deps, { owner: 'finance' })).items)).toEqual([]);
     expect(ids((await store.list(deps, { dimension: asDimensionId('account_id') })).items)).toEqual(['acct']);
     expect(ids((await store.list(deps, { dimension: asDimensionId('service') })).items)).toEqual(['svc']);
+    // A name every object inherits matches no scope.
+    expect(ids((await store.list(deps, { dimension: asDimensionId('toString') })).items)).toEqual([]);
   });
 
   it('sorts by realized saving, by current spend and by scope label', async () => {

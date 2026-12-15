@@ -40,14 +40,24 @@ function validateScope(raw: unknown, builtInIds: ReadonlySet<string>, ctx: strin
   return { kind: 'filter', filters };
 }
 
+function bandEdge(raw: Record<string, unknown>, key: 'lower' | 'upper', ctx: string): number | undefined {
+  const value = raw[key];
+  if (value === undefined) return undefined;
+  assertNumber(value, `${ctx}.${key}`);
+  // NaN and ±Infinity are numbers too, and JSON writes them as null: a band
+  // saved with one would fail this check on the next load, hiding its baseline.
+  if (!Number.isFinite(value)) throw new ConfigValidationError(`${ctx}.${key} must be a finite number`);
+  return value;
+}
+
 export function validateManualBand(raw: unknown, ctx: string): ManualBand {
   assertObject(raw, ctx);
   assertString(raw['mode'], `${ctx}.mode`);
   if (raw['mode'] !== 'absolute' && raw['mode'] !== 'percentile') {
     throw new ConfigValidationError(`${ctx}.mode must be 'absolute' or 'percentile'`);
   }
-  const lower = raw['lower'] === undefined ? undefined : (assertNumber(raw['lower'], `${ctx}.lower`), raw['lower']);
-  const upper = raw['upper'] === undefined ? undefined : (assertNumber(raw['upper'], `${ctx}.upper`), raw['upper']);
+  const lower = bandEdge(raw, 'lower', ctx);
+  const upper = bandEdge(raw, 'upper', ctx);
   return {
     mode: raw['mode'],
     ...(lower === undefined ? {} : { lower }),

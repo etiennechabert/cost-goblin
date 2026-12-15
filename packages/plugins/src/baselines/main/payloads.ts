@@ -17,6 +17,7 @@ import type {
   BaselineTriageStatus,
   BaselineUpdatePatch,
   DimensionsConfig,
+  ManualBand,
 } from '@costgoblin/core';
 
 const SORT_KEYS: readonly BaselineSortKey[] = ['potential', 'realized', 'current', 'scope'];
@@ -85,11 +86,14 @@ export function parseListParams(raw: unknown): BaselinesListParams {
 }
 
 /** A new baseline. Its scope is held to the rules a stored one is: built-in
- *  dimensions only (a tag scope would drift as the tags change), or a view. */
-export function parseCreateInput(raw: unknown, dimensions: DimensionsConfig): BaselineCreateInput {
+ *  dimensions only (a tag scope would drift as the tags change), or a view.
+ *  The dimensions are read only once the payload has the right shape. */
+export async function parseCreateInput(raw: unknown, getDimensions: () => Promise<DimensionsConfig>): Promise<BaselineCreateInput> {
   const channel = 'baselines:create';
   if (!isRecord(raw)) throw invalid(channel, 'expects { scope, name? }');
   const name = optionalString(raw, 'name', channel);
+  if (!isRecord(raw['scope'])) throw invalid(channel, 'scope must be an object');
+  const dimensions = await getDimensions();
   try {
     const scope = validateBaselineScope(raw['scope'], dimensions, 'scope');
     return { scope, ...(name === undefined ? {} : { name }) };
@@ -97,6 +101,18 @@ export function parseCreateInput(raw: unknown, dimensions: DimensionsConfig): Ba
     if (err instanceof ConfigValidationError) throw invalid(channel, err.message);
     throw err;
   }
+}
+
+/** The page's band editor gives absolute edges from 0 and percentiles from 0
+ *  to 100: a negative floor would count savings below zero spend. */
+function checkBandRange(band: ManualBand, channel: string): void {
+  const percentile = band.mode === 'percentile';
+  const check = (key: 'lower' | 'upper', value: number | undefined): void => {
+    if (value === undefined || (value >= 0 && (!percentile || value <= 100))) return;
+    throw invalid(channel, percentile ? `manualBand.${key} must be from 0 to 100` : `manualBand.${key} must be 0 or more`);
+  };
+  check('lower', band.lower);
+  check('upper', band.upper);
 }
 
 export function parseUpdatePatch(raw: unknown): BaselineUpdatePatch {
@@ -110,6 +126,7 @@ export function parseUpdatePatch(raw: unknown): BaselineUpdatePatch {
       if (err instanceof ConfigValidationError) throw invalid(channel, err.message);
       throw err;
     }
+    checkBandRange(manualBand, channel);
   }
   let triageStatus: BaselineTriageStatus | undefined;
   if (raw['triageStatus'] !== undefined) {
@@ -149,11 +166,11 @@ export function parseChildDimension(raw: unknown): string {
   return raw;
 }
 
-function numberIn(raw: Record<string, unknown>, key: string, min: number, max: number, integer: boolean): number {
+function numberIn(raw: Record<string, unknown>, key: string, min: number, max: number): number {
   const value = raw[key];
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
-    const kind = integer ? 'a whole number' : 'a number';
-    throw invalid('baselines:set-config', `${key} must be ${kind} from ${String(min)} to ${String(max)}`);
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    const range = min === Number.MIN_VALUE ? 'above 0' : `from ${String(min)} to ${String(max)}`;
+    throw invalid('baselines:set-config', `${key} must be a number ${range}`);
   }
   return value;
 }
@@ -167,15 +184,18 @@ export function parseDiscoveryConfig(raw: unknown): BaselinesDiscoveryConfig {
   if (!Array.isArray(grain) || !grain.every((d): d is string => typeof d === 'string')) {
     throw invalid(channel, 'grainDimensions must be a list of dimension ids');
   }
-  const DAY_MAX = 3650;
+  // No tighter than what the store hands out (its defaults can come from
+  // COSTGOBLIN_BASELINES_* and its stored settings from baselines.json): the
+  // page sends every field back, and one it didn't touch must not refuse the
+  // change it did make.
   return {
-    lookbackDays: numberIn(raw, 'lookbackDays', 1, DAY_MAX, true),
-    windowDays: numberIn(raw, 'windowDays', 1, DAY_MAX, true),
-    lowerPct: numberIn(raw, 'lowerPct', 0, 100, false),
-    upperPct: numberIn(raw, 'upperPct', 0, 100, false),
-    minMonthlyCost: asDollars(numberIn(raw, 'minMonthlyCost', 0, Number.MAX_SAFE_INTEGER, false)),
-    minSavings: asDollars(numberIn(raw, 'minSavings', 0, Number.MAX_SAFE_INTEGER, false)),
-    reopenPct: numberIn(raw, 'reopenPct', 0, Number.MAX_SAFE_INTEGER, false),
+    lookbackDays: numberIn(raw, 'lookbackDays', Number.MIN_VALUE, Number.MAX_SAFE_INTEGER),
+    windowDays: numberIn(raw, 'windowDays', Number.MIN_VALUE, Number.MAX_SAFE_INTEGER),
+    lowerPct: numberIn(raw, 'lowerPct', 0, 100),
+    upperPct: numberIn(raw, 'upperPct', 0, 100),
+    minMonthlyCost: asDollars(numberIn(raw, 'minMonthlyCost', 0, Number.MAX_SAFE_INTEGER)),
+    minSavings: asDollars(numberIn(raw, 'minSavings', 0, Number.MAX_SAFE_INTEGER)),
+    reopenPct: numberIn(raw, 'reopenPct', 0, Number.MAX_SAFE_INTEGER),
     grainDimensions: grain.map(d => asDimensionId(d)),
   };
 }

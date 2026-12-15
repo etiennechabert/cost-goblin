@@ -275,11 +275,21 @@ describe('baselines, MCP and sync-log channels', () => {
     const create = vi.spyOn(h.app.baselineStore, 'create');
     const update = vi.spyOn(h.app.baselineStore, 'update');
     const setConfig = vi.spyOn(h.app.baselineStore, 'setConfig');
+    const getDimensions = vi.spyOn(h.app.baselineEngineDeps, 'getQueryDimensions');
     registerBaselinesHandlers(h.app);
+    // A payload of the wrong shape is refused before the dimensions are read.
+    await expect(h.ipc.invoke('baselines:create', { scope: 'everything' })).rejects.toThrow('baselines:create: scope must be an object');
+    expect(getDimensions).not.toHaveBeenCalled();
     await expect(h.ipc.invoke('baselines:create', { scope: { kind: 'filter', filters: { tag_team: ['payments'] } } }))
       .rejects.toThrow('baselines:create: scope.filters: "tag_team" is not a built-in dimension');
     await expect(h.ipc.invoke('baselines:create', { scope: { kind: 'filter', filters: { service: 'EC2' } } })).rejects.toThrow('baselines:create:');
     await expect(h.ipc.invoke('baselines:update', 'id-1', { manualBand: { mode: 'magic' } })).rejects.toThrow('baselines:update:');
+    await expect(h.ipc.invoke('baselines:update', 'id-1', { manualBand: { mode: 'absolute', lower: Number.NaN } }))
+      .rejects.toThrow('baselines:update: manualBand.lower must be a finite number');
+    await expect(h.ipc.invoke('baselines:update', 'id-1', { manualBand: { mode: 'absolute', lower: -5 } }))
+      .rejects.toThrow('baselines:update: manualBand.lower must be 0 or more');
+    await expect(h.ipc.invoke('baselines:update', 'id-1', { manualBand: { mode: 'percentile', upper: 150 } }))
+      .rejects.toThrow('baselines:update: manualBand.upper must be from 0 to 100');
     await expect(h.ipc.invoke('baselines:update', 'id-1', { triageStatus: 'done' })).rejects.toThrow('baselines:update: triageStatus');
     await expect(h.ipc.invoke('baselines:update', 42, {})).rejects.toThrow('baselines:update: expects a baseline id');
     await expect(h.ipc.invoke('baselines:set-config', { lookbackDays: -1 })).rejects.toThrow('baselines:set-config:');
@@ -301,6 +311,10 @@ describe('baselines, MCP and sync-log channels', () => {
     const { config } = h.app.baselineStore.getConfigState();
     await h.ipc.invoke('baselines:set-config', { ...config, grainDimensions: ['service'] });
     expect(setConfig).toHaveBeenCalledWith(h.app.baselineEngineDeps, { ...config, grainDimensions: ['service'] });
+    // A day count the store itself may hand out (from COSTGOBLIN_BASELINES_* or
+    // baselines.json) passes back unchanged with the field the page did edit.
+    await h.ipc.invoke('baselines:set-config', { ...config, lookbackDays: 5000, grainDimensions: [] });
+    expect(setConfig).toHaveBeenLastCalledWith(h.app.baselineEngineDeps, { ...config, lookbackDays: 5000, grainDimensions: [] });
     expect(await h.ipc.invoke('baselines:list', { triage: 'open', sortBy: 'potential', sortDir: 'desc', limit: 10 }))
       .toMatchObject({ items: [] });
   });
