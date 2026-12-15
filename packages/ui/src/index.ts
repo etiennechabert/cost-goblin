@@ -57,17 +57,10 @@ export { CoinRainLoader } from './components/coin-rain-loader.js';
 export { SchedulerControls } from './components/scheduler-controls.js';
 export { useCostFocus, useCostFocusDispatch, useCostFocusReducer, CostFocusProvider, CostFocusDispatchProvider } from './hooks/use-cost-focus.js';
 
-export { WIDGET_REGISTRY, WIDGET_CATALOG, availableWidgetCatalog } from './widgets/registry.js';
-export type { WidgetCatalogEntry } from './widgets/registry.js';
 export { widgetFlex } from './widgets/widget.js';
 export type { WidgetCommonProps, WidgetComponent } from './widgets/widget.js';
 
-export { CustomView } from './views/custom-view.js';
-export { OVERVIEW_SEED_VIEW } from './views/seed-views.js';
-export { ViewsEditor } from './views/views-editor.js';
-export { ViewsLoadError } from './components/views-load-error.js';
 export { CostScopeLoadError } from './components/cost-scope-load-error.js';
-export { CostOverview } from './views/cost-overview.js';
 export { Budgets } from './views/budgets.js';
 export { EntityDetail } from './views/entity-detail.js';
 export { DataManagement } from './views/data-management.js';
@@ -105,3 +98,6 @@ export type { ReleaseNoteNode } from './lib/release-notes.js';
 export { MockCostApi } from './__fixtures__/mock-api.js';
 // The AI assistant plugin's Settings tab, which the app shell renders.
 export { McpView } from '@costgoblin/plugins/ai-assistant/ui';
+// The Dashboards plugin's canvas, its editor and its load error, which the app
+// shell renders, and the seed view it falls back to.
+export { CustomView, OVERVIEW_SEED_VIEW, ViewsEditor, ViewsLoadError } from '@costgoblin/plugins/dashboards/ui';
