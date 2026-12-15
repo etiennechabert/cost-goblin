@@ -7,7 +7,7 @@ export type { AppContext } from './handlers/context.js';
 export { prefsPath } from './handlers/context.js';
 export { originStore } from './query-log.js';
 export { columnForDimension, providersEmptyForRange, resolveEntityName, resolveRollupSource, buildAccountReverseMap, tagSelectItems, tagValuesById, toNum, toStr } from './handlers/query-utils.js';
-export { isEnoent } from './fs-errors.js';
+export { isEnoent, errnoCode } from './fs-errors.js';
 export { updatePrefsFile } from './handlers/prefs-file.js';
 export { pluginRuns } from './handlers/plugin-statuses.js';
 export type { RawRow } from './duckdb-client.js';

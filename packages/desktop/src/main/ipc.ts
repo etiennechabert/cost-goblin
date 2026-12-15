@@ -7,7 +7,6 @@ import { registerDimensionsHandlers } from './handlers/dimensions.js';
 import { registerUIHandlers } from './handlers/ui.js';
 import { registerOrgHandlers } from './handlers/org.js';
 import { registerAutoSyncHandlers } from './handlers/auto-sync.js';
-import { registerViewsHandlers } from './handlers/views.js';
 import { registerCostScopeHandlers } from './handlers/cost-scope.js';
 import { registerSharingHandlers } from './handlers/sharing.js';
 import { registerDataSharingHandlers } from './handlers/data-sharing.js';
@@ -27,6 +26,7 @@ import { registerBaselinesHandlers } from '@costgoblin/plugins/baselines/main';
 import { registerDigestHandlers } from '@costgoblin/plugins/digest/main';
 import { registerExplorerHandlers } from '@costgoblin/plugins/explorer/main';
 import { registerCommitmentHandlers } from '@costgoblin/plugins/commitments/main';
+import { registerViewsHandlers } from '@costgoblin/plugins/dashboards/main';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
@@ -43,7 +43,6 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerUIHandlers,
   registerOrgHandlers,
   registerAutoSyncHandlers,
-  registerViewsHandlers,
   registerCostScopeHandlers,
   registerSharingHandlers,
   registerDataSharingHandlers,
@@ -63,6 +62,7 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerDigestHandlers,
   registerExplorerHandlers,
   registerCommitmentHandlers,
+  registerViewsHandlers,
 ];
 
 /** Registers every handler module's channels for `app`. */

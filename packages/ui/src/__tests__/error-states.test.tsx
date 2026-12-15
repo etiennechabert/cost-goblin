@@ -6,7 +6,7 @@ import { MockCostApi } from '../__fixtures__/mock-api.js';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { DataManagement } from '../views/data-management.js';
 import { SetupWizard } from '../views/setup-wizard.js';
-import { ViewsEditor } from '../views/views-editor.js';
+import { ViewsEditor } from '@costgoblin/plugins/dashboards/ui';
 
 // ---------------------------------------------------------------------------
 // Data Management — error states
