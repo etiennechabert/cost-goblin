@@ -138,7 +138,7 @@ function CustomViewInner({ spec, headerSubtitle, initialFilter, rollupStatus }: 
   );
   // getDimensions lists only the enabled dimensions, built-ins first, in
   // config order. A widget grouped by any other moves to one of these.
-  const enabledIds = useMemo(() => rawDimensions.map(getDimensionId), [rawDimensions]);
+  const enabledIds = useMemo(() => rawDimensions.map(dimension => getDimensionId(dimension)), [rawDimensions]);
   const shownSpec = useMemo(() => withEnabledGroupBys(spec, enabledIds), [spec, enabledIds]);
   // The widgets wait for the dimensions, so none first queries a group-by it
   // is about to leave (a disabled dimension is read from the raw Parquet), or
