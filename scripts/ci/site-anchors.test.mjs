@@ -287,6 +287,30 @@ describe('costgoblin.com setup guides follow the URL', () => {
   });
 });
 
+describe('costgoblin.com hero gallery', () => {
+  const shown = (document) => [...document.querySelectorAll('.hero-shot')].filter((shot) => !shot.hidden).map((shot) => shot.id);
+
+  it('shows one screen, the one whose tab is picked, from the tabs or the arrow keys', () => {
+    const { window, document } = loadPage();
+    const tabs = [...document.querySelectorAll('.hero-tab')];
+    expect(tabs.length).toBe(5);
+    expect(shown(document)).toEqual([tabs[0].getAttribute('aria-controls')]);
+    tabs[2].click();
+    expect(shown(document)).toEqual([tabs[2].getAttribute('aria-controls')]);
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false']);
+    tabs[2].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(shown(document)).toEqual([tabs[1].getAttribute('aria-controls')]);
+    expect(document.activeElement).toBe(tabs[1]);
+  });
+
+  it('names a screenshot that exists for every screen', () => {
+    for (const img of page.querySelectorAll('.hero-shot img')) {
+      expect(existsSync(join(repoRoot, 'docs', img.getAttribute('src'))), img.getAttribute('src')).toBe(true);
+      expect(img.getAttribute('alt')).not.toBe('');
+    }
+  });
+});
+
 describe('costgoblin.com plugin grid previews a card', () => {
   const activeShots = (document) => [...document.querySelectorAll('.pgrid-shot.is-active')].map((shot) => shot.dataset.preview);
   const activeCards = (document) => [...document.querySelectorAll('.pgrid-card.is-active')].map((card) => card.dataset.preview);

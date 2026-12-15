@@ -408,6 +408,42 @@
       height: auto;
     }
 
+    /* The hero gallery: five screens, picked from the tabs above them, and
+       turning on their own every few seconds until the reader picks one. */
+    .hero-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 18px;
+    }
+    .hero-tab {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: 0.03em;
+      color: var(--text-dim);
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 14px;
+      cursor: pointer;
+      transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    .hero-tab:hover { color: var(--text); }
+    .hero-tab.is-active {
+      color: var(--emerald);
+      border-color: var(--emerald-dim);
+      background: var(--emerald-glow);
+    }
+    .hero-tab:focus-visible { outline: 1px solid var(--emerald); outline-offset: 2px; }
+    .hero-shot { display: block; }
+    .hero-shot[hidden] { display: none; }
+    .hero-shot.is-active { animation: heroShotIn 0.35s ease both; }
+    @keyframes heroShotIn { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .hero-shot.is-active { animation: none; }
+    }
+
     /* Gradient fade at bottom of hero screenshot */
     .hero-screenshot-inner::after {
       content: '';
@@ -2045,9 +2081,20 @@
     <div class="hero-meta">
       <span id="hero-platform-label">macOS Apple Silicon</span><span id="version-meta" style="display:none"></span> — <a href="#download">All platforms</a> · <a href="#get-started">Setup guide</a>
     </div>
-    <div class="hero-screenshot">
+    <div class="hero-screenshot" data-hero-gallery>
+      <div class="hero-tabs" role="tablist" aria-label="Screens of CostGoblin">
+        <button type="button" class="hero-tab is-active" role="tab" id="hero-tab-what-changed" aria-selected="true" aria-controls="hero-shot-what-changed" tabindex="0">What changed</button>
+        <button type="button" class="hero-tab" role="tab" id="hero-tab-money" aria-selected="false" aria-controls="hero-shot-money" tabindex="-1">Where the money goes</button>
+        <button type="button" class="hero-tab" role="tab" id="hero-tab-digest" aria-selected="false" aria-controls="hero-shot-digest" tabindex="-1">Digest</button>
+        <button type="button" class="hero-tab" role="tab" id="hero-tab-budgets" aria-selected="false" aria-controls="hero-shot-budgets" tabindex="-1">Budgets</button>
+        <button type="button" class="hero-tab" role="tab" id="hero-tab-commitments" aria-selected="false" aria-controls="hero-shot-commitments" tabindex="-1">Commitments</button>
+      </div>
       <div class="hero-screenshot-inner">
-        <a href="screenshots/hero-final-service.png" data-lightbox><img src="screenshots/hero-final-service.png" alt="CostGoblin cost overview dashboard: total cost for the month, daily spend stacked by service, and pie charts by account, region and service" width="1440" height="900" loading="eager"></a>
+        <a href="screenshots/dashboard-what-changed.png" class="hero-shot is-active" id="hero-shot-what-changed" role="tabpanel" aria-labelledby="hero-tab-what-changed" data-lightbox><img src="screenshots/dashboard-what-changed.png" alt="CostGoblin's What changed dashboard: a waterfall of the services that moved the bill, usage against price for each, and a bubble chart of the accounts that grew or shrank" width="1440" height="900" loading="eager"></a>
+        <a href="screenshots/dashboard-money.png" class="hero-shot" id="hero-shot-money" role="tabpanel" aria-labelledby="hero-tab-money" data-lightbox hidden><img src="screenshots/dashboard-money.png" alt="CostGoblin's Where the money goes dashboard: a treemap of spend by service, and concentration curves showing the few services and accounts that make up most of the bill" width="1440" height="900" loading="lazy"></a>
+        <a href="screenshots/digest.png" class="hero-shot" id="hero-shot-digest" role="tabpanel" aria-labelledby="hero-tab-digest" data-lightbox hidden><img src="screenshots/digest.png" alt="CostGoblin digest for one week: the week&rsquo;s total against the week before, and a list of unusual days by account, team and product, each with a sparkline, what it cost and what it usually costs" width="1440" height="900" loading="lazy"></a>
+        <a href="screenshots/budgets.png" class="hero-shot" id="hero-shot-budgets" role="tabpanel" aria-labelledby="hero-tab-budgets" data-lightbox hidden><img src="screenshots/budgets.png" alt="CostGoblin budgets page: one card per service with the spend so far, the month-end forecast, its likely range and a standing such as At risk or Forecast over budget" width="1440" height="900" loading="lazy"></a>
+        <a href="screenshots/commitments.png" class="hero-shot" id="hero-shot-commitments" role="tabpanel" aria-labelledby="hero-tab-commitments" data-lightbox hidden><img src="screenshots/commitments.png" alt="CostGoblin commitments page: effective savings rate, net savings, coverage, utilization and unused commitment, with charts of covered usage and of used against unused commitment cost" width="1440" height="900" loading="lazy"></a>
       </div>
     </div>
   </section>
@@ -3014,6 +3061,58 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
     }, { threshold: 0.1 });
 
     document.querySelectorAll('[data-animate]').forEach(el => observer.observe(el));
+
+    // --- Hero gallery ---
+    // Five screens behind tabs. It turns every few seconds while in view, and
+    // stops for good once the reader picks a tab or opens a screenshot.
+    // Reduced motion: it never turns on its own.
+    (function () {
+      const gallery = document.querySelector('[data-hero-gallery]');
+      if (!gallery) return;
+      const tabs = [...gallery.querySelectorAll('.hero-tab')];
+      const shots = [...gallery.querySelectorAll('.hero-shot')];
+      const INTERVAL = 5000;
+      let current = 0;
+      let timer = null;
+      let stopped = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+
+      function show(idx) {
+        current = (idx + tabs.length) % tabs.length;
+        tabs.forEach((tab, i) => {
+          const active = i === current;
+          tab.classList.toggle('is-active', active);
+          tab.setAttribute('aria-selected', String(active));
+          tab.tabIndex = active ? 0 : -1;
+        });
+        shots.forEach((shot, i) => {
+          shot.classList.toggle('is-active', i === current);
+          shot.hidden = i !== current;
+        });
+      }
+      function pause() { clearInterval(timer); timer = null; }
+      function play() {
+        pause();
+        if (!stopped) timer = setInterval(() => show(current + 1), INTERVAL);
+      }
+      function stop() { stopped = true; pause(); }
+
+      tabs.forEach((tab, i) => {
+        tab.addEventListener('click', () => { stop(); show(i); });
+        tab.addEventListener('keydown', (e) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          e.preventDefault();
+          stop();
+          show(current + (e.key === 'ArrowRight' ? 1 : -1));
+          tabs[current].focus();
+        });
+      });
+      shots.forEach((shot) => shot.addEventListener('click', stop));
+      gallery.addEventListener('mouseenter', pause);
+      gallery.addEventListener('mouseleave', play);
+      new IntersectionObserver((entries) => {
+        for (const entry of entries) entry.isIntersecting ? play() : pause();
+      }, { threshold: 0.3 }).observe(gallery);
+    })();
 
     // --- Plugin grid ---
     // One card per plugin (scripts/build/site/plugin-pages.mjs writes them).
