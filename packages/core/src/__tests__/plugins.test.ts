@@ -7,10 +7,12 @@ import { pluginChoicesToYaml } from '../config/plugins-serialize.js';
 import { validatePluginChoices, validatePluginsFile } from '../config/plugins-validator.js';
 import { ConfigValidationError } from '../config/validator.js';
 import { widgetPlugin, WIDGET_TYPES } from '../dashboards/widget-specs.js';
+import { ALWAYS_ON_GROUP, groupByPluginGroup, pluginGroup, pluginGroups } from '../plugins/groups.js';
 import { PLUGIN_IDS, isPluginId } from '../plugins/ids.js';
 import { PLUGINS } from '../plugins/manifest.js';
 import { pluginSwitchRefusal, resolvePluginStatuses, withPluginChoice } from '../plugins/state.js';
-import { workspaceCapabilities } from '../sources/capabilities.js';
+import type { Capability } from '../sources/capabilities.js';
+import { SOURCE_CAPABILITIES, workspaceCapabilities } from '../sources/capabilities.js';
 
 const AWS = workspaceCapabilities(['aws']);
 const GCP = workspaceCapabilities(['gcp']);
@@ -38,6 +40,63 @@ describe('the plugin manifest', () => {
     expect(widgetPlugin('baseline')).toBe('baselines');
     expect(widgetPlugin('burndown')).toBe('dashboards');
     expect(WIDGET_TYPES.filter(type => type !== 'baseline').every(type => widgetPlugin(type) === 'dashboards')).toBe(true);
+  });
+});
+
+describe('plugin groups', () => {
+  it('lists the plugins always on, then every source, then AWS only', () => {
+    expect(pluginGroups().map(({ group, ids }) => [group.label, group.tone, ids])).toEqual([
+      ['Always on', 'core', ['dashboards']],
+      ['Every billing source', 'all', ['explorer', 'trends', 'digest', 'budgets', 'baselines', 'tags', 'ai-assistant']],
+      ['AWS only', 'source-aws', ['commitments', 'findings']],
+    ]);
+  });
+
+  it('puts every plugin in exactly one group', () => {
+    const byName = (a: string, b: string) => a.localeCompare(b);
+    expect([...pluginGroups().flatMap(({ ids }) => ids)].sort(byName)).toEqual([...PLUGIN_IDS].sort(byName));
+  });
+
+  const withoutRequirement = PLUGINS.explorer;
+  const needsLines = PLUGINS.commitments;
+  const table = (fed: readonly ('aws' | 'gcp' | 'focus')[]) => ({
+    aws: new Set<Capability>(fed.includes('aws') ? ['commitmentLines'] : []),
+    gcp: new Set<Capability>(fed.includes('gcp') ? ['commitmentLines'] : []),
+    focus: new Set<Capability>(fed.includes('focus') ? ['commitmentLines'] : []),
+  });
+
+  it('names a group several sources feed after each of them, in a shared color, after the one-source groups', () => {
+    const group = pluginGroup(needsLines, table(['gcp', 'focus']));
+    expect(group).toEqual({ key: 'gcp+focus', label: 'Google Cloud, Azure and other FOCUS files', rank: 2, tone: 'vendors' });
+    expect(pluginGroup(needsLines, table(['focus']))).toEqual({ key: 'focus', label: 'Azure and other FOCUS files only', rank: 3, tone: 'source-focus' });
+    expect(pluginGroup(withoutRequirement, table([])).key).toBe('all');
+    expect(pluginGroup(PLUGINS.dashboards, table([]))).toBe(ALWAYS_ON_GROUP);
+  });
+
+  it('refuses a plugin no source can feed', () => {
+    expect(() => pluginGroup(needsLines, table([]))).toThrow("No billing source can feed the plugin 'commitments'");
+  });
+
+  it('orders groups of one rank by the sources they name, and keeps the given order inside a group', () => {
+    const items = [
+      { id: 'f', group: pluginGroup(needsLines, table(['focus'])) },
+      { id: 'g', group: pluginGroup(needsLines, table(['gcp'])) },
+      { id: 'x', group: pluginGroup(withoutRequirement, table(['aws'])) },
+      { id: 'a', group: pluginGroup(needsLines, table(['aws'])) },
+      { id: 'g2', group: pluginGroup(needsLines, table(['gcp'])) },
+      { id: 'd', group: ALWAYS_ON_GROUP },
+    ];
+    expect(groupByPluginGroup(items).map(({ group, items: members }) => [group.key, members.map(m => m.id)])).toEqual([
+      ['always', ['d']],
+      ['all', ['x']],
+      ['aws', ['a']],
+      ['gcp', ['g', 'g2']],
+      ['focus', ['f']],
+    ]);
+  });
+
+  it('reads the real source capabilities by default', () => {
+    expect(pluginGroup(needsLines)).toEqual(pluginGroup(needsLines, SOURCE_CAPABILITIES));
   });
 });
 

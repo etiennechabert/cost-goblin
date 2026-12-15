@@ -39,12 +39,26 @@ const pluginSwitch = (name: string): HTMLElement => screen.getByRole('switch', {
 describe('Settings › Plugins', () => {
   it('lists every plugin with its switch, Dashboards locked on and the AI assistant off', async () => {
     renderView(new MockCostApi());
-    const list = await screen.findByRole('list', { name: 'Plugins' });
-    expect(within(list).getAllByRole('switch')).toHaveLength(10);
+    await screen.findByRole('list', { name: 'Always on' });
+    expect(screen.getAllByRole('switch')).toHaveLength(10);
     expect(pluginSwitch('Dashboards').getAttribute('aria-checked')).toBe('true');
     expect(pluginSwitch('Dashboards').hasAttribute('disabled')).toBe(true);
-    expect(within(list).getByText('Always on.')).toBeDefined();
+    expect(within(screen.getByRole('list', { name: 'Always on' })).getByText('Always on.')).toBeDefined();
     expect(pluginSwitch('AI assistant').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('groups the plugins by the billing sources that feed them, in the site\'s order', async () => {
+    renderView(new MockCostApi());
+    await screen.findByRole('list', { name: 'Always on' });
+    const groups = screen.getAllByRole('heading', { level: 3 }).map((heading) => {
+      const list = screen.getByRole('list', { name: heading.textContent });
+      return [heading.textContent, within(list).getAllByRole('switch').map(s => s.getAttribute('aria-label'))];
+    });
+    expect(groups).toEqual([
+      ['Always on', ['Dashboards']],
+      ['Every billing source', ['Explorer', 'Trends', 'Digest', 'Budgets', 'Baselines', 'Tags', 'AI assistant']],
+      ['AWS only', ['Commitments', 'Findings']],
+    ]);
   });
 
   it('turns a plugin off, and the nav follows without a re-read', async () => {
@@ -116,10 +130,12 @@ describe('Settings › Plugins', () => {
     const config: CostGoblinConfig = { ...MOCK_MIXED_PROVIDER_CONFIG, providers: [MOCK_GCP_PROVIDER] };
     vi.spyOn(api, 'getConfig').mockResolvedValue(config);
     renderView(api);
-    await screen.findByRole('list', { name: 'Plugins' });
-    expect(pluginSwitch('Findings').hasAttribute('disabled')).toBe(true);
+    await waitFor(() => { expect(pluginSwitch('Findings').hasAttribute('disabled')).toBe(true); });
     expect(pluginSwitch('Findings').getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByText(/Cost Optimization Hub, and this workspace's billing source has no such export/)).toBeDefined();
+    // Still listed with the plugins only AWS feeds, greyed out, with the reason.
+    const awsOnly = screen.getByRole('list', { name: 'AWS only' });
+    expect(within(awsOnly).getByRole('switch', { name: 'Findings' })).toBeDefined();
+    expect(within(awsOnly).getByText(/Cost Optimization Hub, and this workspace's billing source has no such export/)).toBeDefined();
     await waitFor(() => { expect(screen.getByTestId('nav').textContent).not.toContain('savings'); });
   });
 

@@ -1,7 +1,8 @@
-/** Every plugin, by id, in the order the Settings tab lists them. Kept apart
- *  from the manifest so the registries that tag their entries with a plugin
- *  (pages, widgets, MCP tools) take the type without importing the manifest's
- *  values. */
+/** Every plugin, by id, in the order the Settings tab lists them inside each
+ *  of its groups (`pluginGroups`: by the billing sources that feed them).
+ *  Kept apart from the manifest so the registries that tag their entries with
+ *  a plugin (pages, widgets, MCP tools) take the type without importing the
+ *  manifest's values. */
 export const PLUGIN_IDS = [
   'dashboards',
   'explorer',

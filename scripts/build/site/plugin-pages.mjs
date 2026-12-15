@@ -17,7 +17,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PLUGIN_IDS, PLUGINS, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../../../packages/core/src/browser.ts';
+import { ALWAYS_ON_GROUP, groupByPluginGroup, PLUGIN_IDS, PLUGINS, pluginGroup, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../../../packages/core/src/browser.ts';
 import { BENEFITS, BUILT_IN, PLUGIN_PAGES } from './plugin-pages-content.mjs';
 
 const SITE = 'https://costgoblin.com';
@@ -26,8 +26,6 @@ const REPO = 'https://github.com/etiennechabert/cost-goblin';
 /** The billing sources, as the site names them, in the order it lists them. */
 const SOURCE_NAMES = { aws: 'AWS', gcp: 'Google Cloud', focus: 'FOCUS 1.2 files' };
 const SOURCE_NOTES = { focus: 'Azure, or any other vendor&rsquo;s export' };
-/** The billing sources as the home grid's group labels name them. */
-const GROUP_SOURCE_NAMES = { aws: 'AWS', gcp: 'Google Cloud', focus: 'Azure and other FOCUS files' };
 
 /** Escapes text for HTML. The content file's strings are HTML already. */
 function text(value) {
@@ -49,7 +47,6 @@ function sourceTypes() {
   const order = Object.keys(SOURCE_NAMES);
   for (const type of types) {
     if (!order.includes(type)) throw new Error(`plugin-pages.mjs has no name for the source type '${type}': add it to SOURCE_NAMES`);
-    if (GROUP_SOURCE_NAMES[type] === undefined) throw new Error(`plugin-pages.mjs has no group label for the source type '${type}': add it to GROUP_SOURCE_NAMES`);
   }
   return order.filter((type) => types.includes(type));
 }
@@ -178,7 +175,7 @@ ${BENEFITS.map((b) => `        <li><strong>${b.title}</strong> ${b.text}</li>`).
 function pluginCard(id, { grouped = false } = {}) {
   const plugin = PLUGINS[id];
   const page = PLUGIN_PAGES[id];
-  const tone = sourceGroup(plugin).tone;
+  const tone = pluginGroup(plugin).tone;
   const chips = grouped ? (plugin.alwaysOn !== true && !plugin.defaultOn ? defaultChip(plugin) : '') : `${defaultChip(plugin)}${sourceChips(plugin)}`;
   return `<a class="plugin-card tone-${tone}" href="${pagePath(id)}">
           <h3>${text(plugin.label)}</h3>
@@ -202,7 +199,7 @@ function renderPluginPage(id) {
   html += breadcrumbNav(breadcrumb);
 
   html += `    <header class="plugin-hero">
-      <div class="section-label tone-${sourceGroup(plugin).tone}">${text(plugin.label)} plugin &middot; ${sourceGroup(plugin).label}</div>
+      <div class="section-label tone-${pluginGroup(plugin).tone}">${text(plugin.label)} plugin &middot; ${pluginGroup(plugin).label}</div>
       <h1>${page.headline}</h1>
       <p class="lede">${page.lede}</p>
       <div class="chips">${defaultChip(plugin)}${(plugin.dependsOn ?? []).map((dep) => `<a class="chip" href="${pagePath(dep)}">Needs ${text(PLUGINS[dep].label)}</a>`).join('')}${sourceChips(plugin)}</div>
@@ -362,23 +359,11 @@ ${FOOTER}`;
 const GRID_START = '<!-- plugin-grid:start -->';
 const GRID_END = '<!-- plugin-grid:end -->';
 
-/** The always-on group: the parts every workspace has (the billing sources,
- *  dimensions) and the plugins it can't switch off, in the order they read. */
-const ALWAYS_ON = { key: 'always', label: 'Always on', rank: 0, tone: 'core' };
+/** The always-on group's parts in the order they read: the billing sources
+ *  and dimensions every workspace has, around the plugins it can't switch
+ *  off. The groups themselves come from core, which Settings › Plugins lists
+ *  them by too. */
 const ALWAYS_ON_ORDER = ['sources', 'dashboards', 'dimensions'];
-
-/** The group a plugin's card goes in: always on, then the plugins every
- *  billing source can feed, then the vendor-specific ones, widest first. */
-function sourceGroup(plugin) {
-  if (plugin.alwaysOn === true) return ALWAYS_ON;
-  const fed = sourceSupport(plugin).filter((s) => s.reason === null).map((s) => s.type);
-  if (fed.length === 0) throw new Error(`No billing source can feed the plugin '${plugin.id}': its card would say nothing true`);
-  if (fed.length === sourceTypes().length) return { key: 'all', label: 'Every billing source', rank: 1, tone: 'all' };
-  const names = fed.map((type) => GROUP_SOURCE_NAMES[type]);
-  // One vendor's group takes that vendor's color; a group several feed, a shared one.
-  const tone = fed.length === 1 ? `source-${fed[0]}` : 'vendors';
-  return { key: fed.join('+'), label: names.length === 1 ? `${names[0]} only` : names.join(', '), rank: 1 + sourceTypes().length - fed.length, tone };
-}
 
 /** The terminal the AI assistant's card previews: the first tools, then a count of the rest. */
 function assistantTerminal() {
@@ -455,7 +440,7 @@ function gridItems() {
       href: pagePath(id),
       anchors: page.anchors,
       chips,
-      group: sourceGroup(plugin),
+      group: pluginGroup(plugin),
       visual,
       caption: `<strong>${text(plugin.label)}.</strong> ${page.lede} <a href="${pagePath(id)}">Read more</a>`,
     };
@@ -467,23 +452,18 @@ function gridItems() {
     href: part.href,
     anchors: part.anchors,
     chips: [],
-    group: ALWAYS_ON,
+    group: ALWAYS_ON_GROUP,
     visual: { kind: 'shot', shot: part.shot },
     caption: `<strong>${part.label}.</strong> ${part.blurb} <a href="${part.href}">How to set it up</a>`,
   }));
   // Grouped: always on first, then by the billing sources that feed them.
-  const groups = new Map();
-  for (const item of [...plugins, ...builtIn]) {
-    const group = groups.get(item.group.key) ?? { ...item.group, items: [] };
-    group.items.push(item);
-    groups.set(item.group.key, group);
-  }
-  const always = groups.get(ALWAYS_ON.key);
+  const groups = groupByPluginGroup([...plugins, ...builtIn]).map(({ group, items }) => ({ ...group, items: [...items] }));
+  const always = groups.find((group) => group.key === ALWAYS_ON_GROUP.key);
   if (always !== undefined) {
     const at = (item) => (ALWAYS_ON_ORDER.includes(item.id) ? ALWAYS_ON_ORDER.indexOf(item.id) : ALWAYS_ON_ORDER.length);
     always.items.sort((a, b) => at(a) - at(b));
   }
-  return [...groups.values()].sort((a, b) => a.rank - b.rank);
+  return groups;
 }
 
 function gridCard(item, active, tone) {
