@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from '../commitments/requirement.js';
+import { AWS_ONLY_COMMITMENTS_NOTE, COMMITMENTS_REQUIREMENT, GCP_COMMITMENTS_NOTE } from '../commitments/requirement.js';
 import { SAVINGS_REQUIREMENT } from '../savings/requirement.js';
 import { partlyMetRequirement, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities, type Requirement } from '../sources/capabilities.js';
 
@@ -12,8 +12,8 @@ describe('SOURCE_CAPABILITIES', () => {
     expect([...SOURCE_CAPABILITIES.gcp]).toEqual([]);
   });
 
-  it('gives a FOCUS folder commitment lines and no recommendations export', () => {
-    expect([...SOURCE_CAPABILITIES.focus]).toEqual(['commitmentLines']);
+  it('gives a FOCUS folder neither: commitments are read from AWS lines only', () => {
+    expect([...SOURCE_CAPABILITIES.focus]).toEqual([]);
   });
 });
 
@@ -52,7 +52,13 @@ describe('unmetRequirement', () => {
 
   it('gives the plugin\'s reason when a capability is missing', () => {
     expect(unmetRequirement(SAVINGS_REQUIREMENT, workspaceCapabilities(['focus']))).toMatch(/Cost Optimization Hub/);
-    expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities([]))).toMatch(/no commitments to count/);
+    expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['focus']))).toBe(AWS_ONLY_COMMITMENTS_NOTE);
+    expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities([]))).toBe(AWS_ONLY_COMMITMENTS_NOTE);
+  });
+
+  it('gives both sentences for commitments to a legacy workspace mixing Google Cloud with a FOCUS folder', () => {
+    expect(unmetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['gcp', 'focus']))).toBe(`${GCP_COMMITMENTS_NOTE} ${AWS_ONLY_COMMITMENTS_NOTE}`);
+    expect(partlyMetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['aws', 'focus', 'gcp']))).toBe(`${GCP_COMMITMENTS_NOTE} ${AWS_ONLY_COMMITMENTS_NOTE}`);
   });
 });
 
@@ -71,8 +77,12 @@ describe('partlyMetRequirement', () => {
     expect(partlyMetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['aws', 'gcp']))).toBe(GCP_COMMITMENTS_NOTE);
   });
 
+  it('gives the AWS-only reason for a FOCUS folder beside an AWS source', () => {
+    expect(partlyMetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['aws', 'focus']))).toBe(AWS_ONLY_COMMITMENTS_NOTE);
+  });
+
   it('is null when every source provides it', () => {
-    expect(partlyMetRequirement(COMMITMENTS_REQUIREMENT, workspaceCapabilities(['aws', 'focus']))).toBeNull();
+    expect(partlyMetRequirement(SAVINGS_REQUIREMENT, workspaceCapabilities(['aws']))).toBeNull();
   });
 
   it('is null when no source provides it, which unmetRequirement reports', () => {

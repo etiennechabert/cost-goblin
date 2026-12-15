@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CostGoblinConfig, ProviderConfig } from '@costgoblin/core/browser';
+import { AWS_ONLY_COMMITMENTS_NOTE, type CostGoblinConfig, type ProviderConfig } from '@costgoblin/core/browser';
 import { CostApiProvider } from '../hooks/use-cost-api.js';
 import { PaletteProvider } from '../hooks/use-palette.js';
 import { MOCK_FOCUS_PROVIDER, MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
@@ -59,6 +59,15 @@ describe('a page the workspace\'s source cannot serve', () => {
     expect(overview).not.toHaveBeenCalled();
   });
 
+  it('shows Commitments as the panel on a FOCUS folder, which is not AWS, and reads nothing', async () => {
+    const api = withSources([MOCK_FOCUS_PROVIDER]);
+    const overview = vi.spyOn(api, 'queryCommitments');
+    renderPage('commitments', api);
+    const panel = await screen.findByRole('region', { name: 'Commitments is not available' });
+    expect(panel.textContent).toContain(AWS_ONLY_COMMITMENTS_NOTE);
+    expect(overview).not.toHaveBeenCalled();
+  });
+
   it('shows Findings as the panel on a Google Cloud workspace and on a FOCUS folder', async () => {
     for (const provider of [MOCK_GCP_PROVIDER, MOCK_FOCUS_PROVIDER]) {
       const api = withSources([provider]);
@@ -71,14 +80,11 @@ describe('a page the workspace\'s source cannot serve', () => {
     }
   });
 
-  it('renders Commitments as today on an AWS workspace and on a FOCUS folder', async () => {
-    for (const provider of [null, [MOCK_FOCUS_PROVIDER]]) {
-      renderPage('commitments', withSources(provider));
-      await waitFor(() => { expect(screen.getByRole('group', { name: 'Effective savings rate' })).toBeDefined(); });
-      expect(screen.queryByText('Not available for this source')).toBeNull();
-      expect(screen.queryByText(GCP_NOTE)).toBeNull();
-      cleanup();
-    }
+  it('renders Commitments as today on an AWS workspace', async () => {
+    renderPage('commitments', withSources(null));
+    await waitFor(() => { expect(screen.getByRole('group', { name: 'Effective savings rate' })).toBeDefined(); });
+    expect(screen.queryByText('Not available for this source')).toBeNull();
+    expect(screen.queryByText(GCP_NOTE)).toBeNull();
   });
 
   it('renders Findings as today on an AWS workspace', async () => {

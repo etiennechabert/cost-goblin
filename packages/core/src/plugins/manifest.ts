@@ -81,7 +81,7 @@ export const PLUGINS: PluginRegistry = {
   commitments: {
     id: 'commitments',
     label: 'Commitments',
-    description: 'Savings plans and reservations: how much they cover, and what goes unused.',
+    description: 'AWS savings plans and reservations: how much they cover, and what goes unused.',
     requires: COMMITMENTS_REQUIREMENT,
     defaultOn: true,
   },
