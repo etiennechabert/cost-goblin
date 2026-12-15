@@ -16,7 +16,8 @@ import type {
 } from '@costgoblin/core/browser';
 import { asDimensionId, asDollars, asEntityRef, asTagValue, OPEN_TRIAGE_STATUSES } from '@costgoblin/core/browser';
 import { Baselines } from '../baselines.js';
-import { CostApiProvider, MockCostApi, baselineDetail, baselineRecord, baselineSpec, deferred, rejectWith, setReducedMotion } from '@costgoblin/ui/testing';
+import { CostApiProvider, MockCostApi, deferred, rejectWith, setReducedMotion } from '@costgoblin/ui/testing';
+import { baselineDetail, baselineRecord, baselineSpec } from './helpers/baseline-fixtures.js';
 
 // Hold the coin-rain loader still. Animated, it sets state on every frame,
 // and each of those urgent updates restarts the transition useQuery commits

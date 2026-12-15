@@ -9,4 +9,3 @@ export { setReducedMotion } from '../setup.js';
 export { setDisplayCurrency } from '../../components/format.js';
 export { deferred, rejectWith } from '../deferred.js';
 export { commitmentPurchase, resourceAction } from '../../__fixtures__/savings-recommendations.js';
-export { baselineDetail, baselineRecord, baselineSpec, dailySeries, point, snapshot } from '../baseline-fixtures.js';

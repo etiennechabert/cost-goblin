@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import type { BaselineDetail, BaselineDailyPoint, BaselineSnapshot, BaselineTriageStatus, BaselineUpdatePatch, ManualBand } from '@costgoblin/core/browser';
 import { asDateString, asDollars, BASELINE_TRIAGE_STATUSES, runRateSeries } from '@costgoblin/core/browser';
+import { TRIAGE_LABEL, triageChipClass } from './triage.js';
+import { CoinRainLoader, Dialog, DialogContent, DialogTitle, Slider, amountLabel, formatDollars, formatRelativeTime, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
 
 /** "Closed" outcomes — picking one auto-advances to the next case so you can
  *  sweep a review list quickly. */
 const DISMISS_STATUSES = new Set<BaselineTriageStatus>(['resolved', 'dismissed', 'ignored']);
-
-import { TRIAGE_LABEL, triageChipClass } from './triage.js';
-import { CoinRainLoader, Dialog, DialogContent, DialogTitle, Slider, amountLabel, formatDollars, formatRelativeTime, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
 
 const CHART_W = 760;
 const CHART_H = 240;

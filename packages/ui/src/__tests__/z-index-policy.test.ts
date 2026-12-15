@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 
 const OVERLAY_Z = 50;
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PACKAGES = join(SRC, '..', '..');
+const PLUGINS_SRC = join(PACKAGES, 'plugins', 'src');
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -19,6 +21,17 @@ function sourceFiles(dir: string): string[] {
     if (entry.isDirectory()) return entry.name === '__tests__' ? [] : sourceFiles(path);
     return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
   });
+}
+
+/** This package's sources, and each plugin's UI layer
+ *  (packages/plugins/src/<plugin>/ui/), which renders in the same window
+ *  under the same overlays. */
+function policedFiles(): string[] {
+  const pluginUiDirs = readdirSync(PLUGINS_SRC, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== '__tests__')
+    .map((entry) => join(PLUGINS_SRC, entry.name, 'ui'))
+    .filter((dir) => existsSync(dir));
+  return [SRC, ...pluginUiDirs].flatMap(sourceFiles);
 }
 
 /** Tailwind z-index classes (`z-50`, `z-[100]`, with any variant prefix) and
@@ -34,16 +47,17 @@ function zIndexesIn(source: string): { readonly token: string; readonly value: n
 
 describe('z-index policy', () => {
   it('reads the UI sources it polices', () => {
-    const files = sourceFiles(SRC).map((file) => relative(SRC, file));
-    expect(files).toContain(join('components', 'command-palette.tsx'));
-    expect(files).toContain(join('components', 'ui', 'modal-shell.tsx'));
+    const files = policedFiles().map((file) => relative(PACKAGES, file));
+    expect(files).toContain(join('ui', 'src', 'components', 'command-palette.tsx'));
+    expect(files).toContain(join('ui', 'src', 'components', 'ui', 'modal-shell.tsx'));
+    expect(files).toContain(join('plugins', 'src', 'baselines', 'ui', 'baseline-detail-modal.tsx'));
   });
 
   it(`puts nothing above the overlay token (z-${String(OVERLAY_Z)})`, () => {
-    const above = sourceFiles(SRC).flatMap((file) =>
+    const above = policedFiles().flatMap((file) =>
       zIndexesIn(readFileSync(file, 'utf8'))
         .filter(({ value }) => value > OVERLAY_Z)
-        .map(({ token }) => `${relative(SRC, file)}: ${token}`),
+        .map(({ token }) => `${relative(PACKAGES, file)}: ${token}`),
     );
     expect(above).toEqual([]);
   });
