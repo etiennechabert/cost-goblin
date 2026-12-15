@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Puzzle } from 'lucide-react';
-import { PLUGIN_IDS, PLUGINS, type PluginId, type PluginStatus, type PluginStatuses } from '@costgoblin/core/browser';
+import { PLUGINS, pluginGroups, type PluginGroupTone, type PluginId, type PluginStatus, type PluginStatuses } from '@costgoblin/core/browser';
 import { useCostApi } from '../hooks/use-cost-api.js';
 import { usePluginStatusesUpdate } from '../plugins/capabilities.js';
 
@@ -8,6 +8,41 @@ type LoadState =
   | { readonly status: 'loading' }
   | { readonly status: 'error'; readonly message: string }
   | { readonly status: 'ready'; readonly statuses: PluginStatuses };
+
+/** Each group's color, as costgoblin.com's plugin list draws it ("r g b"):
+ *  emerald for what is always on, a quiet slate for what every billing source
+ *  feeds, a vendor's own color for what only it feeds, violet for what several
+ *  do. A Record, so a new provider type fails tsc here until it has one. */
+const GROUP_TONES: Readonly<Record<PluginGroupTone, string>> = {
+  core: '16 185 129',
+  all: '143 160 143',
+  'source-aws': '255 153 0',
+  'source-gcp': '66 133 244',
+  'source-focus': '0 137 214',
+  vendors: '167 139 250',
+};
+
+/** The plugins in their groups: by which billing sources feed them, in the
+ *  order the site lists them. The same for every workspace: an AWS-only
+ *  plugin stays under "AWS only" in a Google Cloud workspace, greyed out. */
+const GROUPS = pluginGroups();
+
+/** A group's label color: the tone mixed toward the text color, which keeps
+ *  the vendor colors (AWS's orange above all) readable as small text on the
+ *  light theme's white, and lightens them a little on the dark one. */
+function labelColor(tone: string): string {
+  return `color-mix(in srgb, rgb(${tone}) 60%, var(--color-text-primary))`;
+}
+
+/** A plugin's card: a tinted left edge and a gradient in its group's tone,
+ *  fainter when the workspace's source can't serve it. */
+function cardTint(tone: string, unavailable: boolean): { borderLeftColor: string; backgroundImage: string } {
+  const strength = unavailable ? 0.4 : 1;
+  return {
+    borderLeftColor: `rgb(${tone} / ${String(0.75 * strength)})`,
+    backgroundImage: `linear-gradient(90deg, rgb(${tone} / ${String(0.09 * strength)}), rgb(${tone} / ${String(0.02 * strength)}) 60%)`,
+  };
+}
 
 /** The text of a rejection from the main process, without the prefix
  *  Electron puts on it ("Error invoking remote method 'plugins:set': …"). */
@@ -49,12 +84,14 @@ function PluginSwitch({ label, checked, disabled, onToggle }: Readonly<{ label: 
   );
 }
 
-/** Settings › Plugins: every plugin, with a switch. A plugin the workspace's
- *  source can't serve is listed with the reason and can't be turned on;
- *  Dashboards is always on. A switch applies at once: the nav, the widget
- *  catalog and the pages follow it. */
+/** Settings › Plugins: every plugin, with a switch, in groups by the billing
+ *  sources that feed them. A plugin the workspace's source can't serve is
+ *  listed with the reason and can't be turned on; Dashboards is always on. A
+ *  switch applies at once: the nav, the widget catalog and the pages follow
+ *  it. */
 export function PluginsView() {
   const api = useCostApi();
+  const headingId = useId();
   const updateShell = usePluginStatusesUpdate();
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [pending, setPending] = useState<PluginId | null>(null);
@@ -102,30 +139,48 @@ export function PluginsView() {
         </p>
       )}
       {state.status === 'ready' && (
-        <ul aria-label="Plugins" className="flex flex-col divide-y divide-border rounded-xl border border-border bg-bg-secondary/50">
-          {PLUGIN_IDS.map((id) => {
-            const plugin = PLUGINS[id];
-            const status = state.statuses[id];
-            const line = statusLine(status);
-            const checked = status.status === 'on';
-            const locked = (status.status === 'on' && status.locked) || status.status === 'unavailable';
+        <div className="flex flex-col gap-6">
+          {GROUPS.map(({ group, ids }) => {
+            const tone = GROUP_TONES[group.tone];
+            const groupHeadingId = `${headingId}-${group.key.replaceAll('+', '-')}`;
             return (
-              <li key={id} className="flex items-start justify-between gap-4 px-5 py-4">
-                <div className="min-w-0">
-                  <p className={`text-sm font-medium ${status.status === 'unavailable' ? 'text-text-muted' : 'text-text-primary'}`}>{plugin.label}</p>
-                  <p className="text-xs text-text-secondary mt-0.5">{plugin.description}</p>
-                  {line !== null && <p className="text-xs text-text-muted mt-1">{line}</p>}
-                </div>
-                <PluginSwitch
-                  label={plugin.label}
-                  checked={checked}
-                  disabled={locked || pending !== null}
-                  onToggle={() => { toggle(id, !checked); }}
-                />
-              </li>
+              <section key={group.key} className="flex flex-col gap-2">
+                <h3 id={groupHeadingId} className="font-mono text-xs font-medium uppercase tracking-[0.14em]" style={{ color: labelColor(tone) }}>
+                  {group.label}
+                </h3>
+                <ul aria-labelledby={groupHeadingId} className="flex flex-col gap-2">
+                  {ids.map((id) => {
+                    const plugin = PLUGINS[id];
+                    const status = state.statuses[id];
+                    const line = statusLine(status);
+                    const checked = status.status === 'on';
+                    const unavailable = status.status === 'unavailable';
+                    const locked = (status.status === 'on' && status.locked) || unavailable;
+                    return (
+                      <li
+                        key={id}
+                        className="flex items-start justify-between gap-4 rounded-lg border border-border border-l-[3px] bg-bg-secondary/50 px-5 py-4"
+                        style={cardTint(tone, unavailable)}
+                      >
+                        <div className="min-w-0">
+                          <p className={`text-sm font-medium ${unavailable ? 'text-text-muted' : 'text-text-primary'}`}>{plugin.label}</p>
+                          <p className="text-xs text-text-secondary mt-0.5">{plugin.description}</p>
+                          {line !== null && <p className="text-xs text-text-muted mt-1">{line}</p>}
+                        </div>
+                        <PluginSwitch
+                          label={plugin.label}
+                          checked={checked}
+                          disabled={locked || pending !== null}
+                          onToggle={() => { toggle(id, !checked); }}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             );
           })}
-        </ul>
+        </div>
       )}
       {switchError !== null && <p role="alert" className="text-xs text-negative break-words">{switchError}</p>}
     </div>
