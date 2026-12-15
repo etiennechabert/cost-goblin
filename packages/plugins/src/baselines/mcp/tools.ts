@@ -10,7 +10,7 @@ export const baselinesTools: readonly PluginTool[] = [
     description: 'List cost baselines and their drift: current vs the normal band, with potential (above floor) and realized (below ceiling) monthly savings. Use status="actionable" to see scopes drifting up or hitting new lows.',
     inputSchema: {
       status: z.enum(['over', 'under', 'in-band', 'insufficient-data', 'actionable']).optional().describe('Filter by drift status'),
-      limit: z.number().optional().describe('Max baselines to return (default 25), ranked by potential savings'),
+      limit: z.number().int().min(1).optional().describe('Max baselines to return (integer, default 25), ranked by potential savings'),
       format: formatSchema,
     },
     handler: (ctx, guard) => params => guard(() => listBaselines(ctx, params)),

@@ -170,8 +170,20 @@ describe('list_baselines', () => {
 
   it('keeps only the top `limit` baselines', async () => {
     const out = parseJsonResult(resultText(await listBaselines(ctx, { limit: 2, format: 'json' })));
-    expect(out.title).toBe('Cost baselines (2)');
+    expect(out.title).toBe('Cost baselines (2 of 5)');
     expect(out.tables[0]?.rows.map(r => r['id'])).toEqual(['b-over', 'b-none']);
+  });
+
+  it('totals the potential of every baseline the filter keeps, not only the rows shown', async () => {
+    const over = (id: string) => ({ id, source: 'manual', scope: { filters: { service: [id] } }, manualBand: { mode: 'absolute', lower: 50, upper: 80 } });
+    const two = await stateWith({
+      specs: JSON.stringify({ baselines: [over('a'), over('b')] }),
+      data: JSON.stringify({ history: { a: flat, b: flat } }),
+    });
+    const out = parseJsonResult(resultText(await listBaselines(two, { limit: 1, format: 'json' })));
+    expect(out.title).toBe('Cost baselines (1 of 2)');
+    expect(out.tables[0]?.rows).toHaveLength(1);
+    expect(out.meta.get('Total potential')).toBe(3000);
   });
 
   it('says how to get baselines when a filter leaves none', async () => {
@@ -233,7 +245,7 @@ describe('list_baselines', () => {
       specs: JSON.stringify({ baselines: Array.from({ length: 26 }, (_, i) => ({ id: `b${String(i)}` })) }),
     });
     const out = parseJsonResult(resultText(await listBaselines(many, { format: 'json' })));
-    expect(out.title).toBe('Cost baselines (25)');
+    expect(out.title).toBe('Cost baselines (25 of 26)');
     expect(out.tables[0]?.rows).toHaveLength(25);
   });
 });

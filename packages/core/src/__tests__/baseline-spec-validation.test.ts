@@ -121,6 +121,8 @@ describe('validateBaselines: manual band overrides', () => {
     ['has an unknown mode', { mode: 'relative' }, "baselines[0].manualBand.mode must be 'absolute' or 'percentile'"],
     ['has a non-numeric lower edge', { mode: 'absolute', lower: '10' }, 'baselines[0].manualBand.lower must be a number'],
     ['has a null upper edge', { mode: 'percentile', upper: null }, 'baselines[0].manualBand.upper must be a number'],
+    ['has a NaN lower edge', { mode: 'absolute', lower: Number.NaN }, 'baselines[0].manualBand.lower must be a finite number'],
+    ['has an infinite upper edge', { mode: 'absolute', upper: Number.POSITIVE_INFINITY }, 'baselines[0].manualBand.upper must be a finite number'],
   ])('rejects a band that %s', (_label, manualBand, message) => {
     expect(configError(() => validateOne(rawSpec({ manualBand })))).toBe(message);
   });
