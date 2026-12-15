@@ -3,3 +3,9 @@
 # Git's autocrlf would rewrite them on checkout under Windows and fail the
 # comparison — and with it the pre-commit hook — so pin the line endings.
 *.csv text eol=lf
+
+# The plugin pages, and the home page's plugin grid, are compared byte-for-byte
+# against generator output too (scripts/ci/site-plugin-pages.test.mjs), for the
+# same reason.
+docs/plugins/**/*.html text eol=lf
+docs/index.html text eol=lf

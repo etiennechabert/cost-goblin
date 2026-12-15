@@ -2,7 +2,51 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://costgoblin.com/</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/dashboards/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/explorer/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/trends/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/digest/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/budgets/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/baselines/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/tags/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/commitments/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/findings/</loc>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://costgoblin.com/plugins/ai-assistant/</loc>
+    <lastmod>2026-12-15</lastmod>
   </url>
   <url>
     <loc>https://costgoblin.com/code-signing.html</loc>

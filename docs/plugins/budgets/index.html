@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monthly cloud budgets checked against the forecast | CostGoblin</title>
+  <meta name="description" content="Give each team, account or service a monthly cloud budget, checked against a month-end forecast so you hear about an overrun while there is still time to act.">
+  <link rel="canonical" href="https://costgoblin.com/plugins/budgets/">
+  <meta property="og:title" content="Monthly cloud budgets checked against the forecast | CostGoblin">
+  <meta property="og:description" content="Give each team, account or service a monthly cloud budget, checked against a month-end forecast so you hear about an overrun while there is still time to act.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://costgoblin.com/plugins/budgets/">
+  <meta property="og:site_name" content="CostGoblin">
+  <meta property="og:image" content="https://costgoblin.com/screenshots/budgets-pacing.png">
+  <meta property="og:image:alt" content="CostGoblin budget detail: the Amazon Elastic Compute Cloud budget at risk, with the spend so far, the month-end forecast and its likely range, charted against the budget line and the month before">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://costgoblin.com/"},{"@type":"ListItem","position":2,"name":"Plugins","item":"https://costgoblin.com/plugins/"},{"@type":"ListItem","position":3,"name":"Budgets","item":"https://costgoblin.com/plugins/budgets/"}]}
+  </script>
+  <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+  <link href="https://fonts.bunny.net/css?family=dm-mono:400,500|outfit:300,400,500,600,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/plugin-pages.css">
+</head>
+<body>
+  <nav class="site-nav">
+    <div class="inner">
+      <a href="/" class="nav-logo">CostGoblin</a>
+      <div class="nav-links">
+        <a href="/#why">Why</a>
+        <a href="/plugins/" class="is-active">Plugins</a>
+        <a href="/#download">Download</a>
+        <a href="/#get-started">Setup</a>
+        <a href="/#roadmap">Roadmap</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener" class="gh-star"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Star</a>
+      </div>
+    </div>
+  </nav>
+  <main class="container">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/plugins/">Plugins</a></li><li><span aria-current="page">Budgets</span></li></ol></nav>
+    <header class="plugin-hero">
+      <div class="section-label tone-all">Budgets plugin &middot; Every billing source</div>
+      <h1>Budgets that know where the month is heading</h1>
+      <p class="lede">Budgets gives a team, an account or a service a monthly budget and checks it against the month-end forecast, not just the spend so far. A budget reads at risk or forecast over while there is still time to do something about it.</p>
+      <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+      </div>
+    </header>
+    <div class="shots">
+      <a href="/screenshots/budgets-pacing.png" class="shot"><img src="/screenshots/budgets-pacing.png" alt="CostGoblin budget detail: the Amazon Elastic Compute Cloud budget at risk, with the spend so far, the month-end forecast and its likely range, charted against the budget line and the month before" width="1440" height="900" loading="eager"></a>
+      <a href="/screenshots/budgets.png" class="shot"><img src="/screenshots/budgets.png" alt="CostGoblin budgets page: one card per service with the spend so far, the month-end forecast, its likely range and a standing such as At risk or Forecast over budget" width="1440" height="900" loading="lazy"></a>
+      <a href="/screenshots/budgets-suggest.png" class="shot"><img src="/screenshots/budgets-suggest.png" alt="CostGoblin Suggest budgets dialog: a proposed monthly budget for each of the ten costliest services, from their average month plus 10%" width="1440" height="900" loading="lazy"></a>
+    </div>
+    <div class="plugin-body">
+      <section>
+        <h2>Questions it answers</h2>
+        <ul class="questions">
+          <li>Which teams will go over budget this month?</li>
+          <li>How much room is left in a service&rsquo;s budget?</li>
+          <li>What would a sensible budget be for each of our biggest services?</li>
+          <li>Is the spend pacing ahead of the budget, or behind it?</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>How it works</h2>
+        <p>Each budget is a monthly amount for one value of a dimension: a team, an account, a service or a tag. Its card shows the spend so far, the forecast with its likely range, and where it stands: on track, at risk, forecast over, or already over.</p>
+        <p>Suggest budgets drafts them for you from what each value cost in recent months, and the pacing chart lays the month&rsquo;s spend, the forecast and the month before against the budget line.</p>
+      </section>
+
+      <section>
+        <h2>Billing sources</h2>
+        <table class="sources">
+          <tbody>
+            <tr>
+              <th scope="row">AWS</th>
+              <td>Available</td>
+            </tr>
+            <tr>
+              <th scope="row">Google Cloud</th>
+              <td>Available</td>
+            </tr>
+            <tr>
+              <th scope="row">FOCUS 1.2 files<span class="source-note">Azure, or any other vendor&rsquo;s export</span></th>
+              <td>Available</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>AI assistant tools</h2>
+        <p>With the <a href="/plugins/ai-assistant/">AI assistant</a> plugin on, an assistant connected to CostGoblin can use:</p>
+        <ul class="tools">
+          <li><code>get_budgets</code></li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>In Settings &rsaquo; Plugins</h2>
+        <p>Budgets is on in a new workspace. Switch it off in <strong>Settings &rsaquo; Plugins</strong> and what it adds to the app leaves with it, and it does no work after a sync. Nothing is deleted: switch it back on and it is all there.</p>
+      </section>
+    </div>
+
+    <section class="related">
+      <h2>Related plugins</h2>
+      <div class="plugin-grid">
+        <a class="plugin-card tone-core" href="/plugins/dashboards/">
+          <h3>Dashboards</h3>
+          <p class="plugin-card-headline">Cloud cost dashboards, built from your own billing data</p>
+          <div class="chips"><span class="chip chip-on">Always on</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/digest/">
+          <h3>Digest</h3>
+          <p class="plugin-card-headline">What changed in your bill this week?</p>
+          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/baselines/">
+          <h3>Baselines</h3>
+          <p class="plugin-card-headline">The normal range of a cost, and when it drifts out of it</p>
+          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+      </div>
+      <p class="all-plugins"><a href="/plugins/">See all 10 plugins</a></p>
+    </section>
+
+    <section class="closing-cta">
+      <h2>Free, open source, and your billing data stays on your laptop</h2>
+      <p>CostGoblin syncs your billing exports to your machine and queries them with DuckDB. No servers, no SaaS fees, no cross-account role.</p>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+        <a href="/#get-started" class="btn-secondary">Connect your billing data</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="inner">
+      <div class="left">&copy; 2026 CostGoblin</div>
+      <div class="right">
+        <a href="/plugins/">Plugins</a>
+        <a href="/imprint.html">Imprint</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/code-signing.html">Code Signing</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

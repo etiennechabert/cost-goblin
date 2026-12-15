@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Find untagged cloud spend | CostGoblin</title>
+  <meta name="description" content="See which AWS, Google Cloud and Azure resources lack the tags your cost allocation reads, what they cost, and which can be tagged at all. Free and local.">
+  <link rel="canonical" href="https://costgoblin.com/plugins/tags/">
+  <meta property="og:title" content="Find untagged cloud spend | CostGoblin">
+  <meta property="og:description" content="See which AWS, Google Cloud and Azure resources lack the tags your cost allocation reads, what they cost, and which can be tagged at all. Free and local.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://costgoblin.com/plugins/tags/">
+  <meta property="og:site_name" content="CostGoblin">
+  <meta property="og:image" content="https://costgoblin.com/screenshots/tags-missing.png">
+  <meta property="og:image:alt" content="CostGoblin missing tags view showing untagged resources grouped by actionability with cost and category data">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://costgoblin.com/"},{"@type":"ListItem","position":2,"name":"Plugins","item":"https://costgoblin.com/plugins/"},{"@type":"ListItem","position":3,"name":"Tags","item":"https://costgoblin.com/plugins/tags/"}]}
+  </script>
+  <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+  <link href="https://fonts.bunny.net/css?family=dm-mono:400,500|outfit:300,400,500,600,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/plugin-pages.css">
+</head>
+<body>
+  <nav class="site-nav">
+    <div class="inner">
+      <a href="/" class="nav-logo">CostGoblin</a>
+      <div class="nav-links">
+        <a href="/#why">Why</a>
+        <a href="/plugins/" class="is-active">Plugins</a>
+        <a href="/#download">Download</a>
+        <a href="/#get-started">Setup</a>
+        <a href="/#roadmap">Roadmap</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener" class="gh-star"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Star</a>
+      </div>
+    </div>
+  </nav>
+  <main class="container">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/plugins/">Plugins</a></li><li><span aria-current="page">Tags</span></li></ol></nav>
+    <header class="plugin-hero">
+      <div class="section-label tone-all">Tags plugin &middot; Every billing source</div>
+      <h1>Find the spend your tags miss</h1>
+      <p class="lede">Tags lists the resources that lack the tags your dimensions read, such as a team or an environment tag, ranked by what they cost. It separates the ones you can tag from the ones your cloud never lets you tag, so the list is one you can act on.</p>
+      <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+      </div>
+    </header>
+    <div class="shots">
+      <a href="/screenshots/tags-missing.png" class="shot"><img src="/screenshots/tags-missing.png" alt="CostGoblin missing tags view showing untagged resources grouped by actionability with cost and category data" width="1440" height="900" loading="eager"></a>
+    </div>
+    <div class="plugin-body">
+      <section>
+        <h2>Questions it answers</h2>
+        <ul class="questions">
+          <li>How much of our spend has no owner tag?</li>
+          <li>Which untagged resources cost the most?</li>
+          <li>Which of them can we actually tag?</li>
+          <li>Who should we ask to fix the tags on an account?</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>How it works</h2>
+        <p>Pick the tag dimension to check. Tags groups the resources missing it into actionable and likely untaggable, filters by minimum cost and by the owner a fallback rule points to, and copies a finding as text you can paste into Slack or Jira.</p>
+        <p>It works from the line items of your bill, so it reports what actually cost money in the range you picked, and an empty tag counts as a missing one.</p>
+      </section>
+
+      <section>
+        <h2>Billing sources</h2>
+        <table class="sources">
+          <tbody>
+            <tr>
+              <th scope="row">AWS</th>
+              <td>Available</td>
+            </tr>
+            <tr>
+              <th scope="row">Google Cloud</th>
+              <td>Available</td>
+            </tr>
+            <tr>
+              <th scope="row">FOCUS 1.2 files<span class="source-note">Azure, or any other vendor&rsquo;s export</span></th>
+              <td>Available</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>AI assistant tools</h2>
+        <p>With the <a href="/plugins/ai-assistant/">AI assistant</a> plugin on, an assistant connected to CostGoblin can use:</p>
+        <ul class="tools">
+          <li><code>query_missing_tags</code></li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>In Settings &rsaquo; Plugins</h2>
+        <p>Tags is on in a new workspace. Switch it off in <strong>Settings &rsaquo; Plugins</strong> and what it adds to the app leaves with it, and it does no work after a sync. Nothing is deleted: switch it back on and it is all there.</p>
+      </section>
+    </div>
+
+    <section class="related">
+      <h2>Related plugins</h2>
+      <div class="plugin-grid">
+        <a class="plugin-card tone-all" href="/plugins/explorer/">
+          <h3>Explorer</h3>
+          <p class="plugin-card-headline">Every line item behind every total</p>
+          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+        <a class="plugin-card tone-core" href="/plugins/dashboards/">
+          <h3>Dashboards</h3>
+          <p class="plugin-card-headline">Cloud cost dashboards, built from your own billing data</p>
+          <div class="chips"><span class="chip chip-on">Always on</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+        <a class="plugin-card tone-source-aws" href="/plugins/findings/">
+          <h3>Findings</h3>
+          <p class="plugin-card-headline">Savings recommendations, ranked and counted once</p>
+          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-missing"><span class="visually-hidden">Not on </span>Google Cloud</span><span class="chip chip-missing"><span class="visually-hidden">Not on </span>FOCUS 1.2 files</span></div>
+        </a>
+      </div>
+      <p class="all-plugins"><a href="/plugins/">See all 10 plugins</a></p>
+    </section>
+
+    <section class="closing-cta">
+      <h2>Free, open source, and your billing data stays on your laptop</h2>
+      <p>CostGoblin syncs your billing exports to your machine and queries them with DuckDB. No servers, no SaaS fees, no cross-account role.</p>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+        <a href="/#get-started" class="btn-secondary">Connect your billing data</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="inner">
+      <div class="left">&copy; 2026 CostGoblin</div>
+      <div class="right">
+        <a href="/plugins/">Plugins</a>
+        <a href="/imprint.html">Imprint</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/code-signing.html">Code Signing</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

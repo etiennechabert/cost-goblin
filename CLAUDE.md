@@ -55,6 +55,9 @@ npx vitest run <specific-file>        # single test file (fastest iteration)
 npx tsx packages/core/src/__fixtures__/generate.ts --profile    # profile real data
 npx tsx packages/core/src/__fixtures__/generate.ts --generate   # create synthetic fixtures
 npx tsx packages/core/src/__fixtures__/focus-1-2/write-samples.ts  # regenerate the committed AWS/Azure/GCP FOCUS 1.2 samples
+
+# Website
+npx tsx scripts/build/site/plugin-pages.mjs   # re-render costgoblin.com's plugin pages (docs/plugins/) after a manifest or content change
 ```
 
 ## Development Workflow

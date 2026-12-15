@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plugins: the parts of CostGoblin, one switch each | CostGoblin</title>
+  <meta name="description" content="Every CostGoblin analysis page is a plugin: dashboards, explorer, trends, digest, budgets, baselines, tags, commitments, findings and an AI assistant.">
+  <link rel="canonical" href="https://costgoblin.com/plugins/">
+  <meta property="og:title" content="Plugins: the parts of CostGoblin, one switch each | CostGoblin">
+  <meta property="og:description" content="Every CostGoblin analysis page is a plugin: dashboards, explorer, trends, digest, budgets, baselines, tags, commitments, findings and an AI assistant.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://costgoblin.com/plugins/">
+  <meta property="og:site_name" content="CostGoblin">
+  <meta property="og:image" content="https://costgoblin.com/screenshots/og-image.png">
+  <meta property="og:image:alt" content="CostGoblin&rsquo;s cost overview dashboard: daily spend by service, with account, region and service breakdowns">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://costgoblin.com/"},{"@type":"ListItem","position":2,"name":"Plugins","item":"https://costgoblin.com/plugins/"}]}
+  </script>
+  <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+  <link href="https://fonts.bunny.net/css?family=dm-mono:400,500|outfit:300,400,500,600,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/plugin-pages.css">
+</head>
+<body>
+  <nav class="site-nav">
+    <div class="inner">
+      <a href="/" class="nav-logo">CostGoblin</a>
+      <div class="nav-links">
+        <a href="/#why">Why</a>
+        <a href="/plugins/" aria-current="page" class="is-active">Plugins</a>
+        <a href="/#download">Download</a>
+        <a href="/#get-started">Setup</a>
+        <a href="/#roadmap">Roadmap</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener" class="gh-star"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Star</a>
+      </div>
+    </div>
+  </nav>
+  <main class="container">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><span aria-current="page">Plugins</span></li></ol></nav>
+    <header class="plugin-hero">
+      <div class="section-label">Plugin architecture</div>
+      <h1>Cloud cost visibility, one plugin at a time</h1>
+      <p class="lede">Every analysis page in CostGoblin is a plugin, and all of them read one local DuckDB copy of your bill. Keep the ones you need in <strong>Settings &rsaquo; Plugins</strong>, workspace by workspace.</p>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+        <a href="/#plugins" class="btn-secondary">See them on the home page</a>
+      </div>
+    </header>
+
+      <ul class="plugins-benefits">
+        <li><strong>Only what you use.</strong> Switch plugins on and off in Settings &rsaquo; Plugins, workspace by workspace. A plugin that&rsquo;s off leaves the nav and does no work after a sync.</li>
+        <li><strong>Matched to your bill.</strong> A plugin your billing source can&rsquo;t feed is greyed out with the reason, so you never land on an empty page.</li>
+        <li><strong>Nothing lost.</strong> Switching a plugin off deletes nothing. Switch it back on and its budgets, baselines and settings are all there.</li>
+        <li><strong>Easy to extend.</strong> Each plugin is one folder in the <a href="https://github.com/etiennechabert/cost-goblin/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, holding everything it adds to the app, so a new one is a new folder.</li>
+      </ul>
+
+    <section class="index-group">
+      <h2 class="index-group-label tone-core">Always on</h2>
+      <div class="plugin-grid">
+        <a class="plugin-card tone-core" href="/#get-started">
+          <h3>Billing sources</h3>
+          <p class="plugin-card-headline">AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</p>
+        </a>
+        <a class="plugin-card tone-core" href="/plugins/dashboards/">
+          <h3>Dashboards</h3>
+          <p class="plugin-card-headline">Cloud cost dashboards, built from your own billing data</p>
+        </a>
+        <a class="plugin-card tone-core" href="/#get-started">
+          <h3>Dimensions</h3>
+          <p class="plugin-card-headline">Messy tags become clean dimensions, at query time</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="index-group">
+      <h2 class="index-group-label tone-all">Every billing source</h2>
+      <div class="plugin-grid">
+        <a class="plugin-card tone-all" href="/plugins/explorer/">
+          <h3>Explorer</h3>
+          <p class="plugin-card-headline">Every line item behind every total</p>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/trends/">
+          <h3>Trends</h3>
+          <p class="plugin-card-headline">What grew, and what shrank</p>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/digest/">
+          <h3>Digest</h3>
+          <p class="plugin-card-headline">What changed in your bill this week?</p>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/budgets/">
+          <h3>Budgets</h3>
+          <p class="plugin-card-headline">Budgets that know where the month is heading</p>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/baselines/">
+          <h3>Baselines</h3>
+          <p class="plugin-card-headline">The normal range of a cost, and when it drifts out of it</p>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/tags/">
+          <h3>Tags</h3>
+          <p class="plugin-card-headline">Find the spend your tags miss</p>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/ai-assistant/">
+          <h3>AI assistant</h3>
+          <p class="plugin-card-headline">Talk to your cloud costs with an AI assistant</p>
+          <div class="chips"><span class="chip">Off by default</span></div>
+        </a>
+      </div>
+    </section>
+
+    <section class="index-group">
+      <h2 class="index-group-label tone-source-aws">AWS only</h2>
+      <div class="plugin-grid">
+        <a class="plugin-card tone-source-aws" href="/plugins/commitments/">
+          <h3>Commitments</h3>
+          <p class="plugin-card-headline">Are your reservations and savings plans paying off?</p>
+        </a>
+        <a class="plugin-card tone-source-aws" href="/plugins/findings/">
+          <h3>Findings</h3>
+          <p class="plugin-card-headline">Savings recommendations, ranked and counted once</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="closing-cta">
+      <h2>Free, open source, and your billing data stays on your laptop</h2>
+      <p>CostGoblin syncs your billing exports to your machine and queries them with DuckDB. No servers, no SaaS fees, no cross-account role.</p>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+        <a href="/#get-started" class="btn-secondary">Connect your billing data</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="inner">
+      <div class="left">&copy; 2026 CostGoblin</div>
+      <div class="right">
+        <a href="/plugins/">Plugins</a>
+        <a href="/imprint.html">Imprint</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/code-signing.html">Code Signing</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

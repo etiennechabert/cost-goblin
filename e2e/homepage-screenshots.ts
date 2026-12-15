@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { setup } from '../packages/core/src/__fixtures__/setup.js';
-import { closeApp, copyOfConfigDir, launchApp, ROOT } from './helpers.js';
+import { clickNavButton, closeApp, copyOfConfigDir, launchApp, ROOT } from './helpers.js';
 
 const OUTPUT_DIR = process.env['COSTGOBLIN_SHOTS_DIR'] ?? join(ROOT, 'docs', 'screenshots');
 mkdirSync(OUTPUT_DIR, { recursive: true });
@@ -91,9 +91,9 @@ async function openApp(env: Readonly<Record<string, string>> = {}): Promise<Sess
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
     await page.getByText('CostGoblin', { exact: true }).waitFor({ timeout: 10_000 });
-    // An unpackaged build writes its git branch under the app's name, where a
-    // release shows its version.
-    await page.addStyleTag({ content: 'span[title^="Running from git branch"] { display: none !important; }' });
+    // An unpackaged build writes its git branch, or the branch's pull request,
+    // under the app's name, where a release shows its version.
+    await page.addStyleTag({ content: 'span[title^="Running from git branch"], a[title$=" — open on GitHub"] { display: none !important; }' });
     // Generous viewport so screenshots are crisp in the landing page.
     await page.setViewportSize({ width: WIDTH, height: HEIGHT });
     return {
@@ -147,6 +147,20 @@ async function shootViews(session: Session): Promise<void> {
   // The hero is the same view. Not with a service hovered: its legend row
   // grows by two lines and pushes the last row half out of the card.
   await shoot(page, 'hero-final-service');
+
+  // --- Two more built-in dashboards, which open the hero gallery: what the
+  // widgets can do beyond the overview's stacked bar and pies ---
+  for (const [dashboard, name] of [
+    ['Where the money goes', 'dashboard-money'],
+    ['What changed', 'dashboard-what-changed'],
+  ] as const) {
+    await clickNavButton(page, dashboard);
+    await page.getByRole('heading', { name: dashboard, exact: true }).first().waitFor({ timeout: 5000 });
+    await settle(page);
+    await page.waitForTimeout(800);
+    await parkPointer(page);
+    await shoot(page, name);
+  }
 
   // --- Digest ---
   // The last whole week, against the one before: unusual days and movers.
@@ -243,7 +257,9 @@ async function shootBudgets(session: Session): Promise<void> {
   await settle(page);
   await page.waitForTimeout(800);
   await parkPointer(page);
-  await shoot(page, 'budgets-pacing', 680);
+  // Full height: the landing page's hero and the Budgets plugin page show it
+  // next to 1440 by 900 shots.
+  await shoot(page, 'budgets-pacing');
 }
 
 /** One launch, closed whether its shots went through or not: a script that

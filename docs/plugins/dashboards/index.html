@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cloud cost dashboards that run on your laptop | CostGoblin</title>
+  <meta name="description" content="Build cloud cost dashboards for AWS, Google Cloud and Azure from stacked bars, pies, tables and summary cards. Free, open source, and your data stays local.">
+  <link rel="canonical" href="https://costgoblin.com/plugins/dashboards/">
+  <meta property="og:title" content="Cloud cost dashboards that run on your laptop | CostGoblin">
+  <meta property="og:description" content="Build cloud cost dashboards for AWS, Google Cloud and Azure from stacked bars, pies, tables and summary cards. Free, open source, and your data stays local.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://costgoblin.com/plugins/dashboards/">
+  <meta property="og:site_name" content="CostGoblin">
+  <meta property="og:image" content="https://costgoblin.com/screenshots/cost-overview.png">
+  <meta property="og:image:alt" content="CostGoblin cost overview dashboard showing total cost, daily spend by service, and account, region and service breakdowns">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://costgoblin.com/"},{"@type":"ListItem","position":2,"name":"Plugins","item":"https://costgoblin.com/plugins/"},{"@type":"ListItem","position":3,"name":"Dashboards","item":"https://costgoblin.com/plugins/dashboards/"}]}
+  </script>
+  <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+  <link href="https://fonts.bunny.net/css?family=dm-mono:400,500|outfit:300,400,500,600,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/plugin-pages.css">
+</head>
+<body>
+  <nav class="site-nav">
+    <div class="inner">
+      <a href="/" class="nav-logo">CostGoblin</a>
+      <div class="nav-links">
+        <a href="/#why">Why</a>
+        <a href="/plugins/" class="is-active">Plugins</a>
+        <a href="/#download">Download</a>
+        <a href="/#get-started">Setup</a>
+        <a href="/#roadmap">Roadmap</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener" class="gh-star"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Star</a>
+      </div>
+    </div>
+  </nav>
+  <main class="container">
+    <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/plugins/">Plugins</a></li><li><span aria-current="page">Dashboards</span></li></ol></nav>
+    <header class="plugin-hero">
+      <div class="section-label tone-core">Dashboards plugin &middot; Always on</div>
+      <h1>Cloud cost dashboards, built from your own billing data</h1>
+      <p class="lede">Dashboards is where CostGoblin opens: a set of ready-made dashboards that each answer one question about your bill, and as many of your own as you want, built from a library of widgets. Every widget reads the same local copy of your billing data, so a filter or a date change redraws the page in milliseconds.</p>
+      <div class="chips"><span class="chip chip-on">Always on</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+      </div>
+    </header>
+    <div class="shots">
+      <a href="/screenshots/cost-overview.png" class="shot"><img src="/screenshots/cost-overview.png" alt="CostGoblin cost overview dashboard showing total cost, daily spend by service, and account, region and service breakdowns" width="1440" height="900" loading="eager"></a>
+      <a href="/screenshots/views.png" class="shot"><img src="/screenshots/views.png" alt="CostGoblin view builder showing configurable dashboard with summary, chart, and table widgets" width="1440" height="900" loading="lazy"></a>
+    </div>
+    <div class="plugin-body">
+      <section>
+        <h2>Questions it answers</h2>
+        <ul class="questions">
+          <li>What did we spend this month, and on what?</li>
+          <li>Which accounts, regions or teams cost the most?</li>
+          <li>How does each service move day by day?</li>
+          <li>What does one team&rsquo;s spend look like on its own page?</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>How it works</h2>
+        <p>A dashboard is a grid of widgets: summary cards, stacked bars over time, pie charts and tables, grouped by any dimension you have set up, from the service and the account to a team tag cleaned up with aliases. Drag a widget to move it, resize it, and group widgets together.</p>
+        <p>Filters apply to the whole dashboard, and the date range picker works on every widget at once. A burndown widget projects where the month will end, with a likely range, and other plugins add widgets of their own: Baselines shows how a cost sits against its normal range.</p>
+        <p>Dashboards are plain YAML. Export one to share it with a colleague, or keep your team&rsquo;s dashboards in a git repository next to the rest of your configuration.</p>
+      </section>
+
+      <section>
+        <h2>Billing sources</h2>
+        <table class="sources">
+          <tbody>
+            <tr>
+              <th scope="row">AWS</th>
+              <td>Available</td>
+            </tr>
+            <tr>
+              <th scope="row">Google Cloud</th>
+              <td>Available</td>
+            </tr>
+            <tr>
+              <th scope="row">FOCUS 1.2 files<span class="source-note">Azure, or any other vendor&rsquo;s export</span></th>
+              <td>Available</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>In Settings &rsaquo; Plugins</h2>
+        <p>Dashboards is the home page, so it is always on.</p>
+      </section>
+    </div>
+
+    <section class="related">
+      <h2>Related plugins</h2>
+      <div class="plugin-grid">
+        <a class="plugin-card tone-all" href="/plugins/explorer/">
+          <h3>Explorer</h3>
+          <p class="plugin-card-headline">Every line item behind every total</p>
+          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/budgets/">
+          <h3>Budgets</h3>
+          <p class="plugin-card-headline">Budgets that know where the month is heading</p>
+          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+        <a class="plugin-card tone-all" href="/plugins/trends/">
+          <h3>Trends</h3>
+          <p class="plugin-card-headline">What grew, and what shrank</p>
+          <div class="chips"><span class="chip chip-on">On by default</span><span class="chip chip-source">AWS</span><span class="chip chip-source">Google Cloud</span><span class="chip chip-source">FOCUS 1.2 files</span></div>
+        </a>
+      </div>
+      <p class="all-plugins"><a href="/plugins/">See all 10 plugins</a></p>
+    </section>
+
+    <section class="closing-cta">
+      <h2>Free, open source, and your billing data stays on your laptop</h2>
+      <p>CostGoblin syncs your billing exports to your machine and queries them with DuckDB. No servers, no SaaS fees, no cross-account role.</p>
+      <div class="cta-row">
+        <a href="/#download" class="btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download CostGoblin</a>
+        <a href="/#get-started" class="btn-secondary">Connect your billing data</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="inner">
+      <div class="left">&copy; 2026 CostGoblin</div>
+      <div class="right">
+        <a href="/plugins/">Plugins</a>
+        <a href="/imprint.html">Imprint</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/code-signing.html">Code Signing</a>
+        <a href="https://github.com/etiennechabert/cost-goblin" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
