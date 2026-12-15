@@ -1,5 +1,7 @@
-import type { DigestEvent, DigestParams, DigestResult, DigestStatus } from '../types/digest.js';
-import type { BridgeOnlyChannels, ChannelMap } from './channel-map.js';
+// The Digest plugin's contract with the renderer. Pure data and types: the
+// sandboxed preload bundles this file through `@costgoblin/core/api`.
+import type { BridgeOnlyChannels, ChannelMap } from '@costgoblin/core/api';
+import type { DigestEvent, DigestParams, DigestResult, DigestStatus } from '@costgoblin/core';
 
 /** The digest plugin: unusual spend, and the notification after a sync. */
 export interface DigestApi {

@@ -1,7 +1,7 @@
 import { Activity } from 'lucide-react';
-import { WhatChanged } from '../../views/what-changed.js';
-import type { DigestTarget } from '../../views/what-changed.js';
-import type { PageDefinition } from '../page.js';
+import { WhatChanged } from './what-changed.js';
+import type { DigestTarget } from './what-changed.js';
+import type { PageDefinition } from '@costgoblin/ui/plugin-kit';
 
 /** The period to open on, from a clicked notification. `opened` re-keys the
  *  page when a notification names a period while it is already open, so it

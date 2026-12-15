@@ -13,6 +13,7 @@ export {
   buildQueryContextOpts,
   computeDataCoverage,
   emptyRangeResult,
+  getWorkspaceCurrency,
   lookupDimension,
   resolveEntityName,
   resolveFormat,

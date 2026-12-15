@@ -1,8 +1,8 @@
 import { createElement, Fragment, type ReactNode } from 'react';
-import { baselinesPage } from './baselines/page.js';
+import { baselinesPage } from '@costgoblin/plugins/baselines/ui';
 import { budgetsPage } from './budgets/page.js';
 import { commitmentsPage } from './commitments/page.js';
-import { digestPage } from './digest/page.js';
+import { digestPage } from '@costgoblin/plugins/digest/ui';
 import { explorerPage } from './explorer/page.js';
 import { findingsPage } from '@costgoblin/plugins/findings/ui';
 import { isPluginOffered, useWorkspaceCapabilities, type CapabilityState } from './capabilities.js';

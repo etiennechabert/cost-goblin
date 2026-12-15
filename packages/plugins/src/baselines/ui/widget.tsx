@@ -1,5 +1,6 @@
-import { BaselineWidget } from '../../widgets/baseline-widget.js';
-import { carriedTopN, untitled, type WidgetDefinition } from '../dashboards/widget-definition.js';
+import { BaselineWidget } from './baseline-widget.js';
+import { carriedTopN, untitled } from '@costgoblin/ui/plugin-kit';
+import type { WidgetDefinition } from '@costgoblin/ui/plugin-kit';
 
 /** The Baselines plugin's widget on the Dashboards plugin's extension point. */
 export const baselineWidget: WidgetDefinition<'baseline'> = {

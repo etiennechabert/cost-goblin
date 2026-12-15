@@ -1,5 +1,5 @@
 import { WIDGET_TYPES, type WidgetType } from '@costgoblin/core/browser';
-import { baselineWidget } from '../baselines/widget.js';
+import { baselineWidget } from '@costgoblin/plugins/baselines/ui';
 import { burndownWidget } from '../forecast/widget.js';
 import type { WidgetDefinition } from './widget-definition.js';
 import { bubbleWidget } from './widgets/bubble.js';

@@ -3,12 +3,9 @@ import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BaselineDetail, BaselineDriftRow, BaselineRecord, BaselineSnapshot, BaselineUpdatePatch } from '@costgoblin/core/browser';
 import { asDollars } from '@costgoblin/core/browser';
-import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { BaselineDetailModal } from '../components/baseline-detail-modal.js';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { baselineDetail, baselineRecord, baselineSpec, dailySeries, point, snapshot } from './baseline-fixtures.js';
-import { deferred, rejectWith } from './deferred.js';
-import { setReducedMotion } from './setup.js';
+import { BaselineDetailModal } from '../baseline-detail-modal.js';
+import { CostApiProvider, MockCostApi, deferred, rejectWith, setReducedMotion } from '@costgoblin/ui/testing';
+import { baselineDetail, baselineRecord, baselineSpec, dailySeries, point, snapshot } from './helpers/baseline-fixtures.js';
 
 // Every case waits through the modal's coin-rain loader. Animated, it sets
 // state on every frame, restarting the transition useQuery commits the

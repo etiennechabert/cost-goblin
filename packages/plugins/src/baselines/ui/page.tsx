@@ -1,6 +1,6 @@
 import { Gauge } from 'lucide-react';
-import { Baselines } from '../../views/baselines.js';
-import type { PageDefinition } from '../page.js';
+import { Baselines } from './baselines.js';
+import type { PageDefinition } from '@costgoblin/ui/plugin-kit';
 
 export const baselinesPage: PageDefinition<'baselines'> = {
   id: 'baselines',

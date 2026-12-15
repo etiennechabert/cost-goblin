@@ -16,9 +16,7 @@ import { registerDebugHandlers } from './handlers/debug.js';
 import { registerMcpHandlers } from './handlers/mcp-handler.js';
 import { registerRollupHandlers } from './handlers/rollup.js';
 import { registerQueryEngineHandlers } from './handlers/query-engine.js';
-import { registerBaselinesHandlers } from './handlers/baselines.js';
 import { registerBudgetsHandlers } from './handlers/budgets.js';
-import { registerDigestHandlers } from './handlers/digest.js';
 import { registerTelemetryHandlers } from './handlers/telemetry.js';
 import { registerSyncLogHandlers } from './handlers/sync-log.js';
 import { registerWorkspacesHandlers } from './handlers/workspaces.js';
@@ -26,6 +24,8 @@ import { registerPluginsHandlers } from './handlers/plugins.js';
 import { registerTagsHandlers } from '@costgoblin/plugins/tags/main';
 import { registerTrendHandlers } from '@costgoblin/plugins/trends/main';
 import { registerFindingsHandlers } from '@costgoblin/plugins/findings/main';
+import { registerBaselinesHandlers } from '@costgoblin/plugins/baselines/main';
+import { registerDigestHandlers } from '@costgoblin/plugins/digest/main';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
@@ -51,9 +51,7 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerMcpHandlers,
   registerRollupHandlers,
   registerQueryEngineHandlers,
-  registerBaselinesHandlers,
   registerBudgetsHandlers,
-  registerDigestHandlers,
   registerTelemetryHandlers,
   registerSyncLogHandlers,
   registerWorkspacesHandlers,
@@ -61,6 +59,8 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerTagsHandlers,
   registerTrendHandlers,
   registerFindingsHandlers,
+  registerBaselinesHandlers,
+  registerDigestHandlers,
 ];
 
 /** Registers every handler module's channels for `app`. */

@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { PageShellProps } from '../plugins/page.js';
 import { ANALYSIS_PAGES, analysisPage, isPageId } from '../plugins/registry.js';
 import type { PageId } from '../plugins/registry.js';
-import { Baselines } from '../views/baselines.js';
+import { Baselines } from '@costgoblin/plugins/baselines/ui';
 import { Budgets } from '../views/budgets.js';
 import { Commitments } from '../views/commitments.js';
 import { CostTrends } from '@costgoblin/plugins/trends/ui';
 import { ExplorerView } from '../views/explorer.js';
 import { MissingTags } from '@costgoblin/plugins/tags/ui';
 import { Savings } from '@costgoblin/plugins/findings/ui';
-import { WhatChanged } from '../views/what-changed.js';
+import { WhatChanged } from '@costgoblin/plugins/digest/ui';
 
 describe('analysis page registry', () => {
   it('lists the pages in the top bar\'s order, under the labels e2e suites find them by', () => {

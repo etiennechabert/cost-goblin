@@ -5,7 +5,7 @@ import type {
   BaselinesDiscoveryConfig,
   BaselinesListParams,
 } from '@costgoblin/core';
-import type { AppContext } from './context.js';
+import type { AppContext } from '@costgoblin/desktop/plugin-kit';
 
 export function registerBaselinesHandlers(app: AppContext): void {
   const store = app.baselineStore;

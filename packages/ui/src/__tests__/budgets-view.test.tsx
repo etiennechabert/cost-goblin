@@ -11,7 +11,7 @@ import { FlatDailyApi } from './helpers/flat-daily-api.js';
 import { pinDate } from './helpers/pin-date.js';
 import { setReducedMotion } from './setup.js';
 
-// Hold the coin-rain loader still (see baselines-view.test.tsx).
+// Hold the coin-rain loader still (see packages/plugins/src/baselines/ui/__tests__/baselines-view.test.tsx).
 beforeEach(() => {
   setReducedMotion(true);
 });

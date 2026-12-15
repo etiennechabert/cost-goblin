@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { SEED_VIEWS_CONFIG } from '@costgoblin/core';
-import { registerBaselinesHandlers } from '../main/handlers/baselines.js';
+import { registerBaselinesHandlers } from '@costgoblin/plugins/baselines/main';
 import { registerMcpHandlers } from '../main/handlers/mcp-handler.js';
 import { registerRollupHandlers } from '../main/handlers/rollup.js';
 import { registerFindingsHandlers } from '@costgoblin/plugins/findings/main';

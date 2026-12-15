@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asDateString, asProviderName, logger, QUERY_CANCELLED_MESSAGE, sqlStringLiteral, writeTierLastSync } from '@costgoblin/core';
 import type { DigestResult, DigestUnusualSpend, ProviderSourceSpec } from '@costgoblin/core';
 import { digestCoverage, digestDimensions, DigestStore, type DigestStoreDeps } from '../main/digest-store.js';
-import { parseDigestParams, registerDigestHandlers } from '../main/handlers/digest.js';
+import { parseDigestParams, registerDigestHandlers } from '@costgoblin/plugins/digest/main';
 import { newIpcScope, notificationState, openFakeWindow, resetElectronFakes, shownNotifications } from './helpers/electron-fake.js';
 import { createHarness, FIXTURE_AWS_PROVIDER, queryStatements, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 

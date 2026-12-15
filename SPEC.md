@@ -84,7 +84,9 @@ costgoblin/
       src/
         tags/            # api.ts, core/, ui/, main/, mcp/
         trends/          # api.ts, core/, ui/, main/, mcp/
-        findings/        # api.ts, ui/, main/, mcp/ (the other plugins move here in turn)
+        findings/        # api.ts, ui/, main/, mcp/
+        digest/          # api.ts, ui/, main/
+        baselines/       # api.ts, ui/, main/, mcp/ (the other plugins move here in turn)
     web-backend/         # (Maybe Later) Express/Fastify server — imports @costgoblin/core
 ```
 

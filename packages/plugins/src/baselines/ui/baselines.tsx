@@ -2,16 +2,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { SortingState } from '@tanstack/react-table';
 import type { BaselineRecord, BaselineRecomputeStatus, BaselineTriageStatus, BaselinesListResult, DimensionsConfig } from '@costgoblin/core/browser';
 import { asDimensionId, asTagValue } from '@costgoblin/core/browser';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useQuery } from '../hooks/use-query.js';
-import { DataTable } from '../components/data-table.js';
-import type { TableColumn } from '../lib/table-types.js';
-import { TRIAGE_LABEL, TRIAGE_TONE, triageChipClass, type TriageTone } from '../lib/triage.js';
-import { CoinRainLoader } from '../components/coin-rain-loader.js';
-import { formatDollars } from '../components/format.js';
-import { BaselineMicroBar } from '../components/baseline-micro-bar.js';
-import { BaselineDetailModal } from '../components/baseline-detail-modal.js';
-import { Dialog, DialogContent, DialogTitle, DialogClose } from '../components/ui/dialog.js';
+import { TRIAGE_LABEL, TRIAGE_TONE, triageChipClass, type TriageTone } from './triage.js';
+import { BaselineDetailModal } from './baseline-detail-modal.js';
+import { BaselineMicroBar, CoinRainLoader, DataTable, Dialog, DialogClose, DialogContent, DialogTitle, formatDollars, useCostApi, useQuery } from '@costgoblin/ui/plugin-kit';
+import type { TableColumn } from '@costgoblin/ui/plugin-kit';
 
 type TriageFilter = BaselineTriageStatus | 'open' | 'all';
 
