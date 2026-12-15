@@ -20,6 +20,7 @@ export {
   resolveFormat,
   resolveToolDateRange,
   structuredToolResult,
+  toDateRange,
   toDimensionId,
   toDollars,
   toFilterMap,
@@ -29,4 +30,3 @@ export {
   toolResult,
   withinLagResult,
 } from './tools/tool-helpers.js';
-export { toDateRange } from './tools/tool-helpers.js';

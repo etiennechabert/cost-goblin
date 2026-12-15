@@ -1,8 +1,9 @@
-// The per-plugin slices of `CostApi` and the channel maps the preload
-// bridges them with. Pure data and types: the sandboxed preload bundles this
-// entry (`@costgoblin/core/api`), so nothing here may import a value from
-// outside this folder, except a plugin's own `api.ts` in `packages/plugins`,
-// which is pure data too.
+// The slices of `CostApi` and the channel maps the preload bridges them
+// with: the app's own features in this folder, each plugin's in its `api.ts`
+// in `packages/plugins`. Pure data and types: the sandboxed preload bundles
+// this entry (`@costgoblin/core/api`), so nothing here may import a value
+// from outside this folder, except a plugin's own `api.ts`, which is pure
+// data too.
 import type { CostApi } from '../types/api.js';
 import type { BridgeOnlyChannels, ChannelMap } from './channel-map.js';
 import { queryChannels, queryBridgeOnly } from './query.js';
