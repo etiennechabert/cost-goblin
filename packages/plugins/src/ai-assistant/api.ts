@@ -1,4 +1,6 @@
-import type { ChannelMap } from './channel-map.js';
+// The AI assistant plugin's contract with the renderer. Pure data and types:
+// the sandboxed preload bundles this file through `@costgoblin/core/api`.
+import type { ChannelMap } from '@costgoblin/core/api';
 
 /** The AI assistant plugin: the embedded MCP server. */
 export interface AiAssistantApi {

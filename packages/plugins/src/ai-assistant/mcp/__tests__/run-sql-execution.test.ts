@@ -6,11 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asBucketPath, asProviderName, CHARGE_PERIOD_START_UTC_SQL } from '@costgoblin/core';
 import type { CostGoblinConfig, CostScopeConfig, DimensionsConfig } from '@costgoblin/core';
-import type { McpContext, RawRow } from '../context.js';
-import { runSql, validateRunSqlQuery } from '../tools/run-sql.js';
-import { fetchRows } from './helpers/duckdb-rows.js';
-import { parseJsonResult, resultText } from './helpers/json-result.js';
-import { isCsvComment, markdownTables, parseCsvRecord } from './helpers/lines.js';
+import { runSql, validateRunSqlQuery } from '../run-sql.js';
+import { fetchRows, isCsvComment, markdownTables, parseCsvRecord, parseJsonResult, resultText } from '@costgoblin/mcp/testing';
+import type { McpContext, RawRow } from '@costgoblin/mcp/testing';
 
 // run_sql end to end with a scripted runQuery: which `costs` CTE the user's
 // query is wrapped in (rollup table vs per-provider Parquet, metric, default

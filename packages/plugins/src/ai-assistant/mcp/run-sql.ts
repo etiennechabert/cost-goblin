@@ -4,19 +4,8 @@ import {
   providerBranchForRange,
   logger,
 } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import type { Cell, Column, StructuredResult } from '../formatters/result.js';
-import {
-  computeDataCoverage,
-  emptyRangeResult,
-  getQueryProviders,
-  resolveFormat,
-  resolveToolDateRange,
-  structuredToolResult,
-  toolError,
-  toolResult,
-  withinLagResult,
-} from './tool-helpers.js';
+import { computeDataCoverage, emptyRangeResult, getQueryProviders, resolveFormat, resolveToolDateRange, structuredToolResult, toolError, toolResult, withinLagResult } from '@costgoblin/mcp/plugin-kit';
+import type { Cell, Column, McpContext, StructuredResult } from '@costgoblin/mcp/plugin-kit';
 
 const MAX_LIMIT = 500;
 const DEFAULT_LIMIT = 100;

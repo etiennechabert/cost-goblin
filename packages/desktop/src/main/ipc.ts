@@ -26,6 +26,7 @@ import { registerFindingsHandlers } from '@costgoblin/plugins/findings/main';
 import { registerBaselinesHandlers } from '@costgoblin/plugins/baselines/main';
 import { registerDigestHandlers } from '@costgoblin/plugins/digest/main';
 import { registerExplorerHandlers } from '@costgoblin/plugins/explorer/main';
+import { registerCommitmentHandlers } from '@costgoblin/plugins/commitments/main';
 
 export type { AppContext, IpcContext } from './handlers/context.js';
 
@@ -61,6 +62,7 @@ const HANDLER_MODULES: readonly ((app: AppContext) => void)[] = [
   registerBaselinesHandlers,
   registerDigestHandlers,
   registerExplorerHandlers,
+  registerCommitmentHandlers,
 ];
 
 /** Registers every handler module's channels for `app`. */

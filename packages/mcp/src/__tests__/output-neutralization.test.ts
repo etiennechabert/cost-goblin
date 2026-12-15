@@ -14,7 +14,7 @@ import { getFilterValues } from '../tools/get-filter-values.js';
 import { listDimensions } from '../tools/list-dimensions.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';
-import { runSql } from '../tools/run-sql.js';
+import { runSql } from '@costgoblin/plugins/ai-assistant/mcp';
 import { fetchRows, fetchRowsPrepared } from './helpers/duckdb-rows.js';
 
 /** The `owner` tag's column in the run_sql `costs` table (its id is `tag_owner`). */

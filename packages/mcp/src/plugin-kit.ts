@@ -28,3 +28,4 @@ export {
   toolResult,
   withinLagResult,
 } from './tools/tool-helpers.js';
+export { toolError } from './tools/tool-helpers.js';

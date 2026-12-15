@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
-import { defineTool, dateRangeSchema, formatSchema, type PluginTool } from '../tools/define-tool.js';
-import { runSql } from '../tools/run-sql.js';
+import { runSql } from './run-sql.js';
+import { dateRangeSchema, defineTool, formatSchema } from '@costgoblin/mcp/plugin-kit';
+import type { PluginTool } from '@costgoblin/mcp/plugin-kit';
 
 /** The AI assistant plugin's own tools: ad-hoc SQL over the costs. */
 export const aiAssistantTools: readonly PluginTool[] = [

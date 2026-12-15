@@ -28,26 +28,8 @@ import {
   workspaceCapabilities,
 } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
-import { useCostApi } from '../hooks/use-cost-api.js';
-import { useSeriesColors } from '../hooks/use-palette.js';
-import { useQuery } from '../hooks/use-query.js';
-import { useViewDateRange } from '../hooks/use-view-date-range.js';
-import { filtersEmptyGroup } from '../lib/agg-column.js';
-import { EMPTY_VALUE_LABEL, getDimensionId } from '../lib/dimensions.js';
-import type { SeriesColors } from '../lib/palette.js';
-import { fillRangeBuckets } from '../lib/period-fill.js';
-import type { TableColumn } from '../lib/table-types.js';
-import { CoinRainLoader } from '../components/coin-rain-loader.js';
-import { DataTable } from '../components/data-table.js';
-import { DateRangePicker, switchGranularity } from '../components/date-range-picker.js';
-import { useHourlyRetentionDays } from '../hooks/use-hourly-configured.js';
-import { daysAgo } from '../lib/dates.js';
-import type { Granularity } from '../components/date-range-picker.js';
-import { DimensionSelector } from '../components/dimension-selector.js';
-import { FilterBar } from '../components/filter-bar.js';
-import { formatDate, formatDollars, formatShare } from '../components/format.js';
-import { SegmentBarChart } from '../components/segment-bar-chart.js';
-import type { SegmentBar, SegmentSeries } from '../components/segment-bar-chart.js';
+import { CoinRainLoader, DataTable, DateRangePicker, DimensionSelector, EMPTY_VALUE_LABEL, FilterBar, SegmentBarChart, daysAgo, fillRangeBuckets, filtersEmptyGroup, formatDate, formatDollars, formatShare, getDimensionId, switchGranularity, useCostApi, useHourlyRetentionDays, useQuery, useSeriesColors, useViewDateRange } from '@costgoblin/ui/plugin-kit';
+import type { Granularity, SegmentBar, SegmentSeries, SeriesColors, TableColumn } from '@costgoblin/ui/plugin-kit';
 
 const NO_RATE = '—';
 

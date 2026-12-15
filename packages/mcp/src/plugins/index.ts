@@ -4,7 +4,7 @@ import { budgetsTools } from './budgets.js';
 import { trendsTools } from '@costgoblin/plugins/trends/mcp';
 import { tagsTools } from '@costgoblin/plugins/tags/mcp';
 import { explorerTools } from '@costgoblin/plugins/explorer/mcp';
-import { aiAssistantTools } from './ai-assistant.js';
+import { aiAssistantTools } from '@costgoblin/plugins/ai-assistant/mcp';
 import { findingsTools } from '@costgoblin/plugins/findings/mcp';
 import { baselinesTools } from '@costgoblin/plugins/baselines/mcp';
 import { PLUGIN_IDS, type PluginId } from '@costgoblin/core';

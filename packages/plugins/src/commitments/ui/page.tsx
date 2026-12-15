@@ -1,7 +1,7 @@
 import { BadgePercent } from 'lucide-react';
 import { COMMITMENTS_REQUIREMENT } from '@costgoblin/core/browser';
-import { Commitments } from '../../views/commitments.js';
-import type { PageDefinition } from '../page.js';
+import { Commitments } from './commitments.js';
+import type { PageDefinition } from '@costgoblin/ui/plugin-kit';
 
 export const commitmentsPage: PageDefinition<'commitments'> = {
   id: 'commitments',

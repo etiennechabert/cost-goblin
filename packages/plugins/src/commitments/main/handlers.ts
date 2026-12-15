@@ -19,9 +19,8 @@ import type {
   CommitmentsParams,
   CommitmentsResult,
 } from '@costgoblin/core';
-import type { AppContext } from './context.js';
-import { columnForDimension, resolveEntityName } from './query-utils.js';
-import { originStore } from '../query-log.js';
+import { columnForDimension, originStore, resolveEntityName } from '@costgoblin/desktop/plugin-kit';
+import type { AppContext } from '@costgoblin/desktop/plugin-kit';
 
 /** The Commitments page's queries. They read the raw daily files, and a
  *  series by the hour the hourly ones: the rollup holds neither the contracted

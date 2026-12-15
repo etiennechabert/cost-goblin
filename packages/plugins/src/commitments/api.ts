@@ -1,10 +1,12 @@
+// The Commitments plugin's contract with the renderer. Pure data and types:
+// the sandboxed preload bundles this file through `@costgoblin/core/api`.
 import type {
   CommitmentCoverageParams,
   CommitmentCoverageResult,
   CommitmentsParams,
   CommitmentsResult,
-} from '../types/commitments.js';
-import type { ChannelMap } from './channel-map.js';
+} from '@costgoblin/core';
+import type { ChannelMap } from '@costgoblin/core/api';
 
 /** The commitments plugin: reservations and savings plans. */
 export interface CommitmentsApi {

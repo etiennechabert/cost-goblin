@@ -3,13 +3,8 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_COMMITMENT_TOTALS, asDateString, asDollars } from '@costgoblin/core/browser';
 import type { CommitmentsResult } from '@costgoblin/core/browser';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { PaletteProvider } from '../hooks/use-palette.js';
-import { MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../__fixtures__/mock-api.js';
-import { MOCK_ENDED_RESERVATION, MOCK_RESERVATION, MOCK_SAVINGS_PLAN, mockCommitmentCoverageResult, mockCommitmentsResult } from '../__fixtures__/commitments.js';
-import { Commitments } from '../views/commitments.js';
-import { HourlyApi } from './helpers/hourly-api.js';
-import { pinDate } from './helpers/pin-date.js';
+import { Commitments } from '../commitments.js';
+import { CostApiProvider, HourlyApi, MOCK_ENDED_RESERVATION, MOCK_MIXED_PROVIDER_CONFIG, MOCK_RESERVATION, MOCK_SAVINGS_PLAN, MockCostApi, PaletteProvider, mockCommitmentCoverageResult, mockCommitmentsResult, pinDate } from '@costgoblin/ui/testing';
 
 function renderCommitments(api = new MockCostApi()) {
   const user = userEvent.setup();

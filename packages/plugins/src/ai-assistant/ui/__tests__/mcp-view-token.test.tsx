@@ -1,10 +1,8 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { McpView } from '../views/mcp-view.js';
-import { deferred } from './deferred.js';
+import { McpView } from '../mcp-view.js';
+import { CostApiProvider, MockCostApi, deferred } from '@costgoblin/ui/testing';
 
 const MASK = '•'.repeat(28);
 

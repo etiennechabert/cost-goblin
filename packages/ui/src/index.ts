@@ -68,14 +68,12 @@ export { ViewsEditor } from './views/views-editor.js';
 export { ViewsLoadError } from './components/views-load-error.js';
 export { CostScopeLoadError } from './components/cost-scope-load-error.js';
 export { CostOverview } from './views/cost-overview.js';
-export { Commitments } from './views/commitments.js';
 export { Budgets } from './views/budgets.js';
 export { EntityDetail } from './views/entity-detail.js';
 export { DataManagement } from './views/data-management.js';
 export { DimensionsView } from './views/dimensions.js';
 export { CostScopeView } from './views/cost-scope.js';
 export { SetupWizard } from './views/setup-wizard.js';
-export { McpView } from './views/mcp-view.js';
 export { PluginsView } from './views/plugins.js';
 export { WorkspacesView } from './views/workspaces.js';
 
@@ -105,3 +103,5 @@ export { parseReleaseNotes } from './lib/release-notes.js';
 export type { ReleaseNoteNode } from './lib/release-notes.js';
 
 export { MockCostApi } from './__fixtures__/mock-api.js';
+// The AI assistant plugin's Settings tab, which the app shell renders.
+export { McpView } from '@costgoblin/plugins/ai-assistant/ui';

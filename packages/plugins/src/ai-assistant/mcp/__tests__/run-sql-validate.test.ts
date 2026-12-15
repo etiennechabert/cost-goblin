@@ -6,7 +6,7 @@ import {
   runSqlCell,
   truncateCell,
   validateRunSqlQuery,
-} from '../tools/run-sql.js';
+} from '../run-sql.js';
 
 describe('validateRunSqlQuery', () => {
   it('allows a plain SELECT against costs', () => {

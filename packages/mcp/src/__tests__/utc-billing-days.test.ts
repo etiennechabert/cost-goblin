@@ -10,7 +10,7 @@ import type { McpContext } from '../context.js';
 import { queryCosts } from '../tools/query-costs.js';
 import { queryDailyCosts } from '../tools/query-daily-costs.js';
 import { queryTrends } from '@costgoblin/plugins/trends/mcp';
-import { runSql } from '../tools/run-sql.js';
+import { runSql } from '@costgoblin/plugins/ai-assistant/mcp';
 import { computeDataCoverage } from '../tools/tool-helpers.js';
 import { fetchRows, fetchRowsPrepared } from './helpers/duckdb-rows.js';
 import { parseJsonResult, resultText } from './helpers/json-result.js';

@@ -1,9 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { MockCostApi } from '../__fixtures__/mock-api.js';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { McpView } from '../views/mcp-view.js';
+import { McpView } from '../mcp-view.js';
+import { CostApiProvider, MockCostApi } from '@costgoblin/ui/testing';
 
 const MOCK_TOKEN = 'mock-token-abc123';
 const PROVIDERS = ['Claude / Cursor / Windsurf', 'Gemini CLI'];
