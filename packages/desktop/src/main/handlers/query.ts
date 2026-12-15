@@ -2,7 +2,6 @@ import { ipcMain } from 'electron';
 import { workspaceCurrencyOf, type WorkspaceCurrency } from '@costgoblin/core';
 import type { AppContext } from './context.js';
 import { registerCostHandlers } from './query-costs.js';
-import { registerForecastHandlers } from './query-forecast.js';
 import { registerFilterHandlers } from './query-filters.js';
 
 export function registerQueryHandlers(app: AppContext): void {
@@ -22,6 +21,5 @@ export function registerQueryHandlers(app: AppContext): void {
     await app.clearAllCaches();
   });
   registerCostHandlers(app);
-  registerForecastHandlers(app);
   registerFilterHandlers(app);
 }

@@ -1,6 +1,6 @@
 import { Wallet } from 'lucide-react';
-import { Budgets } from '../../views/budgets.js';
-import type { PageDefinition } from '../page.js';
+import { Budgets } from './budgets.js';
+import type { PageDefinition } from '@costgoblin/ui/plugin-kit';
 
 export const budgetsPage: PageDefinition<'budgets'> = {
   id: 'budgets',

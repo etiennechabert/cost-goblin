@@ -12,7 +12,7 @@ import { tableWidget } from './widgets/table.js';
 import { topNBarWidget } from './widgets/top-n-bar.js';
 import { treemapWidget } from './widgets/treemap.js';
 import { waterfallWidget } from './widgets/waterfall.js';
-import { burndownWidget } from '@costgoblin/ui/plugin-kit';
+import { burndownWidget } from '@costgoblin/plugins/forecast/ui';
 import type { WidgetDefinition } from '@costgoblin/ui/plugin-kit';
 
 /** Each widget type's definition under its own type. Written as a mapped

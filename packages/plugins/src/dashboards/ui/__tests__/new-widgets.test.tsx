@@ -4,7 +4,8 @@ import { asDateString, asDimensionId, asDollars, asHourString } from '@costgobli
 import type { DailyCostsResult, DateRange, ForecastParams, ForecastResult, Granularity, ViewSpec } from '@costgoblin/core/browser';
 import { HeatmapWidget } from '../widgets/heatmap-widget.js';
 import { CustomView } from '../custom-view.js';
-import { BurndownWidget, CostApiProvider, FlatDailyApi, MockCostApi, PaletteProvider, findBurndownSubtitle, pinDate, setReducedMotion } from '@costgoblin/ui/testing';
+import { BurndownWidget } from '@costgoblin/plugins/forecast/ui';
+import { CostApiProvider, FlatDailyApi, MockCostApi, PaletteProvider, findBurndownSubtitle, pinDate, setReducedMotion } from '@costgoblin/ui/testing';
 import type { CalendarPeriod } from '@costgoblin/ui/testing';
 
 const VIEW: ViewSpec = {

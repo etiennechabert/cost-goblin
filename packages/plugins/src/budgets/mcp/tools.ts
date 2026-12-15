@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
-import { defineTool, formatSchema, type PluginTool } from '../tools/define-tool.js';
-import { getBudgets } from '../tools/get-budgets.js';
+import { getBudgets } from './get-budgets.js';
+import { defineTool, formatSchema } from '@costgoblin/mcp/plugin-kit';
+import type { PluginTool } from '@costgoblin/mcp/plugin-kit';
 
 /** The budgets plugin's tools. */
 export const budgetsTools: readonly PluginTool[] = [

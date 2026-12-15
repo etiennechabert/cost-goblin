@@ -15,9 +15,8 @@ import {
   validateBudgets,
 } from '@costgoblin/core';
 import type { BudgetsConfig, BudgetStatusResult } from '@costgoblin/core';
-import type { AppContext, IpcContext } from './context.js';
-import { readDailyCosts } from './query-costs.js';
-import { originStore } from '../query-log.js';
+import { originStore, readDailyCosts } from '@costgoblin/desktop/plugin-kit';
+import type { AppContext, IpcContext } from '@costgoblin/desktop/plugin-kit';
 
 /** The group-by of the budget reads, which only use each day's total.
  *  Service is locked on, so it is always in the rollup grain. */

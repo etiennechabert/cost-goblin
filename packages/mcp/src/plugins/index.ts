@@ -1,6 +1,6 @@
 import { coreTools } from './core.js';
-import { forecastTools } from './forecast.js';
-import { budgetsTools } from './budgets.js';
+import { forecastTools } from '@costgoblin/plugins/forecast/mcp';
+import { budgetsTools } from '@costgoblin/plugins/budgets/mcp';
 import { trendsTools } from '@costgoblin/plugins/trends/mcp';
 import { tagsTools } from '@costgoblin/plugins/tags/mcp';
 import { explorerTools } from '@costgoblin/plugins/explorer/mcp';

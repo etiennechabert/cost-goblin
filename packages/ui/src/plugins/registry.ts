@@ -1,6 +1,6 @@
 import { createElement, Fragment, type ReactNode } from 'react';
 import { baselinesPage } from '@costgoblin/plugins/baselines/ui';
-import { budgetsPage } from './budgets/page.js';
+import { budgetsPage } from '@costgoblin/plugins/budgets/ui';
 import { commitmentsPage } from '@costgoblin/plugins/commitments/ui';
 import { digestPage } from '@costgoblin/plugins/digest/ui';
 import { explorerPage } from '@costgoblin/plugins/explorer/ui';

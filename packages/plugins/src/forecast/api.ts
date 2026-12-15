@@ -1,5 +1,7 @@
-import type { ForecastParams, ForecastResult } from '../forecast/compute-forecast.js';
-import type { ChannelMap } from './channel-map.js';
+// The Forecast plugin's contract with the renderer. Pure data and types: the
+// sandboxed preload bundles this file through `@costgoblin/core/api`.
+import type { ForecastParams, ForecastResult } from '@costgoblin/core';
+import type { ChannelMap } from '@costgoblin/core/api';
 
 /** The forecast plugin: where a period's spend will end. */
 export interface ForecastApi {

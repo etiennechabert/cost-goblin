@@ -61,7 +61,6 @@ export { widgetFlex } from './widgets/widget.js';
 export type { WidgetCommonProps, WidgetComponent } from './widgets/widget.js';
 
 export { CostScopeLoadError } from './components/cost-scope-load-error.js';
-export { Budgets } from './views/budgets.js';
 export { EntityDetail } from './views/entity-detail.js';
 export { DataManagement } from './views/data-management.js';
 export { DimensionsView } from './views/dimensions.js';

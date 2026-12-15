@@ -1,7 +1,7 @@
 import type { WidgetSpecOf } from '@costgoblin/core/browser';
-import { amountLabel } from '../../components/format.js';
-import { BurndownWidget } from '../../widgets/burndown-widget.js';
-import { untitled, type WidgetDefinition, type WidgetFieldsProps } from '../../widgets/widget-definition.js';
+import { BurndownWidget } from './burndown-widget.js';
+import { amountLabel, untitled } from '@costgoblin/ui/plugin-kit';
+import type { WidgetDefinition, WidgetFieldsProps } from '@costgoblin/ui/plugin-kit';
 
 function BurndownFields({ widget, onChange }: WidgetFieldsProps<WidgetSpecOf<'burndown'>>) {
   return (

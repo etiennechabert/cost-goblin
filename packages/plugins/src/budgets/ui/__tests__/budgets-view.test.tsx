@@ -3,13 +3,9 @@ import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { asDimensionId, asDollars, asTagValue } from '@costgoblin/core/browser';
 import type { Budget, BudgetMonthStatus, BudgetsConfig, BudgetStatusParams, BudgetStatusResult, DailyCostsParams } from '@costgoblin/core/browser';
-import { parseMonthlyAmount } from '../components/budget-editor.js';
-import { CostApiProvider } from '../hooks/use-cost-api.js';
-import { Budgets } from '../views/budgets.js';
-import { findBurndownSubtitle } from './helpers/burndown.js';
-import { FlatDailyApi } from './helpers/flat-daily-api.js';
-import { pinDate } from './helpers/pin-date.js';
-import { setReducedMotion } from './setup.js';
+import { parseMonthlyAmount } from '../budget-editor.js';
+import { Budgets } from '../budgets.js';
+import { CostApiProvider, FlatDailyApi, findBurndownSubtitle, pinDate, setReducedMotion } from '@costgoblin/ui/testing';
 
 // Hold the coin-rain loader still (see packages/plugins/src/baselines/ui/__tests__/baselines-view.test.tsx).
 beforeEach(() => {

@@ -4,7 +4,7 @@ import type { PageShellProps } from '../plugins/page.js';
 import { ANALYSIS_PAGES, analysisPage, isPageId } from '../plugins/registry.js';
 import type { PageId } from '../plugins/registry.js';
 import { Baselines } from '@costgoblin/plugins/baselines/ui';
-import { Budgets } from '../views/budgets.js';
+import { Budgets } from '@costgoblin/plugins/budgets/ui';
 import { Commitments } from '@costgoblin/plugins/commitments/ui';
 import { CostTrends } from '@costgoblin/plugins/trends/ui';
 import { ExplorerView } from '@costgoblin/plugins/explorer/ui';

@@ -1,10 +1,8 @@
 import { asDateString, computeBudgetStatuses, daysBefore, freshnessCutoff, logger, monthRange } from '@costgoblin/core';
 import type { Budget, BudgetMonthStatus, BudgetStanding } from '@costgoblin/core';
-import type { McpContext } from '../context.js';
-import { redactHome } from '../formatters/neutralize.js';
-import type { Cell, Column, StructuredResult, Table } from '../formatters/result.js';
-import { readDailyTotals } from './get-spend-forecast.js';
-import { computeDataCoverage, resolveFormat, structuredToolResult } from './tool-helpers.js';
+import { readDailyTotals } from '@costgoblin/plugins/forecast/mcp';
+import { computeDataCoverage, redactHome, resolveFormat, structuredToolResult } from '@costgoblin/mcp/plugin-kit';
+import type { Cell, Column, McpContext, StructuredResult, Table } from '@costgoblin/mcp/plugin-kit';
 
 const STANDING_LABELS: Readonly<Record<BudgetStanding, string>> = {
   'under': 'Within budget',

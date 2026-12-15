@@ -91,7 +91,8 @@ costgoblin/
         commitments/     # api.ts, ui/, main/
         ai-assistant/    # api.ts, ui/, mcp/ (the server and its toggle stay in desktop)
         dashboards/      # api.ts, ui/, main/ (widget specs stay in core, the widget contract in ui)
-        (Forecast and Budgets move here next)
+        forecast/        # api.ts, ui/, main/, mcp/ (the forecast maths stay in core)
+        budgets/         # api.ts, ui/, main/, mcp/ (uses Forecast's widget and daily totals)
     web-backend/         # (Maybe Later) Express/Fastify server — imports @costgoblin/core
 ```
 
@@ -99,7 +100,7 @@ costgoblin/
 
 The frontend codes against an abstract `CostApi` interface. The desktop app implements it via Electron IPC. A future web mode would implement it via HTTP.
 
-`CostApi` is assembled from one slice per plugin (`BudgetsApi`, `DigestApi`, `QueryApi`, …) in `packages/core/src/api/`, or in the plugin's own `api.ts` once it lives in `packages/plugins` (`TagsApi`). Each slice file also holds the plugin's channel map: the IPC channel and argument count of every method, from which the preload builds the bridge. The sketch below lists the main methods.
+`CostApi` is assembled from one slice per plugin, in the plugin's own `api.ts` (`BudgetsApi`, `DigestApi`, `TagsApi`, …), and one per feature of the app itself (`QueryApi`, `SyncApi`, …) in `packages/core/src/api/`. Each slice file also holds the plugin's channel map: the IPC channel and argument count of every method, from which the preload builds the bridge. The sketch below lists the main methods.
 
 ```typescript
 interface CostApi {
@@ -1387,7 +1388,7 @@ When the configured tag is missing on a row and a `fallbackTag` is set, the quer
 ### Electron IPC Bridge
 
 ```typescript
-// packages/core/src/api/budgets.ts
+// packages/plugins/src/budgets/api.ts
 export const budgetsChannels = {
   getBudgets: { channel: 'budgets:get', args: 0 },
   // ...

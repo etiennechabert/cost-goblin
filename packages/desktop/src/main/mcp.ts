@@ -5,7 +5,7 @@ import { createMcpHttpServer } from '@costgoblin/mcp';
 import type { McpContext, McpHttpServer } from '@costgoblin/mcp';
 import { createDuckDBClient } from './duckdb-client.js';
 import type { DuckDBClient } from './duckdb-client.js';
-import { readBudgets } from './handlers/budgets.js';
+import { readBudgets } from '@costgoblin/plugins/budgets/main';
 import { readPluginStatuses } from './handlers/plugin-statuses.js';
 import type { AppContext } from './handlers/context.js';
 import { prepareMcpSandbox, sandboxedQueryFns } from './mcp-sandbox.js';

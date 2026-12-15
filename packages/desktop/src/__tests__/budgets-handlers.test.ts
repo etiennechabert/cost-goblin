@@ -2,8 +2,9 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { registerBudgetsHandlers } from '../main/handlers/budgets.js';
+import { registerBudgetsHandlers } from '@costgoblin/plugins/budgets/main';
 import { registerQueryHandlers } from '../main/handlers/query.js';
+import { registerForecastHandlers } from '@costgoblin/plugins/forecast/main';
 import { at, createHarness, FEBRUARY_READABLE_NOW_MS, list, num, queryStatements, str, type Harness, type HarnessOptions } from './helpers/ipc-harness.js';
 
 /** The budgets channels end to end: budgets.yaml in the workspace's config
@@ -25,6 +26,7 @@ afterEach(async () => {
 async function budgetsApp(options: HarnessOptions = { data: 'none' }): Promise<Harness> {
   const h = await createHarness(options);
   registerQueryHandlers(h.app);
+  registerForecastHandlers(h.app);
   registerBudgetsHandlers(h.app);
   harnesses.push(h);
   return h;
