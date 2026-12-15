@@ -22,7 +22,6 @@ function statusLine(status: PluginStatus): string | null {
     case 'on': return status.locked ? 'Always on.' : null;
     case 'off': return null;
     case 'unavailable': return status.reason;
-    case 'blocked': return `Needs ${PLUGINS[status.by].label}, which is off. Turn it on to use this plugin.`;
   }
 }
 
@@ -108,7 +107,7 @@ export function PluginsView() {
             const plugin = PLUGINS[id];
             const status = state.statuses[id];
             const line = statusLine(status);
-            const checked = status.status === 'on' || status.status === 'blocked';
+            const checked = status.status === 'on';
             const locked = (status.status === 'on' && status.locked) || status.status === 'unavailable';
             return (
               <li key={id} className="flex items-start justify-between gap-4 px-5 py-4">

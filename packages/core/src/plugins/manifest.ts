@@ -4,9 +4,9 @@ import type { Requirement } from '../sources/capabilities.js';
 import type { PluginId } from './ids.js';
 
 /** A plugin, declared once: what the Settings tab shows of it, what it needs
- *  from the workspace's billing source and from other plugins, and whether
- *  the user can turn it off. Its parts (a page, widgets, MCP tools) name it
- *  by `id` in their own registries. */
+ *  from the workspace's billing source, and whether the user can turn it off.
+ *  Its parts (a page, widgets, MCP tools) name it by `id` in their own
+ *  registries. */
 export interface PluginManifest<Id extends PluginId = PluginId> {
   readonly id: Id;
   readonly label: string;
@@ -15,8 +15,6 @@ export interface PluginManifest<Id extends PluginId = PluginId> {
   /** What it needs from the source. A workspace whose source doesn't provide
    *  it can't turn the plugin on, whatever plugins.yaml says. */
   readonly requires?: Requirement;
-  /** Plugins it reads from. It is off while any of them is. */
-  readonly dependsOn?: readonly PluginId[];
   /** On in every workspace: the user can't turn it off. */
   readonly alwaysOn?: true;
   /** Its state in a workspace whose plugins.yaml doesn't name it. */

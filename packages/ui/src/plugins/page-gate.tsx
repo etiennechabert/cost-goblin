@@ -14,7 +14,7 @@ export function PageGate<S>({ page, host }: Readonly<{ page: PageDefinition<stri
   // The nav offers no page whose plugin is off, but a link can still name one
   // (a notification from before it was turned off).
   if (plugin.status === 'off') {
-    return <SourceUnavailablePanel title={page.label} heading="This plugin is off" reason={pluginOffReason(page.plugin, plugin.blockedBy)} />;
+    return <SourceUnavailablePanel title={page.label} heading="This plugin is off" reason={pluginOffReason(page.plugin)} />;
   }
   if (plugin.status === 'unmet') return <SourceUnavailablePanel title={page.label} reason={plugin.reason} />;
   if (plugin.status === 'loading' || check.status === 'loading') return <div className="p-6"><CoinRainLoader height={420} count={10} /></div>;

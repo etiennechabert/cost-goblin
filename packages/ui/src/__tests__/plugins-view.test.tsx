@@ -7,7 +7,6 @@ import { MOCK_GCP_PROVIDER, MOCK_MIXED_PROVIDER_CONFIG, MockCostApi } from '../_
 import { useShownAnalysisPages } from '../plugins/registry.js';
 import { WorkspaceCapabilitiesProvider } from '../plugins/capabilities.js';
 import { PluginsView } from '../views/plugins.js';
-import { BUDGETS_NEEDS_DIGEST } from './helpers/plugin-registry.js';
 
 afterEach(() => {
   cleanup();
@@ -110,18 +109,6 @@ describe('Settings › Plugins', () => {
     // once that read lands, with the switch rather than what it read.
     await waitFor(() => { expect(screen.getByTestId('nav').textContent).not.toContain('trends'); });
     expect(screen.getByTestId('nav').textContent).toContain('digest');
-  });
-
-  it('shows a plugin whose dependency is off as blocked, and turning the dependency on unblocks it', async () => {
-    const api = new MockCostApi();
-    api.pluginRegistry = BUDGETS_NEEDS_DIGEST;
-    api.pluginChoices = { digest: false };
-    const user = userEvent.setup();
-    renderView(api);
-    expect(await screen.findByText('Needs Digest, which is off. Turn it on to use this plugin.')).toBeDefined();
-    await user.click(pluginSwitch('Digest'));
-    await waitFor(() => { expect(screen.queryByText(/Needs Digest/)).toBeNull(); });
-    expect(pluginSwitch('Budgets').getAttribute('aria-checked')).toBe('true');
   });
 
   it('greys out what the source cannot serve, with the reason', async () => {
