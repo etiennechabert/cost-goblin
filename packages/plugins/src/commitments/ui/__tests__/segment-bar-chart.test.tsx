@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SegmentBarChart } from '../components/segment-bar-chart.js';
-import type { SegmentBar, SegmentSeries } from '../components/segment-bar-chart.js';
+import { SegmentBarChart } from '../segment-bar-chart.js';
+import type { SegmentBar, SegmentSeries } from '../segment-bar-chart.js';
 
 const SERIES: readonly SegmentSeries[] = [
   { key: 'used', label: 'Used', color: 'green' },

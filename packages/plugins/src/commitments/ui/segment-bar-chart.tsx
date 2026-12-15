@@ -1,7 +1,6 @@
 import { memo, useState } from 'react';
 import type { Granularity } from '@costgoblin/core/browser';
-import { formatBucketKey } from '../lib/drag-select.js';
-import { formatDollars } from './format.js';
+import { formatBucketKey, formatDollars } from '@costgoblin/ui/plugin-kit';
 
 /** One series of a SegmentBarChart: a fixed part of every bar, in a color the
  *  host picks for what the part means (stacked bottom-up in the order given).

@@ -40,5 +40,3 @@ export { useSeriesColors } from './hooks/use-palette.js';
 export { filtersEmptyGroup } from './lib/agg-column.js';
 export type { SeriesColors } from './lib/palette.js';
 export { FilterBar } from './components/filter-bar.js';
-export { SegmentBarChart } from './components/segment-bar-chart.js';
-export type { SegmentBar, SegmentSeries } from './components/segment-bar-chart.js';

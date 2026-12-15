@@ -28,8 +28,10 @@ import {
   workspaceCapabilities,
 } from '@costgoblin/core/browser';
 import type { SortingState } from '@tanstack/react-table';
-import { CoinRainLoader, DataTable, DateRangePicker, DimensionSelector, EMPTY_VALUE_LABEL, FilterBar, SegmentBarChart, daysAgo, fillRangeBuckets, filtersEmptyGroup, formatDate, formatDollars, formatShare, getDimensionId, switchGranularity, useCostApi, useHourlyRetentionDays, useQuery, useSeriesColors, useViewDateRange } from '@costgoblin/ui/plugin-kit';
-import type { Granularity, SegmentBar, SegmentSeries, SeriesColors, TableColumn } from '@costgoblin/ui/plugin-kit';
+import { CoinRainLoader, DataTable, DateRangePicker, DimensionSelector, EMPTY_VALUE_LABEL, FilterBar, daysAgo, fillRangeBuckets, filtersEmptyGroup, formatDate, formatDollars, formatShare, getDimensionId, switchGranularity, useCostApi, useHourlyRetentionDays, useQuery, useSeriesColors, useViewDateRange } from '@costgoblin/ui/plugin-kit';
+import type { Granularity, SeriesColors, TableColumn } from '@costgoblin/ui/plugin-kit';
+import { SegmentBarChart } from './segment-bar-chart.js';
+import type { SegmentBar, SegmentSeries } from './segment-bar-chart.js';
 
 const NO_RATE = '—';
 

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, KeyRound, RefreshCw, Sparkles } from 'lucide-react';
 import { useCostApi } from '@costgoblin/ui/plugin-kit';
 
-
 const MCP_PORT = 19532;
 const MCP_URL = `http://localhost:${String(MCP_PORT)}/mcp`;
 const TOKEN_MASK = '•'.repeat(28);
