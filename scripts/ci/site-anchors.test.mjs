@@ -300,12 +300,22 @@ describe('costgoblin.com plugin grid previews a card', () => {
     expect(activeShots(document)).toEqual([cards[0]]);
   });
 
-  it('shows the preview of the card under the pointer, or with the keyboard focus', () => {
+  it('shows the preview of the card the pointer rests on, or with the keyboard focus', async () => {
     const { window, document } = loadPage();
-    document.querySelector('.pgrid-card[data-preview="trends"]').dispatchEvent(new window.MouseEvent('mouseenter'));
+    const pause = () => new Promise((resolve) => window.setTimeout(resolve, 200));
+    const card = (id) => document.querySelector(`.pgrid-card[data-preview="${id}"]`);
+    card('trends').dispatchEvent(new window.MouseEvent('mouseenter'));
+    await pause();
     expect(activeShots(document)).toEqual(['trends']);
     expect(activeCards(document)).toEqual(['trends']);
-    document.querySelector('.pgrid-card[data-preview="sources"]').focus();
+
+    // Crossing a card on the way to the preview leaves the preview alone.
+    card('digest').dispatchEvent(new window.MouseEvent('mouseenter'));
+    card('digest').dispatchEvent(new window.MouseEvent('mouseleave'));
+    await pause();
+    expect(activeShots(document)).toEqual(['trends']);
+
+    card('sources').focus();
     expect(activeShots(document)).toEqual(['sources']);
   });
 

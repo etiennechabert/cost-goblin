@@ -327,7 +327,6 @@ a:focus-visible { outline: 1px solid var(--emerald); outline-offset: 3px; border
   .nav-links { gap: 14px; }
   .nav-links a { font-size: 12px; }
   .nav-links a[href="/#why"],
-  .nav-links a[href="/#showcase"],
   .nav-links a[href="/plugins/"],
   .nav-links a[href="/#roadmap"] { display: none; }
 }

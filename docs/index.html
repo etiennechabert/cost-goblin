@@ -67,7 +67,7 @@
       overflow-x: hidden;
     }
 
-    /* Anchor targets (sections, feature tabs, #updates) land below the fixed
+    /* Anchor targets (sections, plugin cards, #updates) land below the fixed
        nav. Inside a setup guide the modal covers the nav, so a step only needs
        a little room above it. */
     [id] { scroll-margin-top: 72px; }
@@ -80,7 +80,7 @@
       line-height: 1.6;
       /* clip, not hidden: with html's overflow-x set too, hidden makes the
          body a scroll container that never scrolls, and position: sticky
-         (the plugins section's left column) then never sticks. */
+         (the plugin grid's preview, beside the cards) then never sticks. */
       overflow-x: hidden;
       overflow-x: clip;
       width: 100%;
@@ -2210,7 +2210,7 @@
             <span class="pgrid-chips"><span class="pgrid-chip">Off by default</span></span>
           </a>
           <div class="pgrid-group-label">Built in</div>
-          <a class="pgrid-card" href="#get-started-aws-connect" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
+          <a class="pgrid-card" href="#get-started" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
             <span class="pgrid-name">Dimensions</span>
             <span class="pgrid-headline">Messy tags become clean dimensions, at query time</span>
             <img class="pgrid-thumb" src="/screenshots/dimensions.png" alt="" width="1440" height="900" loading="lazy">
@@ -2318,10 +2318,10 @@
           <figcaption><strong>AI assistant.</strong> The AI assistant plugin runs a Model Context Protocol server on your machine, so an assistant such as Claude can answer questions about your bill from the same local data the app shows. It is off until you turn it on, workspace by workspace. <a href="/plugins/ai-assistant/">Read more</a></figcaption>
         </figure>
         <figure class="pgrid-shot" data-preview="dimensions">
-          <a class="pgrid-frame" href="#get-started-aws-connect" tabindex="-1" aria-hidden="true">
+          <a class="pgrid-frame" href="#get-started" tabindex="-1" aria-hidden="true">
             <img src="/screenshots/dimensions.png" alt="CostGoblin dimensions configuration showing built-in and custom tag dimensions with drag-to-reorder" width="1440" height="900" loading="lazy">
           </a>
-          <figcaption><strong>Dimensions.</strong> Rename, alias, group and fall back across any tag key, so <code>prod</code>, <code>Prod</code> and <code>production</code> become one value. Every change applies at once, in every view, with no re-processing. <a href="#get-started-aws-connect">How to set it up</a></figcaption>
+          <figcaption><strong>Dimensions.</strong> Rename, alias, group and fall back across any tag key, so <code>prod</code>, <code>Prod</code> and <code>production</code> become one value. Every change applies at once, in every view, with no re-processing. <a href="#get-started">How to set it up</a></figcaption>
         </figure>
         <figure class="pgrid-shot" data-preview="sources">
           <a class="pgrid-frame" href="#get-started" tabindex="-1" aria-hidden="true">
@@ -3044,9 +3044,21 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
         for (const shot of shots) shot.classList.toggle('is-active', shot.dataset.preview === id);
       }
 
+      // The pointer takes a moment on a card before its preview shows: on its
+      // way from a card in the left column to the preview, it crosses the card
+      // beside it, which would otherwise take the preview over.
+      const HOVER_DELAY = 120;
+      let hoverTimer = null;
       for (const card of cards) {
-        card.addEventListener('mouseenter', () => show(card.dataset.preview));
-        card.addEventListener('focus', () => show(card.dataset.preview));
+        card.addEventListener('mouseenter', () => {
+          clearTimeout(hoverTimer);
+          hoverTimer = setTimeout(() => show(card.dataset.preview), HOVER_DELAY);
+        });
+        card.addEventListener('mouseleave', () => clearTimeout(hoverTimer));
+        card.addEventListener('focus', () => {
+          clearTimeout(hoverTimer);
+          show(card.dataset.preview);
+        });
       }
 
       return {

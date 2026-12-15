@@ -285,14 +285,14 @@ export const PLUGIN_PAGES = {
 
 /** What the home page's grid shows beside the plugins: parts of CostGoblin
  *  that every workspace has, so they aren't plugins and have no page. Each
- *  links to the setup step that covers it. */
+ *  links to the setup section. */
 export const BUILT_IN = [
   {
     id: 'dimensions',
     label: 'Dimensions',
     headline: 'Messy tags become clean dimensions, at query time',
     blurb: 'Rename, alias, group and fall back across any tag key, so <code>prod</code>, <code>Prod</code> and <code>production</code> become one value. Every change applies at once, in every view, with no re-processing.',
-    href: '#get-started-aws-connect',
+    href: '#get-started',
     anchors: ['feature-dimensions'],
     shot: { src: 'dimensions.png', alt: 'CostGoblin dimensions configuration showing built-in and custom tag dimensions with drag-to-reorder', width: 1440, height: 900 },
   },

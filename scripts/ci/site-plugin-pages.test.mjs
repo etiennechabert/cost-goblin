@@ -116,7 +116,11 @@ describe('costgoblin.com plugin pages', () => {
         .join('\n');
       // Every tool, both ways: a tool a plugin adds later belongs on its page,
       // and in the AI assistant page's list of the other plugins' tools.
-      const registered = [...sources.matchAll(/defineTool\(\{\s*name: '([a-z_]+)'/g)].map((m) => m[1]).sort();
+      const registered = [...sources.matchAll(/defineTool\(\{\s*name: '([a-z0-9_]+)'/g)].map((m) => m[1]).sort();
+      // Every call read: one the pattern misses (a name with other characters,
+      // a definition that doesn't open on its name) would be missing from both
+      // sides of the comparison below, and from the page, without a failure.
+      expect(registered.length, `${id}: a defineTool call whose name this test can't read`).toBe(sources.match(/\bdefineTool\(/g)?.length ?? 0);
       expect([...page.tools].sort(), `${id}'s tools`).toEqual(registered);
       expect(page.related.length, id).toBeGreaterThan(0);
       for (const other of page.related) {
@@ -145,10 +149,12 @@ describe('costgoblin.com plugin pages', () => {
     // Run `npx tsx scripts/build/site/plugin-pages.mjs` when this fails.
     expect(homeWithGrid(index)).toBe(index);
     const grid = homepage.querySelector('.pgrid');
-    for (const el of grid.querySelectorAll('a[href], img[src]')) {
-      const href = el.getAttribute('href') ?? el.getAttribute('src');
-      const ok = href.startsWith('#') ? homepage.getElementById(href.slice(1)) !== null : resolves(href);
-      expect(ok, href).toBe(true);
-    }
+    // In-page anchors (#get-started) are site-anchors.test.mjs's: it checks
+    // every one on the home page.
+    const links = [...grid.querySelectorAll('a[href], img[src]')]
+      .map((el) => el.getAttribute('href') ?? el.getAttribute('src'))
+      .filter((href) => !href.startsWith('#'));
+    expect(links.length).toBeGreaterThan(0);
+    for (const href of links) expect(resolves(href), href).toBe(true);
   });
 });

@@ -14,7 +14,7 @@
 // committed files differ, so run this after changing the manifest, a source's
 // capabilities or the content file.
 
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_IDS, PLUGINS, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../../../packages/core/src/browser.ts';
@@ -256,7 +256,9 @@ ${page.tools.map((tool) => `          <li><code>${tool}</code></li>`).join('\n')
 
   const settingsLines = [];
   if (plugin.alwaysOn === true) settingsLines.push(`${text(plugin.label)} is the home page, so it is always on.`);
-  else if (plugin.defaultOn) settingsLines.push(`${text(plugin.label)} is on in a new workspace. Switch it off in <strong>Settings &rsaquo; Plugins</strong> and its page, widgets and AI tools leave the app, and it does no work after a sync. Nothing is deleted: switch it back on and it is all there.`);
+  // Not every plugin has a page, widgets and AI tools (Forecast has no page,
+  // Digest no tools), so this names none of them.
+  else if (plugin.defaultOn) settingsLines.push(`${text(plugin.label)} is on in a new workspace. Switch it off in <strong>Settings &rsaquo; Plugins</strong> and what it adds to the app leaves with it, and it does no work after a sync. Nothing is deleted: switch it back on and it is all there.`);
   else settingsLines.push(`${text(plugin.label)} is off until you switch it on in <strong>Settings &rsaquo; Plugins</strong>, workspace by workspace.`);
   for (const dep of plugin.dependsOn ?? []) {
     settingsLines.push(`It needs <a href="${pagePath(dep)}">${text(PLUGINS[dep].label)}</a>: switching it on switches ${text(PLUGINS[dep].label)} on too.`);
@@ -336,6 +338,7 @@ function sourceLimit(plugin) {
   const missing = support.filter((s) => s.reason !== null).map((s) => SOURCE_NAMES[s.type]);
   if (missing.length === 0) return null;
   const fed = support.filter((s) => s.reason === null).map((s) => SOURCE_NAMES[s.type]);
+  if (fed.length === 0) throw new Error(`No billing source can feed the plugin '${plugin.id}': its card would say nothing true`);
   return missing.length === 1 ? `Not on ${missing[0]}` : `${fed.join(' and ')} only`;
 }
 
@@ -350,7 +353,13 @@ function assistantTerminal() {
     ['get_budgets', 'Budgets against the forecast'],
     ['run_sql', 'Ad-hoc SQL with a ready-made costs table'],
   ];
-  const total = PLUGIN_IDS.reduce((sum, id) => sum + PLUGIN_PAGES[id].tools.length, 0);
+  const all = PLUGIN_IDS.flatMap((id) => PLUGIN_PAGES[id].tools);
+  // A renamed or retired tool would otherwise stay on the home page, under a
+  // count of "more tools" that no longer adds up.
+  for (const [tool] of shown) {
+    if (!all.includes(tool)) throw new Error(`The AI assistant's preview names '${tool}', which no plugin page lists: update assistantTerminal()`);
+  }
+  const total = all.length;
   return `<div class="showcase-terminal">
               <div class="terminal-bar">
                 <span class="terminal-dot red"></span>
@@ -493,16 +502,36 @@ export function renderPluginPages() {
   return pages;
 }
 
-// Compared as real paths: Node resolves the symlinks in the module's URL but
-// not in argv[1], so a checkout reached through a symlink would skip this.
-if (process.argv[1] !== undefined && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
+/** Whether this file is the script node was asked to run. Compared as real
+ *  paths: Node resolves the symlinks in the module's URL but not in argv[1],
+ *  so a checkout reached through a symlink would skip the write. An argv[1]
+ *  that names no file (a REPL, `node -`) is not this script, and must not
+ *  make importing it throw. */
+function isMain() {
+  const entry = process.argv[1];
+  if (entry === undefined || !existsSync(entry)) return false;
+  return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(entry);
+}
+
+if (isMain()) {
   const docs = fileURLToPath(new URL('../../../docs/', import.meta.url));
-  for (const [file, html] of renderPluginPages()) {
+  const rendered = renderPluginPages();
+  // Rendered before anything is written, so a page that fails to render (a
+  // lost marker in docs/index.html) leaves the site as it was.
+  const home = join(docs, 'index.html');
+  const homeHtml = homeWithGrid(readFileSync(home, 'utf-8'));
+  // docs/plugins holds nothing but these pages (the test checks it), so the
+  // page of a plugin that left the manifest goes with it.
+  const pluginsDir = join(docs, 'plugins');
+  const kept = new Set([...rendered.keys()].map((file) => file.split('/')[1]));
+  for (const entry of existsSync(pluginsDir) ? readdirSync(pluginsDir, { withFileTypes: true }) : []) {
+    if (entry.isDirectory() && !entry.name.startsWith('.') && !kept.has(entry.name)) rmSync(join(pluginsDir, entry.name), { recursive: true });
+  }
+  for (const [file, html] of rendered) {
     const target = join(docs, file);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, html);
   }
-  const home = join(docs, 'index.html');
-  writeFileSync(home, homeWithGrid(readFileSync(home, 'utf-8')));
+  writeFileSync(home, homeHtml);
   process.stdout.write(`Wrote ${PLUGIN_IDS.length + 1} plugin pages to docs/plugins/, and the plugin grid of docs/index.html\n`);
 }

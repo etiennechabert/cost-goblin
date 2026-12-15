@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 
@@ -18,7 +18,16 @@ function readCollapsed(relativePath: string): string {
   return readFileSync(join(repoRoot, relativePath), 'utf-8').replaceAll(/\s+/g, ' ');
 }
 
-const DOCS = ['README.md', 'SPEC.md', 'scripts/gcp-focus-exporter/README.md', 'docs/index.html'];
+/** costgoblin.com's plugin pages: the index, and one folder per plugin. */
+function pluginPages(): string[] {
+  const dir = join('docs', 'plugins');
+  const folders = readdirSync(join(repoRoot, dir), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => join(dir, entry.name, 'index.html'));
+  return [join(dir, 'index.html'), ...folders];
+}
+
+const DOCS = ['README.md', 'SPEC.md', 'scripts/gcp-focus-exporter/README.md', 'docs/index.html', ...pluginPages()];
 
 const FORBIDDEN: readonly { readonly label: string; readonly pattern: RegExp }[] = [
   { label: 'claims no credential can reach BigQuery', pattern: /(never holds|holds no) credentials? that can reach/i },
