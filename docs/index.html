@@ -613,37 +613,7 @@
     }
     .stack-divider { color: var(--text-muted); }
 
-    /* --- SHOWCASE --- */
-    .showcase {
-      padding: 100px 24px;
-      border-top: 1px solid var(--border);
-    }
-
-    .showcase-header {
-      max-width: 720px;
-      margin: 0 0 72px;
-      text-align: left;
-      opacity: 0;
-      transform: translateY(12px);
-      transition: all 0.6s ease;
-    }
-    .showcase-header.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
-    .showcase-header .section-label { margin-bottom: 12px; }
-    .showcase-header .section-title {
-      margin: 0 0 20px;
-      max-width: 640px;
-    }
-    .showcase-intro {
-      font-size: 16px;
-      line-height: 1.65;
-      color: var(--text-dim);
-      max-width: 560px;
-      margin: 0 auto;
-    }
-
+    /* --- PLUGINS: the "Plus" strip under the grid --- */
     .showcase-plus {
       margin-top: 80px;
       padding: 28px 32px;
@@ -698,240 +668,7 @@
       .showcase-plus-label { padding-right: 0; border-right: none; padding-bottom: 12px; border-bottom: 1px solid var(--border); width: 100%; }
     }
 
-    /* Gallery (tabs + stage) */
-    .showcase-gallery {
-      opacity: 0;
-      transform: translateY(16px);
-      transition: opacity 0.7s ease, transform 0.7s ease;
-    }
-    .showcase-gallery.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    .showcase-tabs {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 0;
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 56px;
-      position: relative;
-    }
-    .showcase-tab {
-      appearance: none;
-      background: transparent;
-      border: 0;
-      border-top: 2px solid transparent;
-      margin-top: -1px;
-      padding: 18px 14px;
-      text-align: left;
-      cursor: pointer;
-      color: var(--text-dim);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      font-family: var(--font-display);
-      transition: color 0.2s ease, background 0.25s ease, border-color 0.25s ease;
-      position: relative;
-    }
-    .showcase-tab + .showcase-tab {
-      border-left: 1px solid var(--border);
-    }
-    /* Twelve tabs in two rows of six: a row starts without a left border,
-       and the second row draws the line between the two. */
-    .showcase-tab:nth-child(6n + 1) {
-      border-left: 0;
-    }
-    .showcase-tab:nth-child(n + 7) {
-      margin-top: 0;
-      box-shadow: 0 -1px 0 var(--border);
-    }
-    .showcase-tab-num {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.12em;
-      color: var(--text-muted);
-      transition: color 0.2s ease;
-    }
-    .showcase-tab-label {
-      font-size: 13.5px;
-      font-weight: 500;
-      letter-spacing: -0.005em;
-    }
-    .showcase-tab:hover {
-      color: var(--text);
-      background: rgba(16, 185, 129, 0.035);
-    }
-    .showcase-tab:hover .showcase-tab-num {
-      color: var(--text-dim);
-    }
-    .showcase-tab.is-active {
-      color: var(--emerald);
-      border-top-color: var(--emerald);
-      background: linear-gradient(180deg, var(--emerald-glow), transparent 75%);
-    }
-    .showcase-tab.is-active::after {
-      content: '';
-      position: absolute;
-      top: -2px;
-      left: 0;
-      right: 0;
-      height: 2px;
-      background: var(--emerald);
-      box-shadow: 0 0 12px var(--emerald-glow-strong);
-    }
-    .showcase-tab.is-active .showcase-tab-num {
-      color: var(--emerald);
-    }
-    .showcase-tab:focus-visible {
-      outline: none;
-      background: rgba(16, 185, 129, 0.08);
-    }
-
-    .tab-star {
-      color: var(--emerald);
-      font-size: 9px;
-      margin-left: 4px;
-      vertical-align: 2px;
-      filter: drop-shadow(0 0 4px var(--emerald-glow-strong));
-    }
-
-    .showcase-stage {
-      position: relative;
-    }
-
-    /* Slide-level emphasis */
-    .slide-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      align-self: flex-start;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      color: var(--emerald);
-      padding: 4px 10px;
-      border: 1px solid var(--emerald-dim);
-      border-radius: 999px;
-      background: var(--emerald-glow);
-      margin-bottom: 6px;
-    }
-    .slide-badge::before {
-      content: '★';
-      font-size: 10px;
-      filter: drop-shadow(0 0 4px var(--emerald-glow-strong));
-    }
-    .slide-badge--new::before {
-      content: none;
-    }
-
-    .emerald-em {
-      color: var(--emerald);
-      position: relative;
-      white-space: nowrap;
-    }
-    .emerald-em::after {
-      content: '';
-      position: absolute;
-      left: 0; right: 0; bottom: 1px;
-      height: 6px;
-      background: var(--emerald-glow);
-      z-index: -1;
-      border-radius: 3px;
-    }
-
-    .showcase-text code {
-      font-family: var(--font-mono);
-      font-size: 0.86em;
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: rgba(16, 185, 129, 0.08);
-      border: 1px solid rgba(16, 185, 129, 0.18);
-      color: var(--emerald);
-    }
-    .showcase-text strong {
-      color: var(--text);
-      font-weight: 600;
-    }
-
-    .showcase-slide {
-      display: none;
-      grid-template-columns: 1fr 1.2fr;
-      gap: 56px;
-      align-items: center;
-    }
-    .showcase-slide.is-active {
-      display: grid;
-      animation: slideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    @keyframes slideIn {
-      from { opacity: 0; transform: translateY(8px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-
-    .showcase-text {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .showcase-text .section-label {
-      margin-bottom: 0;
-    }
-
-    .showcase-text h3 {
-      font-size: clamp(24px, 3vw, 32px);
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      line-height: 1.2;
-    }
-
-    .showcase-text p {
-      font-size: 15px;
-      color: var(--text-dim);
-      line-height: 1.7;
-      max-width: 380px;
-    }
-    .showcase-text p.showcase-more {
-      font-size: 13.5px;
-      color: var(--text-muted);
-    }
-    .showcase-more a {
-      color: var(--emerald);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-      cursor: zoom-in;
-    }
-
-    .showcase-img {
-      position: relative;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      box-shadow:
-        0 4px 20px rgba(0, 0, 0, 0.3),
-        0 16px 56px rgba(0, 0, 0, 0.4);
-      transition: all 0.5s ease;
-    }
-
-    .showcase-img:hover {
-      border-color: rgba(16, 185, 129, 0.2);
-      box-shadow:
-        0 4px 20px rgba(0, 0, 0, 0.3),
-        0 16px 56px rgba(0, 0, 0, 0.4),
-        0 0 48px rgba(16, 185, 129, 0.06);
-      transform: scale(1.01);
-    }
-
-    .showcase-img img {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-
-    /* --- TERMINAL MOCK (MCP showcase) --- */
+    /* --- TERMINAL MOCK (the AI assistant's preview in the plugin grid) --- */
     .showcase-terminal {
       border-radius: 12px;
       overflow: hidden;
@@ -1087,11 +824,11 @@
     }
 
     /* --- PLUGINS ---
-       The app's Settings › Plugins, drawn in the site's own style: pick a
-       billing source and the plugins it can't feed grey out with the reason
-       the app gives; flip a switch and its dependants follow. The rows mirror
-       packages/core/src/plugins/manifest.ts, and the reasons the requirements
-       in packages/core/src/commitments/ and savings/. */
+       What CostGoblin does, as its plugins: a grid of cards, one per plugin of
+       the app's manifest and one per built-in part, which
+       scripts/build/site/plugin-pages.mjs writes between the plugin-grid
+       markers. Hovering or focusing a card shows its preview beside the grid;
+       on a narrow screen each card shows its own screenshot instead. */
     .plugins {
       padding: 100px 24px;
       border-top: 1px solid var(--border);
@@ -1114,175 +851,132 @@
       max-width: 600px;
     }
 
-    .plugins-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-      gap: 56px;
-      align-items: start;
-      opacity: 0;
-      transform: translateY(16px);
-      transition: all 0.6s ease;
-    }
-    .plugins-layout.visible { opacity: 1; transform: translateY(0); }
-
-    .plugins-points {
-      list-style: none;
-      display: grid;
-      gap: 28px;
-      position: sticky;
-      top: 100px;
-    }
-    .plugins-points h3 {
-      font-size: 17px;
-      font-weight: 600;
-      margin-bottom: 6px;
-    }
-    .plugins-points p {
-      font-size: 14.5px;
-      line-height: 1.65;
-      color: var(--text-dim);
-    }
-    .plugins-points a {
-      color: var(--emerald);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-    .plugins-points code {
-      font-family: var(--font-mono);
-      font-size: 12.5px;
-      color: var(--text);
-    }
-
-    .plugins-panel {
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      background: var(--bg-card);
-      overflow: hidden;
-      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(16, 185, 129, 0.04);
-    }
-    .plugins-panel-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-raised);
-    }
-    .plugins-panel-title {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--text-dim);
-    }
-    .plugins-source {
-      display: inline-flex;
-      gap: 2px;
-      padding: 3px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-    }
-    .plugins-source button {
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--text-muted);
-      background: none;
-      border: 0;
-      border-radius: 999px;
-      padding: 5px 12px;
-      cursor: pointer;
-      transition: color 0.15s ease, background 0.15s ease;
-    }
-    .plugins-source button:hover { color: var(--text); }
-    .plugins-source button[aria-pressed="true"] {
-      color: #04120c;
-      background: var(--emerald);
-    }
-    .plugins-source button:focus-visible,
-    .plugin-switch:focus-visible {
-      outline: 1px solid var(--emerald);
-      outline-offset: 2px;
-    }
-
-    .plugins-list { list-style: none; }
-    .plugin-row {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 12px 18px;
-    }
-    .plugin-row + .plugin-row { border-top: 1px solid var(--border); }
-    .plugin-name {
-      font-size: 14px;
-      font-weight: 500;
-      color: var(--text);
-    }
-    .plugin-desc {
-      font-size: 12.5px;
-      line-height: 1.5;
-      color: var(--text-dim);
-      margin-top: 1px;
-    }
-    .plugin-note {
-      font-size: 12px;
-      line-height: 1.5;
-      color: var(--text-muted);
-      margin-top: 3px;
-    }
-    .plugin-note:empty { display: none; }
-    .plugin-row.is-unavailable .plugin-name { color: var(--text-muted); }
-    .plugin-name a { color: inherit; text-decoration: none; }
-    .plugin-name a:hover { color: var(--emerald); text-decoration: underline; text-underline-offset: 3px; }
     .plugins-intro a {
       color: var(--emerald);
       text-decoration: underline;
       text-underline-offset: 3px;
     }
 
-    .plugin-switch {
+    .pgrid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+      gap: 36px;
+      align-items: start;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.6s ease, transform 0.6s ease;
+    }
+    .pgrid.visible { opacity: 1; transform: translateY(0); }
+
+    .pgrid-cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .pgrid-group-label {
+      grid-column: 1 / -1;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      margin: 20px 0 2px;
+    }
+    .pgrid-group-label:first-child { margin-top: 0; }
+
+    .pgrid-card {
       position: relative;
-      flex-shrink: 0;
-      width: 36px;
-      height: 20px;
-      margin-top: 2px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg-card);
+      color: var(--text);
+      text-decoration: none;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .pgrid-card:hover,
+    .pgrid-card.is-active {
+      border-color: var(--emerald-dim);
+      background: rgba(16, 185, 129, 0.05);
+    }
+    .pgrid-card:focus-visible { outline: 1px solid var(--emerald); outline-offset: 2px; }
+    .pgrid-card.is-active .pgrid-name { color: var(--emerald); }
+    /* An old #feature-… link lands on its card, below the fixed nav. */
+    .pgrid-anchor { position: absolute; top: 0; left: 0; }
+    .pgrid-name { font-size: 15px; font-weight: 600; transition: color 0.2s ease; }
+    .pgrid-headline { font-size: 13px; line-height: 1.45; color: var(--text-dim); }
+    .pgrid-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .pgrid-chip {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
       border: 1px solid var(--border);
       border-radius: 999px;
-      background: #141814;
-      cursor: pointer;
-      transition: background 0.2s ease, border-color 0.2s ease;
+      padding: 2px 7px;
     }
-    .plugin-switch::after {
-      content: '';
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: #e2e8e2;
-      transition: transform 0.2s ease;
+    .pgrid-thumb { display: none; }
+
+    .pgrid-preview {
+      position: sticky;
+      top: 96px;
+      display: grid;
     }
-    .plugin-switch[aria-checked="true"] {
-      background: var(--emerald);
-      border-color: var(--emerald);
+    /* Every preview sits in the same cell, so the column keeps the height of
+       the tallest and nothing below it moves when the preview changes. */
+    .pgrid-shot {
+      grid-area: 1 / 1;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s ease, visibility 0.25s;
     }
-    .plugin-switch[aria-checked="true"]::after { transform: translateX(16px); }
-    .plugin-switch:disabled { cursor: not-allowed; opacity: 0.45; }
+    .pgrid-shot.is-active { opacity: 1; visibility: visible; }
+    .pgrid-frame {
+      display: block;
+      color: inherit;
+      text-decoration: none;
+      aspect-ratio: 16 / 10;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--bg-raised);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+    }
+    .pgrid-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .pgrid-frame svg { display: block; width: 100%; height: 100%; }
+    .pgrid-frame .showcase-terminal { height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+    .pgrid-shot figcaption { margin-top: 16px; font-size: 14.5px; line-height: 1.55; color: var(--text-dim); }
+    .pgrid-shot figcaption strong { color: var(--text); font-weight: 600; }
+    .pgrid-shot figcaption a {
+      color: var(--emerald);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      white-space: nowrap;
+    }
 
     @media (prefers-reduced-motion: reduce) {
-      .plugin-switch, .plugin-switch::after { transition: none; }
+      .pgrid-shot, .pgrid-card, .pgrid-name { transition: none; }
     }
 
-    @media (max-width: 900px) {
-      .plugins-layout { grid-template-columns: 1fr; gap: 40px; }
-      .plugins-points { position: static; }
+    @media (max-width: 1000px) {
+      .pgrid { grid-template-columns: 1fr; }
+      .pgrid-preview { display: none; }
+      .pgrid-thumb {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin-top: 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+      }
     }
 
-    @media (max-width: 480px) {
-      .plugins-panel-bar { padding: 12px 14px; }
-      .plugins-source button { padding: 5px 9px; }
-      .plugin-row { padding: 12px 14px; }
+    @media (max-width: 560px) {
+      .pgrid-cards { grid-template-columns: 1fr; }
     }
 
     /* --- DOWNLOAD --- */
@@ -2291,32 +1985,9 @@
       .signup-form button { padding: 14px; }
       .nav-links { gap: 14px; }
       .nav-links a[href="#why"],
-      .nav-links a[href="#showcase"],
       .nav-links a[href="#plugins"],
       .nav-links a[href="#roadmap"] { display: none; }
       .nav-links a { font-size: 12px; }
-      .showcase-slide.is-active {
-        grid-template-columns: 1fr;
-        gap: 28px;
-      }
-      .showcase-text p { max-width: none; }
-      .showcase-tabs {
-        display: flex;
-        overflow-x: auto;
-        scrollbar-width: none;
-        scroll-snap-type: x mandatory;
-        margin-left: -24px;
-        margin-right: -24px;
-        padding: 0 24px;
-      }
-      .showcase-tabs::-webkit-scrollbar { display: none; }
-      .showcase-tab {
-        flex: 0 0 auto;
-        min-width: 120px;
-        scroll-snap-align: start;
-      }
-      .showcase-tab + .showcase-tab { border-left: 1px solid var(--border); }
-      .showcase-tab:nth-child(n + 7) { margin-top: -1px; box-shadow: none; }
       .download-grid { grid-template-columns: 1fr; }
       .terminal-line { flex-direction: column; gap: 2px; }
       .t-tool { min-width: auto; }
@@ -2341,7 +2012,6 @@
       <a href="/" class="nav-logo">CostGoblin</a>
       <div class="nav-links">
         <a href="#why">Why</a>
-        <a href="#showcase">Features</a>
         <a href="#plugins">Plugins</a>
         <a href="#download">Download</a>
         <a href="#get-started">Setup</a>
@@ -2360,7 +2030,7 @@
     <div class="hero-icon"><img src="goblin-320.png" alt="CostGoblin mascot" width="160" height="132"></div>
     <h1>Know every dollar<br>in your <span>cloud</span>, <span>for free</span>.</h1>
     <p class="hero-sub">
-      CostGoblin syncs your AWS and Google Cloud billing data to your machine and queries it with DuckDB.
+      CostGoblin reads any FOCUS&nbsp;1.2 billing dataset, from AWS, Google Cloud, Azure and many more, on your machine and queries it with DuckDB.
       No servers. No SaaS fees. Your data never leaves your machine.
     </p>
     <div class="hero-actions">
@@ -2466,200 +2136,165 @@
     </div>
   </section>
 
-  <!-- SHOWCASE -->
-  <section class="showcase" id="showcase">
+  <!-- PLUGINS -->
+  <section class="plugins" id="plugins">
     <div class="container">
-      <div class="showcase-header" data-animate>
-        <div class="section-label">What it does<a class="anchor-link" href="#showcase" aria-label="Copy link to the Features section"></a></div>
-        <h2 class="section-title">Cloud cost visibility<br>without the cloud</h2>
-        <p class="showcase-intro">Dashboards, a weekly digest, budgets, commitments and raw line items, all on one local DuckDB. Every dollar accounted for, every query in milliseconds.</p>
+      <!-- The section's old name, for links already shared. -->
+      <span id="showcase" class="pgrid-anchor" aria-hidden="true"></span>
+      <div class="plugins-header" data-animate>
+        <div class="section-label">What it does<a class="anchor-link" href="#plugins" aria-label="Copy link to the What it does section"></a></div>
+        <h2 class="section-title">Cloud cost visibility,<br>one plugin at a time</h2>
+        <p class="plugins-intro">Every analysis page in CostGoblin is a plugin, and all of them read one local DuckDB copy of your bill. Keep the ones you need in <strong>Settings &rsaquo; Plugins</strong>, workspace by workspace: one your billing source can&rsquo;t feed is greyed out with the reason. Hover a plugin for a look, open it for the details, or <a href="/plugins/">see them all</a>.</p>
       </div>
-      <div class="showcase-gallery" data-animate>
-        <div class="showcase-tabs" role="tablist" aria-label="Feature gallery">
-          <button id="feature-overview" class="showcase-tab is-active" role="tab" aria-selected="true" data-slide="0">
-            <span class="showcase-tab-num">01</span>
-            <span class="showcase-tab-label">Overview</span>
-          </button>
-          <button id="feature-digest" class="showcase-tab" role="tab" aria-selected="false" data-slide="1">
-            <span class="showcase-tab-num">02</span>
-            <span class="showcase-tab-label">Digest</span>
-          </button>
-          <button id="feature-dimensions" class="showcase-tab" role="tab" aria-selected="false" data-slide="2">
-            <span class="showcase-tab-num">03</span>
-            <span class="showcase-tab-label">Dimensions <span class="tab-star" aria-hidden="true">★</span></span>
-          </button>
-          <button id="feature-views" class="showcase-tab" role="tab" aria-selected="false" data-slide="3">
-            <span class="showcase-tab-num">04</span>
-            <span class="showcase-tab-label">Views</span>
-          </button>
-          <button id="feature-trends" class="showcase-tab" role="tab" aria-selected="false" data-slide="4">
-            <span class="showcase-tab-num">05</span>
-            <span class="showcase-tab-label">Trends</span>
-          </button>
-          <button id="feature-budgets" class="showcase-tab" role="tab" aria-selected="false" data-slide="5">
-            <span class="showcase-tab-num">06</span>
-            <span class="showcase-tab-label">Budgets</span>
-          </button>
-          <button id="feature-commitments" class="showcase-tab" role="tab" aria-selected="false" data-slide="6">
-            <span class="showcase-tab-num">07</span>
-            <span class="showcase-tab-label">Commitments</span>
-          </button>
-          <button id="feature-tags" class="showcase-tab" role="tab" aria-selected="false" data-slide="7">
-            <span class="showcase-tab-num">08</span>
-            <span class="showcase-tab-label">Tags</span>
-          </button>
-          <button id="feature-optimization" class="showcase-tab" role="tab" aria-selected="false" data-slide="8">
-            <span class="showcase-tab-num">09</span>
-            <span class="showcase-tab-label">Optimization</span>
-          </button>
-          <button id="feature-explorer" class="showcase-tab" role="tab" aria-selected="false" data-slide="9">
-            <span class="showcase-tab-num">10</span>
-            <span class="showcase-tab-label">Explorer</span>
-          </button>
-          <button id="feature-sources" class="showcase-tab" role="tab" aria-selected="false" data-slide="10">
-            <span class="showcase-tab-num">11</span>
-            <span class="showcase-tab-label">Sources</span>
-          </button>
-          <button id="feature-mcp-server" class="showcase-tab" role="tab" aria-selected="false" data-slide="11">
-            <span class="showcase-tab-num">12</span>
-            <span class="showcase-tab-label">MCP Server</span>
-          </button>
+
+      <!-- plugin-grid:start -->
+      <!-- Written by scripts/build/site/plugin-pages.mjs: edit that file or
+           plugin-pages-content.mjs, then run it, rather than this block. -->
+      <div class="pgrid" data-animate>
+        <div class="pgrid-cards">
+          <div class="pgrid-group-label">Plugins</div>
+          <a class="pgrid-card is-active" href="/plugins/dashboards/" data-preview="dashboards"><span id="feature-overview" class="pgrid-anchor"></span><span id="feature-views" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Dashboards</span>
+            <span class="pgrid-headline">Cloud cost dashboards, built from your own billing data</span>
+            <img class="pgrid-thumb" src="/screenshots/cost-overview.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/explorer/" data-preview="explorer"><span id="feature-explorer" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Explorer</span>
+            <span class="pgrid-headline">Every line item behind every total</span>
+            <img class="pgrid-thumb" src="/screenshots/explorer.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/trends/" data-preview="trends"><span id="feature-trends" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Trends</span>
+            <span class="pgrid-headline">What grew, and what shrank</span>
+            <img class="pgrid-thumb" src="/screenshots/trends.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/digest/" data-preview="digest"><span id="feature-digest" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Digest</span>
+            <span class="pgrid-headline">What changed in your bill this week?</span>
+            <img class="pgrid-thumb" src="/screenshots/digest.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/forecast/" data-preview="forecast">
+            <span class="pgrid-name">Forecast</span>
+            <span class="pgrid-headline">Where this month&rsquo;s spend is heading</span>
+            <img class="pgrid-thumb" src="/screenshots/budgets-pacing.png" alt="" width="1440" height="680" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/budgets/" data-preview="budgets"><span id="feature-budgets" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Budgets</span>
+            <span class="pgrid-headline">Budgets that know where the month is heading</span>
+            <img class="pgrid-thumb" src="/screenshots/budgets.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/baselines/" data-preview="baselines">
+            <span class="pgrid-name">Baselines</span>
+            <span class="pgrid-headline">The normal range of a cost, and when it drifts out of it</span>
+          </a>
+          <a class="pgrid-card" href="/plugins/tags/" data-preview="tags"><span id="feature-tags" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Tags</span>
+            <span class="pgrid-headline">Find the spend your tags miss</span>
+            <img class="pgrid-thumb" src="/screenshots/tags-missing.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/commitments/" data-preview="commitments"><span id="feature-commitments" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Commitments</span>
+            <span class="pgrid-headline">Are your reservations and savings plans paying off?</span>
+            <span class="pgrid-chips"><span class="pgrid-chip">Not on Google Cloud</span></span>
+            <img class="pgrid-thumb" src="/screenshots/commitments.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/findings/" data-preview="findings"><span id="feature-optimization" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Findings</span>
+            <span class="pgrid-headline">Savings recommendations, ranked and counted once</span>
+            <span class="pgrid-chips"><span class="pgrid-chip">AWS only</span></span>
+            <img class="pgrid-thumb" src="/screenshots/cost-optimization.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="/plugins/ai-assistant/" data-preview="ai-assistant"><span id="feature-mcp-server" class="pgrid-anchor"></span>
+            <span class="pgrid-name">AI assistant</span>
+            <span class="pgrid-headline">Talk to your cloud costs with an AI assistant</span>
+            <span class="pgrid-chips"><span class="pgrid-chip">Off by default</span></span>
+          </a>
+          <div class="pgrid-group-label">Built in</div>
+          <a class="pgrid-card" href="#get-started-aws-connect" data-preview="dimensions"><span id="feature-dimensions" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Dimensions</span>
+            <span class="pgrid-headline">Messy tags become clean dimensions, at query time</span>
+            <img class="pgrid-thumb" src="/screenshots/dimensions.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
+          <a class="pgrid-card" href="#get-started" data-preview="sources"><span id="feature-sources" class="pgrid-anchor"></span>
+            <span class="pgrid-name">Billing sources</span>
+            <span class="pgrid-headline">AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</span>
+            <img class="pgrid-thumb" src="/screenshots/sources.png" alt="" width="1440" height="900" loading="lazy">
+          </a>
         </div>
-
-        <div class="showcase-stage">
-          <div class="showcase-slide is-active" data-slide="0">
-            <div class="showcase-text">
-              <div class="section-label">Cost Overview<a class="anchor-link" href="#feature-overview" aria-label="Copy link to the Overview feature"></a></div>
-              <h3>The dashboard that opens to your answer</h3>
-              <p>Cost trends, top services, biggest movers, and your most expensive dimensions — all on the landing screen. Filter by team, environment, region, or any custom tag and the whole view recomputes in milliseconds.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/cost-overview.png" data-lightbox><img src="screenshots/cost-overview.png" alt="CostGoblin cost overview dashboard showing total cost, daily spend by service, and account, region and service breakdowns" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="1">
-            <div class="showcase-text">
-              <div class="slide-badge slide-badge--new">New in v0.10</div>
-              <div class="section-label">Digest<a class="anchor-link" href="#feature-digest" aria-label="Copy link to the Digest feature"></a></div>
-              <h3>What changed in your bill this week?</h3>
-              <p>After each sync, CostGoblin checks every service, account, team and tag for days that cost far more or less than usual, and ranks the biggest movers against the period before. Step week by week or month by month, and get a desktop notification when a sync finds new unusual spend. There are <strong>no thresholds to set up</strong>.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/digest.png" data-lightbox><img src="screenshots/digest.png" alt="CostGoblin digest for one week: the week&rsquo;s total against the week before, and a list of unusual days by account, team and product, each with a sparkline, what it cost and what it usually costs" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="2">
-            <div class="showcase-text">
-              <div class="slide-badge">Power feature</div>
-              <div class="section-label">Dimensions<a class="anchor-link" href="#feature-dimensions" aria-label="Copy link to the Dimensions feature"></a></div>
-              <h3>Messy tags &rarr; clean dimensions, <span class="emerald-em">instantly</span></h3>
-              <p>Most cost tools force you to fix tagging upstream and wait for the next data export. CostGoblin does it at query time. Rename, alias, group, fall back — any tag, any rule. <code>prod</code>, <code>Prod</code>, <code>production</code> become one. Custom dimensions from any tag key. Every change applies <strong>instantly</strong>, across every view, with <strong>zero re-processing</strong>.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/dimensions.png" data-lightbox><img src="screenshots/dimensions.png" alt="CostGoblin dimensions configuration showing built-in and custom tag dimensions with drag-to-reorder" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="3">
-            <div class="showcase-text">
-              <div class="section-label">Views<a class="anchor-link" href="#feature-views" aria-label="Copy link to the Views feature"></a></div>
-              <h3>Build your own dashboards</h3>
-              <p>Compose custom views from a library of widgets — summary cards, stacked bars, pie charts, tables. Drag to reorder, resize, and group. Export and share as YAML.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/views.png" data-lightbox><img src="screenshots/views.png" alt="CostGoblin view builder showing configurable dashboard with summary, chart, and table widgets" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="4">
-            <div class="showcase-text">
-              <div class="section-label">Trends<a class="anchor-link" href="#feature-trends" aria-label="Copy link to the Trends feature"></a></div>
-              <h3>Spot what's moving, fast</h3>
-              <p>Period-over-period bubble chart shows cost increases and savings at a glance. Bubble size maps to current spend. Filter by minimum dollar or percent change, drill into any entity.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/trends.png" data-lightbox><img src="screenshots/trends.png" alt="CostGoblin trends view with bubble chart showing period-over-period cost increases and savings by service" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="5">
-            <div class="showcase-text">
-              <div class="slide-badge slide-badge--new">New in v0.10</div>
-              <div class="section-label">Budgets &amp; forecast<a class="anchor-link" href="#feature-budgets" aria-label="Copy link to the Budgets feature"></a></div>
-              <h3>Budgets that know where the month is heading</h3>
-              <p>Give a team, an account or a service a monthly budget. Each one is checked against a month-end forecast, so a budget reads <strong>at risk</strong> or <strong>forecast over</strong> while there is still time to act. Suggest budgets drafts them for you from what each value cost in recent months.</p>
-              <p class="showcase-more">Also: <a href="screenshots/budgets-pacing.png" data-lightbox title="CostGoblin pacing chart for one budget: the month&rsquo;s spend so far, the forecast and its likely range, the month before, and the budget as a line">the pacing chart</a> &middot; <a href="screenshots/budgets-suggest.png" data-lightbox title="CostGoblin Suggest budgets dialog: a proposed monthly budget for each of the ten costliest services, from their average month plus 10%">Suggest budgets</a></p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/budgets.png" data-lightbox><img src="screenshots/budgets.png" alt="CostGoblin budgets page: one card per service with the spend so far, the month-end forecast, its likely range and a standing such as At risk or Forecast over budget" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="6">
-            <div class="showcase-text">
-              <div class="slide-badge slide-badge--new">New in v0.10</div>
-              <div class="section-label">Commitments<a class="anchor-link" href="#feature-commitments" aria-label="Copy link to the Commitments feature"></a></div>
-              <h3>Are your reservations and savings plans paying off?</h3>
-              <p>Cost Optimization tells you what to buy. This page tells you how what you already bought performs: coverage, utilization, unused commitment and effective savings rate over any date range. Split coverage by service, account or tag, and open each reservation or savings plan to see what it cost, what went unused and what it saved.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/commitments.png" data-lightbox><img src="screenshots/commitments.png" alt="CostGoblin commitments page: effective savings rate, net savings, coverage, utilization and unused commitment, with charts of covered usage and of used against unused commitment cost" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="7">
-            <div class="showcase-text">
-              <div class="section-label">Tags (Missing)<a class="anchor-link" href="#feature-tags" aria-label="Copy link to the Tags feature"></a></div>
-              <h3>Find untagged spend instantly</h3>
-              <p>See which resources are missing allocation tags, grouped by actionable vs. untaggable. Filter by dimension, minimum cost, or fallback owner. Copy findings to Slack or Jira in one click.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/tags-missing.png" data-lightbox><img src="screenshots/tags-missing.png" alt="CostGoblin missing tags view showing untagged resources grouped by actionability with cost and category data" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="8">
-            <div class="showcase-text">
-              <div class="section-label">Cost Optimization<a class="anchor-link" href="#feature-optimization" aria-label="Copy link to the Optimization feature"></a></div>
-              <h3>Actionable savings, ranked</h3>
-              <p>AWS optimization recommendations sorted by monthly savings. See effort level, expand for full resource details, and filter by action type — rightsizing, reserved instances, deletions.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/cost-optimization.png" data-lightbox><img src="screenshots/cost-optimization.png" alt="CostGoblin cost optimization view showing AWS savings recommendations with effort badges and expandable details" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="9">
-            <div class="showcase-text">
-              <div class="section-label">Explorer<a class="anchor-link" href="#feature-explorer" aria-label="Copy link to the Explorer feature"></a></div>
-              <h3>Drill into every line item</h3>
-              <p>Filter, sort, and explore the raw FOCUS dataset. See daily totals at a glance, slice by any dimension, and click any cell to drill deeper. Thousands of line items queried in milliseconds.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/explorer.png" data-lightbox><img src="screenshots/explorer.png" alt="CostGoblin explorer view showing filterable data table with daily cost bar chart" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="10">
-            <div class="showcase-text">
-              <div class="slide-badge slide-badge--new">New in v0.10</div>
-              <div class="section-label">Data sources<a class="anchor-link" href="#feature-sources" aria-label="Copy link to the Sources feature"></a></div>
-              <h3>AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files</h3>
-              <p>Sync FOCUS&nbsp;1.2 exports from S3 and Cloud Storage, or point CostGoblin at a folder of FOCUS files: a downloaded Azure Cost Management export, or any other vendor&rsquo;s. Amounts show in the currency you are billed in, and a workspace that mixes AWS in dollars with Google Cloud in another currency is <strong>totalled in US dollars</strong>, at the exchange rate in Google&rsquo;s own export.</p>
-            </div>
-            <div class="showcase-img">
-              <a href="screenshots/sources.png" data-lightbox><img src="screenshots/sources.png" alt="CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files" width="1440" height="900" loading="lazy"></a>
-            </div>
-          </div>
-
-          <div class="showcase-slide" data-slide="11">
-            <div class="showcase-text">
-              <div class="section-label">MCP Server<a class="anchor-link" href="#feature-mcp-server" aria-label="Copy link to the MCP Server feature"></a></div>
-              <h3>Talk to your costs with AI</h3>
-              <p>Connect any AI assistant via the Model Context Protocol. 15 tools let agents query costs, explore trends, check budgets and forecasts, and drill into details — all backed by your local DuckDB data.</p>
-            </div>
+        <div class="pgrid-preview">
+        <figure class="pgrid-shot is-active" data-preview="dashboards">
+          <a class="pgrid-frame" href="/plugins/dashboards/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/cost-overview.png" alt="CostGoblin cost overview dashboard showing total cost, daily spend by service, and account, region and service breakdowns" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Dashboards.</strong> Dashboards is where CostGoblin opens: a set of ready-made dashboards that each answer one question about your bill, and as many of your own as you want, built from a library of widgets. Every widget reads the same local copy of your billing data, so a filter or a date change redraws the page in milliseconds. <a href="/plugins/dashboards/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="explorer">
+          <a class="pgrid-frame" href="/plugins/explorer/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/explorer.png" alt="CostGoblin explorer view showing filterable data table with daily cost bar chart" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Explorer.</strong> Explorer is the raw view: the FOCUS&nbsp;1.2 line items of your bill, filtered, sorted and grouped however you need. When a dashboard total looks wrong, this is where you find the rows that make it up. <a href="/plugins/explorer/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="trends">
+          <a class="pgrid-frame" href="/plugins/trends/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/trends.png" alt="CostGoblin trends view with bubble chart showing period-over-period cost increases and savings by service" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Trends.</strong> Trends compares two periods and ranks every service, account, team or tag value by how much its cost moved. Increases and savings sit on one bubble chart, sized by what each one costs now. <a href="/plugins/trends/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="digest">
+          <a class="pgrid-frame" href="/plugins/digest/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/digest.png" alt="CostGoblin digest for one week: the week&rsquo;s total against the week before, and a list of unusual days by account, team and product, each with a sparkline, what it cost and what it usually costs" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Digest.</strong> Digest is the page to read on Monday morning. After each sync it checks every service, account, team and tag for days that cost far more or less than usual, ranks the biggest movers, and sends a desktop notification when it finds new ones. <a href="/plugins/digest/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="forecast">
+          <a class="pgrid-frame" href="/plugins/forecast/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/budgets-pacing.png" alt="CostGoblin pacing chart for one budget: the month&rsquo;s spend so far, the forecast and its likely range, the month before, and the budget as a line" width="1440" height="680" loading="lazy">
+          </a>
+          <figcaption><strong>Forecast.</strong> Forecast projects the rest of the month from what you have spent so far and your recent daily run rate, and gives a likely range around it. Any date range that ends in the future gets a forecast, and a dashboard can show it as a burndown. <a href="/plugins/forecast/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="budgets">
+          <a class="pgrid-frame" href="/plugins/budgets/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/budgets.png" alt="CostGoblin budgets page: one card per service with the spend so far, the month-end forecast, its likely range and a standing such as At risk or Forecast over budget" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Budgets.</strong> Budgets gives a team, an account or a service a monthly budget and checks it against the month-end forecast, not just the spend so far. A budget reads at risk or forecast over while there is still time to do something about it. <a href="/plugins/budgets/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="baselines">
+          <a class="pgrid-frame" href="/plugins/baselines/" tabindex="-1" aria-hidden="true">
+            <svg viewBox="0 0 1440 900" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A baseline chart: a daily cost stays inside its normal band for weeks, then climbs above the upper edge">
+              <rect width="1440" height="900" fill="#0a0a0a"/>
+              <text x="120" y="130" fill="#e2e8e2" font-family="Outfit, sans-serif" font-size="44" font-weight="600">Amazon RDS, production</text>
+              <text x="120" y="182" fill="#8fa08f" font-family="DM Mono, monospace" font-size="26">Over its band: about $5,000 a month above the floor</text>
+              <rect x="120" y="480" width="1200" height="70" fill="rgba(16, 185, 129, 0.1)"/>
+              <line x1="120" x2="1320" y1="480" y2="480" stroke="#10b981" stroke-width="2" stroke-dasharray="10 8"/>
+              <line x1="120" x2="1320" y1="550" y2="550" stroke="#10b981" stroke-width="2" stroke-dasharray="10 8"/>
+              <text x="1330" y="488" fill="#758575" font-family="DM Mono, monospace" font-size="22">upper</text>
+              <text x="1330" y="558" fill="#758575" font-family="DM Mono, monospace" font-size="22">floor</text>
+              <polyline points="120,522 164,543 209,508 253,533 298,494 342,516 387,539 431,501 476,525 520,514 564,536 609,497 653,519 698,528 742,507 787,522 831,532 876,491 920,511 964,523 1009,502 1053,452 1098,375 1142,326 1187,284 1231,263 1276,245 1320,239" fill="none" stroke="#e2e8e2" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="1320" cy="239" r="11" fill="#d4a843"/>
+            </svg>
+          </a>
+          <figcaption><strong>Baselines.</strong> A baseline watches one part of your bill, such as a service in one account or everything a saved view shows, and works out its normal daily range from its history. When the cost drifts above or below that band, the baseline says so, and how much it is worth per month. <a href="/plugins/baselines/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="tags">
+          <a class="pgrid-frame" href="/plugins/tags/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/tags-missing.png" alt="CostGoblin missing tags view showing untagged resources grouped by actionability with cost and category data" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Tags.</strong> Tags lists the resources that lack the tags your dimensions read, such as a team or an environment tag, ranked by what they cost. It separates the ones you can tag from the ones your cloud never lets you tag, so the list is one you can act on. <a href="/plugins/tags/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="commitments">
+          <a class="pgrid-frame" href="/plugins/commitments/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/commitments.png" alt="CostGoblin commitments page: effective savings rate, net savings, coverage, utilization and unused commitment, with charts of covered usage and of used against unused commitment cost" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Commitments.</strong> Commitments shows how what you have already bought performs: coverage, utilization, unused commitment and the effective savings rate over any date range, split by service, account or tag, and a detail view for each reservation and savings plan. <a href="/plugins/commitments/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="findings">
+          <a class="pgrid-frame" href="/plugins/findings/" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/cost-optimization.png" alt="CostGoblin cost optimization view showing AWS savings recommendations with effort badges and expandable details" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Findings.</strong> Findings reads the recommendations AWS Cost Optimization Hub exports, rightsizing, deletions, reservations and savings plans, and ranks them by monthly savings, with the effort each one takes and the resource behind it. <a href="/plugins/findings/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="ai-assistant">
+          <a class="pgrid-frame" href="/plugins/ai-assistant/" tabindex="-1" aria-hidden="true">
             <div class="showcase-terminal">
               <div class="terminal-bar">
                 <span class="terminal-dot red"></span>
@@ -2675,13 +2310,28 @@
                 <div class="terminal-line"><span class="t-tool">query_daily_costs</span> <span class="t-desc">Time series by group</span></div>
                 <div class="terminal-line"><span class="t-tool">get_spend_forecast</span> <span class="t-desc">Where the month will end</span></div>
                 <div class="terminal-line"><span class="t-tool">get_budgets</span> <span class="t-desc">Budgets against the forecast</span></div>
-                <div class="terminal-line"><span class="t-tool">run_sql</span> <span class="t-desc">Ad-hoc SQL with pre-built costs CTE</span></div>
+                <div class="terminal-line"><span class="t-tool">run_sql</span> <span class="t-desc">Ad-hoc SQL with a ready-made costs table</span></div>
                 <div class="t-more">...and 8 more tools</div>
               </div>
             </div>
-          </div>
+          </a>
+          <figcaption><strong>AI assistant.</strong> The AI assistant plugin runs a Model Context Protocol server on your machine, so an assistant such as Claude can answer questions about your bill from the same local data the app shows. It is off until you turn it on, workspace by workspace. <a href="/plugins/ai-assistant/">Read more</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="dimensions">
+          <a class="pgrid-frame" href="#get-started-aws-connect" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/dimensions.png" alt="CostGoblin dimensions configuration showing built-in and custom tag dimensions with drag-to-reorder" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Dimensions.</strong> Rename, alias, group and fall back across any tag key, so <code>prod</code>, <code>Prod</code> and <code>production</code> become one value. Every change applies at once, in every view, with no re-processing. <a href="#get-started-aws-connect">How to set it up</a></figcaption>
+        </figure>
+        <figure class="pgrid-shot" data-preview="sources">
+          <a class="pgrid-frame" href="#get-started" tabindex="-1" aria-hidden="true">
+            <img src="/screenshots/sources.png" alt="CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption><strong>Billing sources.</strong> Sync FOCUS&nbsp;1.2 exports from S3 and Cloud Storage, or open a folder of FOCUS files: an Azure Cost Management export, or any other vendor&rsquo;s. <a href="#get-started">How to set it up</a></figcaption>
+        </figure>
         </div>
       </div>
+      <!-- plugin-grid:end -->
 
       <div class="showcase-plus" data-animate>
         <div class="showcase-plus-label">Plus</div>
@@ -2693,140 +2343,6 @@
           <li><span class="dot"></span> CSV export &amp; YAML dashboard sharing</li>
           <li><span class="dot"></span> Offline-first, zero servers</li>
         </ul>
-      </div>
-    </div>
-  </section>
-
-  <!-- PLUGINS -->
-  <section class="plugins" id="plugins">
-    <div class="container">
-      <div class="plugins-header" data-animate>
-        <div class="slide-badge slide-badge--new">New in v0.11</div>
-        <div class="section-label">Plugins<a class="anchor-link" href="#plugins" aria-label="Copy link to the Plugins section"></a></div>
-        <h2 class="section-title">Keep the pages you use.<br>Switch off the rest.</h2>
-        <p class="plugins-intro">Every analysis page in CostGoblin is a plugin: Explorer, Trends, Digest, Forecast, Budgets, Commitments and the rest. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and the app shows only what you leave on. Try it here: pick a billing source and flip a few switches, or <a href="/plugins/">read about each plugin</a>.</p>
-      </div>
-
-      <div class="plugins-layout" data-animate>
-        <ul class="plugins-points">
-          <li>
-            <h3>Chosen per workspace</h3>
-            <p>Each workspace keeps its own set. Production can run Budgets and Commitments while a sandbox account shows Dashboards and Explorer alone.</p>
-          </li>
-          <li>
-            <h3>Matched to your billing source</h3>
-            <p>A plugin your source can&rsquo;t feed is greyed out, with the reason. Findings reads AWS Cost Optimization Hub, and Google Cloud bills committed use discounts as credits, so a Google Cloud workspace offers neither and says why.</p>
-          </li>
-          <li>
-            <h3>Off means off, and nothing is lost</h3>
-            <p>A plugin you switch off leaves the nav, the widget catalog and the AI assistant&rsquo;s tools, and does no work after a sync. It deletes nothing: switch it back on and it&rsquo;s all there.</p>
-          </li>
-          <li>
-            <h3>One folder each, in the open</h3>
-            <p>In the <a href="https://github.com/etiennechabert/cost-goblin/tree/main/packages/plugins" target="_blank" rel="noopener">open-source repo</a>, every plugin has its own folder under <code>packages/plugins</code>, so you can see at a glance what each one adds to the app.</p>
-          </li>
-        </ul>
-
-        <div class="plugins-panel" id="plugins-demo">
-          <div class="plugins-panel-bar">
-            <span class="plugins-panel-title">Settings &rsaquo; Plugins</span>
-            <div class="plugins-source" role="group" aria-label="Billing source of the workspace">
-              <button type="button" data-source="aws" aria-pressed="true">AWS</button>
-              <button type="button" data-source="gcp" aria-pressed="false">Google Cloud</button>
-              <button type="button" data-source="focus" aria-pressed="false">FOCUS files</button>
-            </div>
-          </div>
-          <ul class="plugins-list" aria-label="Plugins">
-            <li class="plugin-row" data-plugin="dashboards" data-default="on" data-locked>
-              <div>
-                <div class="plugin-name"><a href="/plugins/dashboards/">Dashboards</a></div>
-                <div class="plugin-desc">Your dashboards and the widgets on them. The home page, so it is always on.</div>
-                <div class="plugin-note">Always on.</div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Dashboards" disabled></button>
-            </li>
-            <li class="plugin-row" data-plugin="explorer" data-default="on">
-              <div>
-                <div class="plugin-name"><a href="/plugins/explorer/">Explorer</a></div>
-                <div class="plugin-desc">Browse the billing line items behind any total, row by row.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Explorer"></button>
-            </li>
-            <li class="plugin-row" data-plugin="trends" data-default="on">
-              <div>
-                <div class="plugin-name"><a href="/plugins/trends/">Trends</a></div>
-                <div class="plugin-desc">What grew and what shrank between two periods.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Trends"></button>
-            </li>
-            <li class="plugin-row" data-plugin="digest" data-default="on">
-              <div>
-                <div class="plugin-name"><a href="/plugins/digest/">Digest</a></div>
-                <div class="plugin-desc">A summary of unusual spend after each sync, with a notification.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Digest"></button>
-            </li>
-            <li class="plugin-row" data-plugin="forecast" data-default="on">
-              <div>
-                <div class="plugin-name"><a href="/plugins/forecast/">Forecast</a></div>
-                <div class="plugin-desc">Where this month&rsquo;s spend is heading, and the burndown widget.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Forecast"></button>
-            </li>
-            <li class="plugin-row" data-plugin="budgets" data-default="on" data-depends="forecast">
-              <div>
-                <div class="plugin-name"><a href="/plugins/budgets/">Budgets</a></div>
-                <div class="plugin-desc">Monthly budgets checked against the month-end forecast.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Budgets"></button>
-            </li>
-            <li class="plugin-row" data-plugin="baselines" data-default="on">
-              <div>
-                <div class="plugin-name"><a href="/plugins/baselines/">Baselines</a></div>
-                <div class="plugin-desc">The normal range of a cost, and when it drifts out of it.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Baselines"></button>
-            </li>
-            <li class="plugin-row" data-plugin="tags" data-default="on">
-              <div>
-                <div class="plugin-name"><a href="/plugins/tags/">Tags</a></div>
-                <div class="plugin-desc">Spend on resources that lack the tags your dimensions read.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Tags"></button>
-            </li>
-            <li class="plugin-row" data-plugin="commitments" data-default="on" data-requires="commitmentLines">
-              <div>
-                <div class="plugin-name"><a href="/plugins/commitments/">Commitments</a></div>
-                <div class="plugin-desc">Savings plans and reservations: how much they cover, and what goes unused.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Commitments"></button>
-            </li>
-            <li class="plugin-row" data-plugin="findings" data-default="on" data-requires="recommendationsExport">
-              <div>
-                <div class="plugin-name"><a href="/plugins/findings/">Findings</a></div>
-                <div class="plugin-desc">Savings recommendations from AWS Cost Optimization Hub.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="true" aria-label="Findings"></button>
-            </li>
-            <li class="plugin-row" data-plugin="ai-assistant" data-default="off">
-              <div>
-                <div class="plugin-name"><a href="/plugins/ai-assistant/">AI assistant</a></div>
-                <div class="plugin-desc">A local MCP server that lets an AI assistant read your costs.</div>
-                <div class="plugin-note"></div>
-              </div>
-              <button type="button" class="plugin-switch" role="switch" aria-checked="false" aria-label="AI assistant"></button>
-            </li>
-          </ul>
-        </div>
       </div>
     </div>
   </section>
@@ -3512,90 +3028,31 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
 
     document.querySelectorAll('[data-animate]').forEach(el => observer.observe(el));
 
-    // --- Showcase gallery ---
-    const featureGallery = (function () {
-      const gallery = document.querySelector('.showcase-gallery');
-      if (!gallery) return null;
-      const tabs = [...gallery.querySelectorAll('.showcase-tab')];
-      const slides = [...gallery.querySelectorAll('.showcase-slide')];
-      let current = 0;
-      let userInteracted = false;
-      let autoTimer = null;
-      const AUTO_INTERVAL = 6000;
+    // --- Plugin grid ---
+    // One card per plugin (scripts/build/site/plugin-pages.mjs writes them).
+    // The card under the pointer or the keyboard is the selected one, and its
+    // preview shows on the right. A link to a card's old feature anchor
+    // (#feature-trends) selects it too (see applyLocationHash).
+    const pluginGrid = (function () {
+      const grid = document.querySelector('.pgrid');
+      if (!grid) return null;
+      const cards = [...grid.querySelectorAll('.pgrid-card')];
+      const shots = [...grid.querySelectorAll('.pgrid-shot')];
 
-      function show(idx) {
-        current = (idx + slides.length) % slides.length;
-        tabs.forEach((t, i) => {
-          const active = i === current;
-          t.classList.toggle('is-active', active);
-          t.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        slides.forEach((s, i) => {
-          s.classList.toggle('is-active', i === current);
-        });
+      function show(id) {
+        for (const card of cards) card.classList.toggle('is-active', card.dataset.preview === id);
+        for (const shot of shots) shot.classList.toggle('is-active', shot.dataset.preview === id);
       }
 
-      function startAuto() {
-        stopAuto();
-        if (userInteracted) return;
-        autoTimer = setInterval(() => show(current + 1), AUTO_INTERVAL);
+      for (const card of cards) {
+        card.addEventListener('mouseenter', () => show(card.dataset.preview));
+        card.addEventListener('focus', () => show(card.dataset.preview));
       }
-      function stopAuto() {
-        if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-      }
-
-      // Showing a feature someone chose (or linked to) stops the rotation, so
-      // it doesn't carry them off the slide.
-      function keep(idx) {
-        userInteracted = true;
-        stopAuto();
-        show(idx);
-      }
-
-      // A tab the reader picks goes into the URL (#feature-trends), so the
-      // slide on screen is the one a copied link opens. Replaced rather than
-      // pushed: flipping through tabs shouldn't fill the Back button.
-      function pick(idx) {
-        keep(idx);
-        history.replaceState(history.state, '', `#${tabs[current].id}`);
-      }
-
-      tabs.forEach((tab, i) => {
-        tab.addEventListener('click', () => pick(i));
-        tab.addEventListener('keydown', (e) => {
-          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-            e.preventDefault();
-            pick(i + (e.key === 'ArrowRight' ? 1 : -1));
-            tabs[current].focus();
-          }
-        });
-      });
-
-      // Opening a slide's screenshot is choosing that slide too. The lightbox
-      // covers the gallery, which the pointer then counts as having left, and
-      // the rotation would turn the slide behind it: gone by the time a
-      // reader comes back for the next screenshot its text links to.
-      gallery.addEventListener('click', (e) => {
-        if (e.target.closest?.('[data-lightbox]')) keep(current);
-      });
-
-      gallery.addEventListener('mouseenter', stopAuto);
-      gallery.addEventListener('mouseleave', () => { if (!userInteracted) startAuto(); });
-
-      // Only auto-rotate when the gallery is in view
-      const visObserver = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting && !userInteracted) startAuto();
-          else stopAuto();
-        });
-      }, { threshold: 0.3 });
-      visObserver.observe(gallery);
 
       return {
-        // A link to a feature's tab (#feature-dimensions) shows its slide.
-        select(tab) {
-          const idx = tabs.indexOf(tab);
-          if (idx !== -1) keep(idx);
+        select(el) {
+          const card = el.closest('.pgrid-card');
+          if (card) show(card.dataset.preview);
         },
       };
     })();
@@ -3603,7 +3060,7 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
     // --- Anchors ---
     // Most anchors need nothing from the script: the browser scrolls to them.
     // These do: a guide (or one of its steps) is inside a closed modal, and a
-    // feature tab's slide is hidden until the tab is selected. The URL is the
+    // plugin card's preview shows only while the card is the selected one. The URL is the
     // source of truth, read on load and on every change (Back and Forward, an
     // edited anchor, a link to one).
     function applyLocationHash() {
@@ -3618,8 +3075,7 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
         return;
       }
       closeProviderModals({ fromUrl: true });
-      const tab = target?.closest('.showcase-tab');
-      if (tab) featureGallery?.select(tab);
+      if (target) pluginGrid?.select(target);
     }
 
     window.addEventListener('hashchange', () => {
@@ -3657,9 +3113,6 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
       if (!link || !isPlainClick(e)) return;
       e.preventDefault();
       history.replaceState(history.state, '', link.hash);
-      // A feature's link now names its slide, so keep the gallery on it.
-      const tab = document.getElementById(link.hash.slice(1))?.closest('.showcase-tab');
-      if (tab) featureGallery?.select(tab);
       navigator.clipboard?.writeText(location.href).then(() => showCopied(link), () => {});
     });
 
@@ -3716,108 +3169,6 @@ azcopy sync "https://<span class="code-file">youraccount</span>.blob.core.window
     });
 
     updateActiveNav();
-
-    // --- Plugins demo ---
-    // The app's Settings › Plugins in miniature, resolved the way the app
-    // resolves it (resolvePluginStatuses in packages/core/src/plugins/state.ts):
-    // a plugin whose requirement the source doesn't provide is unavailable,
-    // with the app's reason; Dashboards is always on; a plugin is otherwise on
-    // or off as the reader leaves it, starting from its default, and one whose
-    // dependency is off stays switched on but blocked. Turning a plugin on
-    // turns on the plugins it needs, as withPluginChoice does in the app.
-    (function () {
-      const demo = document.getElementById('plugins-demo');
-      if (!demo) return;
-      // What each source provides (packages/core/src/sources/<type>/index.ts).
-      const provides = {
-        aws: ['commitmentLines', 'recommendationsExport'],
-        gcp: [],
-        focus: ['commitmentLines'],
-      };
-      // The app's reasons (packages/core/src/commitments/requirement.ts and
-      // savings/requirement.ts).
-      const reasons = {
-        commitmentLines: (source) => (source === 'gcp'
-          ? 'Google Cloud reports committed use discounts as credits rather than commitment lines, so this page does not count them yet.'
-          : 'This source’s billing files name no commitment on their usage rows, so there are no commitments to count.'),
-        recommendationsExport: () => 'Savings recommendations come from AWS Cost Optimization Hub, and this workspace’s billing source has no such export.',
-      };
-      const sourceButtons = [...demo.querySelectorAll('[data-source]')];
-      const rows = [...demo.querySelectorAll('.plugin-row')];
-      const choices = {};
-      let source = 'aws';
-      // data-depends and data-requires hold space-separated lists, like the
-      // manifest's dependsOn and requires.capabilities.
-      const listOf = (value) => (value ?? '').split(' ').filter(Boolean);
-      const rowById = (id) => demo.querySelector(`.plugin-row[data-plugin="${id}"]`);
-
-      function render() {
-        const statuses = {};
-        for (const row of rows) {
-          const id = row.dataset.plugin;
-          const toggle = row.querySelector('.plugin-switch');
-          const note = row.querySelector('.plugin-note');
-          const requires = row.dataset.requires;
-          let status;
-          let line = '';
-          const lacking = listOf(requires).find((capability) => !provides[source].includes(capability));
-          if (lacking !== undefined) {
-            status = 'unavailable';
-            line = reasons[lacking](source);
-          } else if (row.hasAttribute('data-locked')) {
-            status = 'on';
-            line = 'Always on.';
-          } else if (!(choices[id] ?? row.dataset.default === 'on')) {
-            status = 'off';
-          } else {
-            const missing = listOf(row.dataset.depends).find((dependency) => statuses[dependency] !== 'on');
-            if (missing !== undefined) {
-              status = 'blocked';
-              const label = rowById(missing).querySelector('.plugin-name').textContent;
-              line = `Needs ${label}, which is off. Turn it on to use this plugin.`;
-            } else {
-              status = 'on';
-            }
-          }
-          statuses[id] = status;
-          row.classList.toggle('is-unavailable', status === 'unavailable');
-          row.dataset.status = status;
-          toggle.setAttribute('aria-checked', String(status === 'on' || status === 'blocked'));
-          toggle.disabled = status === 'unavailable' || row.hasAttribute('data-locked');
-          note.textContent = line;
-        }
-      }
-
-      for (const button of sourceButtons) {
-        button.addEventListener('click', () => {
-          source = button.dataset.source;
-          for (const other of sourceButtons) other.setAttribute('aria-pressed', String(other === button));
-          render();
-        });
-      }
-      for (const row of rows) {
-        const toggle = row.querySelector('.plugin-switch');
-        toggle.addEventListener('click', () => {
-          const on = toggle.getAttribute('aria-checked') !== 'true';
-          choices[row.dataset.plugin] = on;
-          if (on) {
-            // Every plugin it needs, directly or through another, so it
-            // doesn't come up blocked. One that is always on needs nothing.
-            const seen = new Set([row.dataset.plugin]);
-            const pending = listOf(row.dataset.depends);
-            for (let dependency = pending.pop(); dependency !== undefined; dependency = pending.pop()) {
-              const needed = rowById(dependency);
-              if (seen.has(dependency) || needed.hasAttribute('data-locked')) continue;
-              seen.add(dependency);
-              choices[dependency] = true;
-              pending.push(...listOf(needed.dataset.depends));
-            }
-          }
-          render();
-        });
-      }
-      render();
-    })();
 
     // --- OS detection ---
     function detectOS() {

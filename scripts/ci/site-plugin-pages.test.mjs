@@ -14,7 +14,7 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { PLUGIN_IDS } from '../../packages/core/src/browser.ts';
 import { PLUGIN_PAGES } from '../build/site/plugin-pages-content.mjs';
-import { renderPluginPages } from '../build/site/plugin-pages.mjs';
+import { homeWithGrid, renderPluginPages } from '../build/site/plugin-pages.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const docs = join(repoRoot, 'docs');
@@ -135,8 +135,20 @@ describe('costgoblin.com plugin pages', () => {
       expect(locs, file).toContain(`https://costgoblin.com/${file.replace(/index\.html$/, '')}`);
     }
     for (const id of PLUGIN_IDS) {
-      expect(homepage.querySelector(`#plugins-demo .plugin-row[data-plugin="${id}"] .plugin-name a`)?.getAttribute('href'), id).toBe(`/plugins/${id}/`);
+      expect(homepage.querySelector(`.pgrid-card[data-preview="${id}"]`)?.getAttribute('href'), id).toBe(`/plugins/${id}/`);
     }
     expect(homepage.querySelector('#plugins a[href="/plugins/"]')).not.toBeNull();
+  });
+
+  it('put the home page\'s plugin grid in as the generator renders it, with links and images that exist', () => {
+    const index = readFileSync(join(docs, 'index.html'), 'utf-8');
+    // Run `npx tsx scripts/build/site/plugin-pages.mjs` when this fails.
+    expect(homeWithGrid(index)).toBe(index);
+    const grid = homepage.querySelector('.pgrid');
+    for (const el of grid.querySelectorAll('a[href], img[src]')) {
+      const href = el.getAttribute('href') ?? el.getAttribute('src');
+      const ok = href.startsWith('#') ? homepage.getElementById(href.slice(1)) !== null : resolves(href);
+      expect(ok, href).toBe(true);
+    }
   });
 });

@@ -1,5 +1,7 @@
 // Writes costgoblin.com's plugin pages: docs/plugins/index.html, and one
-// docs/plugins/<id>/index.html per plugin of the app's manifest. Each page's
+// docs/plugins/<id>/index.html per plugin of the app's manifest. It also
+// writes the home page's plugin grid, between the plugin-grid markers of
+// docs/index.html. Each page's
 // name, one-line description, default, dependencies and billing sources come
 // from packages/core (the manifest and the source capabilities, with the
 // app's own reason for a source that can't feed it); the rest of its words
@@ -12,11 +14,11 @@
 // committed files differ, so run this after changing the manifest, a source's
 // capabilities or the content file.
 
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_IDS, PLUGINS, SOURCE_CAPABILITIES, unmetRequirement, workspaceCapabilities } from '../../../packages/core/src/browser.ts';
-import { PLUGIN_PAGES } from './plugin-pages-content.mjs';
+import { BUILT_IN, PLUGIN_PAGES } from './plugin-pages-content.mjs';
 
 const SITE = 'https://costgoblin.com';
 const REPO = 'https://github.com/etiennechabert/cost-goblin';
@@ -99,7 +101,6 @@ function head({ title, description, path, image, imageAlt, breadcrumb }) {
       <a href="/" class="nav-logo">CostGoblin</a>
       <div class="nav-links">
         <a href="/#why">Why</a>
-        <a href="/#showcase">Features</a>
         <a href="/plugins/"${path === '/plugins/' ? ' aria-current="page"' : ''}${path.startsWith('/plugins/') ? ' class="is-active"' : ''}>Plugins</a>
         <a href="/#download">Download</a>
         <a href="/#get-started">Setup</a>
@@ -194,7 +195,7 @@ function renderPluginPage(id) {
       <div class="chips">${defaultChip(plugin)}${(plugin.dependsOn ?? []).map((dep) => `<a class="chip" href="${pagePath(dep)}">Needs ${text(PLUGINS[dep].label)}</a>`).join('')}${sourceChips(plugin)}</div>
       <div class="cta-row">
         <a href="/#download" class="btn-primary">${DOWNLOAD_ICON} Download CostGoblin</a>
-${page.feature === undefined ? '' : `        <a href="/#${page.feature}" class="btn-secondary">See it on the home page</a>\n`}      </div>
+      </div>
     </header>
 `;
 
@@ -302,7 +303,7 @@ ${breadcrumbNav(breadcrumb)}    <header class="plugin-hero">
       <p class="lede">Every analysis page in CostGoblin is a plugin. <strong>Settings &rsaquo; Plugins</strong> lists them with a switch each, and every workspace keeps its own set. A plugin your billing source can&rsquo;t feed is greyed out with the reason, and one you switch off leaves the nav, the widget catalog and the AI assistant&rsquo;s tools without deleting anything.</p>
       <div class="cta-row">
         <a href="/#download" class="btn-primary">${DOWNLOAD_ICON} Download CostGoblin</a>
-        <a href="/#plugins" class="btn-secondary">Try the switches</a>
+        <a href="/#plugins" class="btn-secondary">See them on the home page</a>
       </div>
     </header>
 
@@ -322,6 +323,161 @@ ${closingCta()}  </main>
 
 ${FOOTER}`;
   return html;
+}
+
+// --- The home page's plugin grid ---
+
+const GRID_START = '<!-- plugin-grid:start -->';
+const GRID_END = '<!-- plugin-grid:end -->';
+
+/** A chip for a plugin that not every billing source can feed, or null. */
+function sourceLimit(plugin) {
+  const support = sourceSupport(plugin);
+  const missing = support.filter((s) => s.reason !== null).map((s) => SOURCE_NAMES[s.type]);
+  if (missing.length === 0) return null;
+  const fed = support.filter((s) => s.reason === null).map((s) => SOURCE_NAMES[s.type]);
+  return missing.length === 1 ? `Not on ${missing[0]}` : `${fed.join(' and ')} only`;
+}
+
+/** The terminal the AI assistant's card previews: the first tools, then a count of the rest. */
+function assistantTerminal() {
+  const shown = [
+    ['get_cost_overview', 'Total spend, top services, dimensions'],
+    ['query_costs', 'Breakdown by any dimension'],
+    ['query_trends', 'Period-over-period changes'],
+    ['query_daily_costs', 'Time series by group'],
+    ['get_spend_forecast', 'Where the month will end'],
+    ['get_budgets', 'Budgets against the forecast'],
+    ['run_sql', 'Ad-hoc SQL with a ready-made costs table'],
+  ];
+  const total = PLUGIN_IDS.reduce((sum, id) => sum + PLUGIN_PAGES[id].tools.length, 0);
+  return `<div class="showcase-terminal">
+              <div class="terminal-bar">
+                <span class="terminal-dot red"></span>
+                <span class="terminal-dot yellow"></span>
+                <span class="terminal-dot green"></span>
+                <span class="terminal-title">costgoblin-mcp</span>
+              </div>
+              <div class="terminal-body">
+                <div class="terminal-prompt">$ <span>mcp list-tools</span></div>
+${shown.map(([tool, desc]) => `                <div class="terminal-line"><span class="t-tool">${tool}</span> <span class="t-desc">${desc}</span></div>`).join('\n')}
+                <div class="t-more">...and ${total - shown.length} more tools</div>
+              </div>
+            </div>`;
+}
+
+/** What the Baselines card previews until there is a screenshot of it: a
+ *  daily cost inside its band, drifting above it at the end. */
+function baselineChart() {
+  const costs = [470, 455, 480, 462, 490, 474, 458, 485, 468, 476, 460, 488, 472, 466, 481, 470, 463, 492, 478, 469, 484, 520, 575, 610, 640, 655, 668, 672];
+  const x = (i) => 120 + (i * 1200) / (costs.length - 1);
+  const y = (cost) => 760 - (cost - 300) * 1.4;
+  const points = costs.map((cost, i) => `${Math.round(x(i))},${Math.round(y(cost))}`).join(' ');
+  const upper = Math.round(y(500));
+  const lower = Math.round(y(450));
+  return `<svg viewBox="0 0 1440 900" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A baseline chart: a daily cost stays inside its normal band for weeks, then climbs above the upper edge">
+              <rect width="1440" height="900" fill="#0a0a0a"/>
+              <text x="120" y="130" fill="#e2e8e2" font-family="Outfit, sans-serif" font-size="44" font-weight="600">Amazon RDS, production</text>
+              <text x="120" y="182" fill="#8fa08f" font-family="DM Mono, monospace" font-size="26">Over its band: about $5,000 a month above the floor</text>
+              <rect x="120" y="${upper}" width="1200" height="${lower - upper}" fill="rgba(16, 185, 129, 0.1)"/>
+              <line x1="120" x2="1320" y1="${upper}" y2="${upper}" stroke="#10b981" stroke-width="2" stroke-dasharray="10 8"/>
+              <line x1="120" x2="1320" y1="${lower}" y2="${lower}" stroke="#10b981" stroke-width="2" stroke-dasharray="10 8"/>
+              <text x="1330" y="${upper + 8}" fill="#758575" font-family="DM Mono, monospace" font-size="22">upper</text>
+              <text x="1330" y="${lower + 8}" fill="#758575" font-family="DM Mono, monospace" font-size="22">floor</text>
+              <polyline points="${points}" fill="none" stroke="#e2e8e2" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="${Math.round(x(costs.length - 1))}" cy="${Math.round(y(costs.at(-1)))}" r="11" fill="#d4a843"/>
+            </svg>`;
+}
+
+/** One item of the grid: a plugin, or a built-in part. */
+function gridItems() {
+  const plugins = PLUGIN_IDS.map((id) => {
+    const plugin = PLUGINS[id];
+    const page = PLUGIN_PAGES[id];
+    const chips = [];
+    if (plugin.alwaysOn !== true && !plugin.defaultOn) chips.push('Off by default');
+    const limit = sourceLimit(plugin);
+    if (limit !== null) chips.push(limit);
+    let visual;
+    if (page.shots[0] !== undefined) visual = { kind: 'shot', shot: page.shots[0] };
+    else if (id === 'ai-assistant') visual = { kind: 'html', html: assistantTerminal() };
+    else if (id === 'baselines') visual = { kind: 'html', html: baselineChart() };
+    else throw new Error(`plugin-pages.mjs has no preview for '${id}': give it a screenshot in plugin-pages-content.mjs`);
+    return {
+      id,
+      label: text(plugin.label),
+      headline: page.headline,
+      href: pagePath(id),
+      anchors: page.anchors,
+      chips,
+      visual,
+      caption: `<strong>${text(plugin.label)}.</strong> ${page.lede} <a href="${pagePath(id)}">Read more</a>`,
+    };
+  });
+  const builtIn = BUILT_IN.map((part) => ({
+    id: part.id,
+    label: part.label,
+    headline: part.headline,
+    href: part.href,
+    anchors: part.anchors,
+    chips: [],
+    visual: { kind: 'shot', shot: part.shot },
+    caption: `<strong>${part.label}.</strong> ${part.blurb} <a href="${part.href}">How to set it up</a>`,
+  }));
+  return { plugins, builtIn };
+}
+
+function gridCard(item, active) {
+  const anchors = item.anchors.map((anchor) => `<span id="${anchor}" class="pgrid-anchor"></span>`).join('');
+  const chips = item.chips.length === 0 ? '' : `\n            <span class="pgrid-chips">${item.chips.map((chip) => `<span class="pgrid-chip">${chip}</span>`).join('')}</span>`;
+  const thumb = item.visual.kind === 'shot'
+    ? `\n            <img class="pgrid-thumb" src="/screenshots/${item.visual.shot.src}" alt="" width="${item.visual.shot.width}" height="${item.visual.shot.height}" loading="lazy">`
+    : '';
+  return `          <a class="pgrid-card${active ? ' is-active' : ''}" href="${item.href}" data-preview="${item.id}">${anchors}
+            <span class="pgrid-name">${item.label}</span>
+            <span class="pgrid-headline">${item.headline}</span>${chips}${thumb}
+          </a>`;
+}
+
+function gridShot(item, active) {
+  const visual = item.visual.kind === 'shot'
+    ? `<img src="/screenshots/${item.visual.shot.src}" alt="${attr(item.visual.shot.alt)}" width="${item.visual.shot.width}" height="${item.visual.shot.height}" loading="lazy">`
+    : item.visual.html;
+  return `        <figure class="pgrid-shot${active ? ' is-active' : ''}" data-preview="${item.id}">
+          <a class="pgrid-frame" href="${item.href}" tabindex="-1" aria-hidden="true">
+            ${visual}
+          </a>
+          <figcaption>${item.caption}</figcaption>
+        </figure>`;
+}
+
+/** The grid, as it goes between the markers in docs/index.html. */
+export function renderHomeGrid() {
+  const { plugins, builtIn } = gridItems();
+  const all = [...plugins, ...builtIn];
+  return `${GRID_START}
+      <!-- Written by scripts/build/site/plugin-pages.mjs: edit that file or
+           plugin-pages-content.mjs, then run it, rather than this block. -->
+      <div class="pgrid" data-animate>
+        <div class="pgrid-cards">
+          <div class="pgrid-group-label">Plugins</div>
+${plugins.map((item, i) => gridCard(item, i === 0)).join('\n')}
+          <div class="pgrid-group-label">Built in</div>
+${builtIn.map((item) => gridCard(item, false)).join('\n')}
+        </div>
+        <div class="pgrid-preview">
+${all.map((item, i) => gridShot(item, i === 0)).join('\n')}
+        </div>
+      </div>
+      ${GRID_END}`;
+}
+
+/** `indexHtml` (docs/index.html) with the grid written between its markers. */
+export function homeWithGrid(indexHtml) {
+  const start = indexHtml.indexOf(GRID_START);
+  const end = indexHtml.indexOf(GRID_END);
+  if (start === -1 || end < start) throw new Error('docs/index.html has lost its plugin-grid markers');
+  return indexHtml.slice(0, start) + renderHomeGrid() + indexHtml.slice(end + GRID_END.length);
 }
 
 /** Every page, keyed by its path under docs/. */
@@ -346,5 +502,7 @@ if (process.argv[1] !== undefined && realpathSync(fileURLToPath(import.meta.url)
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, html);
   }
-  process.stdout.write(`Wrote ${PLUGIN_IDS.length + 1} plugin pages to docs/plugins/\n`);
+  const home = join(docs, 'index.html');
+  writeFileSync(home, homeWithGrid(readFileSync(home, 'utf-8')));
+  process.stdout.write(`Wrote ${PLUGIN_IDS.length + 1} plugin pages to docs/plugins/, and the plugin grid of docs/index.html\n`);
 }

@@ -1,11 +1,8 @@
-// costgoblin.com (docs/index.html) stays linkable: every section, both setup
-// guides and each of their steps, and each feature tab has an anchor, and an
-// open guide or a picked feature tab is in the address bar, so what a reader
-// sees can be shared by copying the URL. The desktop app's setup wizard and the
+// costgoblin.com (docs/index.html) stays linkable: every section, the setup
+// guides and each of their steps have an anchor, and an open guide is in the
+// address bar, so what a reader sees can be shared by copying the URL. The desktop app's setup wizard and the
 // README link into the page too, so the anchors they use are pinned here: a
-// renamed id would break links already shipped in released builds. Its plugins
-// demo stays true to the app: the rows, defaults and reasons it shows are
-// checked against the plugin manifest and the way the app resolves it.
+// renamed id would break links already shipped in released builds.
 //
 // The structure checks read the committed page; the behaviour checks run its
 // own script in jsdom, with stubs for what jsdom lacks (layout, observers, the
@@ -17,7 +14,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PLUGIN_IDS, PLUGINS, resolvePluginStatuses, SOURCE_CAPABILITIES, withPluginChoice, workspaceCapabilities } from '../../packages/core/src/browser.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const SITE = 'https://costgoblin.com/';
@@ -91,14 +87,14 @@ describe('costgoblin.com anchors', () => {
     }
   });
 
-  it('anchors each feature tab, with a permalink on its slide', () => {
-    const tabs = [...page.querySelectorAll('.showcase-tab')];
-    expect(tabs.length).toBeGreaterThan(0);
-    for (const tab of tabs) {
-      expect(tab.id).toMatch(/^feature-/);
-      const slide = page.querySelector(`.showcase-slide[data-slide="${tab.dataset.slide}"]`);
-      expect(slide?.querySelector(`a.anchor-link[href="#${tab.id}"]`), tab.id).not.toBeNull();
+  it('keeps the old feature anchors, each on the card that now shows that feature', () => {
+    // The feature gallery's tabs, which links already shared still name.
+    const old = ['overview', 'digest', 'dimensions', 'views', 'trends', 'budgets', 'commitments', 'tags', 'optimization', 'explorer', 'sources', 'mcp-server'];
+    for (const name of old) {
+      const anchor = page.getElementById(`feature-${name}`);
+      expect(anchor?.closest('.pgrid-card'), `#feature-${name}`).not.toBeNull();
     }
+    expect(page.getElementById('showcase')?.closest('#plugins')).not.toBeNull();
   });
 
   it('keeps every anchor the app and the docs link to', () => {
@@ -137,8 +133,6 @@ function loadPage(url = SITE) {
   const scrolledTo = [];
   const focused = [];
   const copied = [];
-  const intervals = [];
-  const observers = [];
   const dom = new JSDOM(html, {
     url,
     runScripts: 'dangerously',
@@ -156,19 +150,10 @@ function loadPage(url = SITE) {
       window.IntersectionObserver = class {
         constructor(callback) {
           this.callback = callback;
-          this.targets = [];
-          observers.push(this);
         }
-        observe(target) {
-          this.targets.push(target);
-        }
+        observe() {}
         unobserve() {}
         disconnect() {}
-      };
-      const setInterval = window.setInterval.bind(window);
-      window.setInterval = (handler, ms, ...rest) => {
-        intervals.push(ms);
-        return setInterval(handler, ms, ...rest);
       };
       window.fetch = () => Promise.reject(new Error('no network in tests'));
       Object.defineProperty(window.navigator, 'clipboard', {
@@ -183,13 +168,7 @@ function loadPage(url = SITE) {
   });
   const { window } = dom;
   loaded.push({ window, errors });
-  /** Reports `target` as scrolled into view to every observer watching it. */
-  function reveal(target) {
-    for (const observer of observers) {
-      if (observer.targets.includes(target)) observer.callback([{ target, isIntersecting: true }]);
-    }
-  }
-  return { window, document: window.document, scrolledTo, focused, copied, intervals, reveal };
+  return { window, document: window.document, scrolledTo, focused, copied };
 }
 
 /** Resolves on the window's next hashchange (history traversal is asynchronous). */
@@ -308,72 +287,35 @@ describe('costgoblin.com setup guides follow the URL', () => {
   });
 });
 
-describe('costgoblin.com feature tabs follow the URL', () => {
-  it('shows the linked feature and keeps it there', () => {
-    const { document, intervals, reveal } = loadPage(`${SITE}#feature-dimensions`);
-    const tab = document.getElementById('feature-dimensions');
-    expect(tab.getAttribute('aria-selected')).toBe('true');
-    expect(document.querySelector(`.showcase-slide[data-slide="${tab.dataset.slide}"]`).classList).toContain('is-active');
+describe('costgoblin.com plugin grid previews a card', () => {
+  const activeShots = (document) => [...document.querySelectorAll('.pgrid-shot.is-active')].map((shot) => shot.dataset.preview);
+  const activeCards = (document) => [...document.querySelectorAll('.pgrid-card.is-active')].map((card) => card.dataset.preview);
 
-    // Scrolling the gallery into view would start the rotation, carrying the reader off the linked slide.
-    reveal(document.querySelector('.showcase-gallery'));
-    expect(intervals).not.toContain(6000);
+  it('gives every card a preview, and shows the first one to begin with', () => {
+    const { document } = loadPage();
+    const cards = [...document.querySelectorAll('.pgrid-card')].map((card) => card.dataset.preview);
+    const shots = [...document.querySelectorAll('.pgrid-shot')].map((shot) => shot.dataset.preview);
+    expect(shots).toEqual(cards);
+    expect(activeCards(document)).toEqual([cards[0]]);
+    expect(activeShots(document)).toEqual([cards[0]]);
   });
 
-  it('rotates when no feature is linked', () => {
-    const { document, intervals, reveal } = loadPage();
-    reveal(document.querySelector('.showcase-gallery'));
-    expect(intervals).toContain(6000);
-  });
-
-  it('puts the tab a reader picks in the URL, without a history entry', () => {
+  it('shows the preview of the card under the pointer, or with the keyboard focus', () => {
     const { window, document } = loadPage();
-    const historyLength = window.history.length;
-    document.getElementById('feature-trends').click();
-    expect(window.location.hash).toBe('#feature-trends');
-    expect(window.history.length).toBe(historyLength);
-
-    document
-      .getElementById('feature-trends')
-      .dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    expect(window.location.hash).toBe('#feature-budgets');
+    document.querySelector('.pgrid-card[data-preview="trends"]').dispatchEvent(new window.MouseEvent('mouseenter'));
+    expect(activeShots(document)).toEqual(['trends']);
+    expect(activeCards(document)).toEqual(['trends']);
+    document.querySelector('.pgrid-card[data-preview="sources"]').focus();
+    expect(activeShots(document)).toEqual(['sources']);
   });
 
-  it('lays the tabs out in whole rows, each tab with the slide at its place', () => {
-    const { document } = loadPage();
-    const tabs = [...document.querySelectorAll('.showcase-tab')];
-    const slides = [...document.querySelectorAll('.showcase-slide')];
-    // The script pairs tabs and slides by position, and the styles break the row every six tabs.
-    expect(tabs.length % 6).toBe(0);
-    expect(slides.map((slide) => slide.dataset.slide)).toEqual(tabs.map((tab) => tab.dataset.slide));
-    expect(tabs.map((tab) => tab.dataset.slide)).toEqual(tabs.map((_, i) => String(i)));
-  });
-
-  it('opens a screenshot linked from a slide\'s text, described by the link', () => {
-    const { document } = loadPage();
-    const links = [...document.querySelectorAll('.showcase-more a[data-lightbox]')];
-    expect(links.length).toBeGreaterThan(0);
-    for (const link of links) {
-      expect(existsSync(join(repoRoot, 'docs', link.getAttribute('href'))), link.getAttribute('href')).toBe(true);
-      link.click();
-      expect(document.getElementById('lightbox').classList).toContain('open');
-      expect(document.getElementById('lightbox-img').getAttribute('alt')).toBe(link.title);
-      expect(link.title).not.toBe('');
-    }
-  });
-
-  it('stops the rotation when a slide\'s screenshot opens, so the slide is still there when it closes', () => {
-    const { window, document, intervals, reveal } = loadPage();
-    const gallery = document.querySelector('.showcase-gallery');
-    reveal(gallery);
-    expect(intervals).toContain(6000);
-
-    document.querySelector('.showcase-slide.is-active a[data-lightbox]').click();
-    expect(document.getElementById('lightbox').classList).toContain('open');
-    // The lightbox covers the gallery, so the pointer leaves it: that would restart a rotation that wasn't stopped.
-    intervals.length = 0;
-    gallery.dispatchEvent(new window.MouseEvent('mouseleave'));
-    expect(intervals).not.toContain(6000);
+  it('shows the card an old feature link names', async () => {
+    const { window, document } = loadPage(`${SITE}#feature-optimization`);
+    expect(activeShots(document)).toEqual(['findings']);
+    const change = nextHashChange(window);
+    window.location.hash = '#feature-views';
+    await change;
+    expect(activeShots(document)).toEqual(['dashboards']);
   });
 });
 
@@ -390,22 +332,6 @@ describe('costgoblin.com permalinks', () => {
     expect(link.classList).toContain('is-copied');
   });
 
-  it('stop the rotation when they copy a feature, so the slide stays the one the URL names', () => {
-    const { window, document, intervals, reveal } = loadPage();
-    const gallery = document.querySelector('.showcase-gallery');
-    reveal(gallery);
-    expect(intervals).toContain(6000);
-
-    const link = document.querySelector('.showcase-slide.is-active a.anchor-link');
-    link.click();
-    expect(window.location.hash).toBe(link.getAttribute('href'));
-    // Leaving the gallery, or scrolling it back into view, would restart a rotation that wasn't stopped.
-    intervals.length = 0;
-    gallery.dispatchEvent(new window.MouseEvent('mouseleave'));
-    reveal(gallery);
-    expect(intervals).not.toContain(6000);
-  });
-
   it('keep an open guide closable back to where the reader was', async () => {
     const { window, document, copied } = loadPage(`${SITE}#get-started`);
     document.querySelector('a.integration-card[href="#get-started-aws"]').click();
@@ -418,103 +344,5 @@ describe('costgoblin.com permalinks', () => {
     document.querySelector('#get-started-aws .provider-modal-close').click();
     await back;
     expect(window.location.hash).toBe('#get-started');
-  });
-});
-
-// ---------------------------------------------------------------- plugins demo
-
-describe('costgoblin.com plugins demo matches the app', () => {
-  // The page writes typographic apostrophes where the app writes straight ones.
-  const plain = (text) => text.replaceAll('’', "'").trim();
-  const rowsOf = (document) => [...document.querySelectorAll('#plugins-demo .plugin-row')];
-  const rowOf = (document, id) => document.querySelector(`#plugins-demo .plugin-row[data-plugin="${id}"]`);
-  const switchOf = (document, id) => rowOf(document, id).querySelector('.plugin-switch');
-  const sourceButton = (document, type) => document.querySelector(`#plugins-demo [data-source="${type}"]`);
-
-  /** The line Settings › Plugins shows under a plugin (statusLine in packages/ui/src/views/plugins.tsx). */
-  function statusLine(status) {
-    switch (status.status) {
-      case 'on': return status.locked ? 'Always on.' : '';
-      case 'off': return '';
-      case 'unavailable': return status.reason;
-      case 'blocked': return `Needs ${PLUGINS[status.by].label}, which is off. Turn it on to use this plugin.`;
-    }
-  }
-
-  /** Each row as the reader sees it: its status, switch and note, against what the app resolves for `choices`. */
-  function expectRowsToMatch(document, type, choices) {
-    const statuses = resolvePluginStatuses(choices, workspaceCapabilities([type]));
-    for (const id of PLUGIN_IDS) {
-      const status = statuses[id];
-      const row = rowOf(document, id);
-      const toggle = switchOf(document, id);
-      expect(row.dataset.status, `${type}: ${id}`).toBe(status.status);
-      expect(toggle.getAttribute('aria-checked'), `${type}: ${id}`).toBe(String(status.status === 'on' || status.status === 'blocked'));
-      expect(toggle.disabled, `${type}: ${id}`).toBe(status.status === 'unavailable' || (status.status === 'on' && status.locked));
-      expect(plain(row.querySelector('.plugin-note').textContent), `${type}: ${id}`).toBe(statusLine(status));
-    }
-  }
-
-  it('lists every plugin as the manifest declares it, in its order', () => {
-    const rows = rowsOf(page);
-    expect(rows.map((row) => row.dataset.plugin)).toEqual([...PLUGIN_IDS]);
-    for (const row of rows) {
-      const plugin = PLUGINS[row.dataset.plugin];
-      expect(row.querySelector('.plugin-name').textContent).toBe(plugin.label);
-      expect(plain(row.querySelector('.plugin-desc').textContent)).toBe(plugin.description);
-      expect(row.querySelector('.plugin-switch').getAttribute('aria-label')).toBe(plugin.label);
-      expect(row.dataset.default, plugin.id).toBe(plugin.defaultOn ? 'on' : 'off');
-      expect(row.hasAttribute('data-locked'), plugin.id).toBe(plugin.alwaysOn === true);
-      expect(row.dataset.depends ?? '', plugin.id).toBe((plugin.dependsOn ?? []).join(' '));
-      expect(row.dataset.requires ?? '', plugin.id).toBe((plugin.requires?.capabilities ?? []).join(' '));
-    }
-  });
-
-  it('offers each source type, and shows each the statuses and reasons the app resolves', () => {
-    const { document } = loadPage();
-    const types = [...document.querySelectorAll('#plugins-demo [data-source]')].map((button) => button.dataset.source);
-    expect([...types].sort()).toEqual(Object.keys(SOURCE_CAPABILITIES).sort());
-    // Before any click, as the page is served: AWS.
-    expect(sourceButton(document, 'aws').getAttribute('aria-pressed')).toBe('true');
-    expectRowsToMatch(document, 'aws', {});
-    for (const type of types) {
-      sourceButton(document, type).click();
-      expect(sourceButton(document, type).getAttribute('aria-pressed')).toBe('true');
-      expect(document.querySelectorAll('#plugins-demo [data-source][aria-pressed="true"]').length).toBe(1);
-      expectRowsToMatch(document, type, {});
-    }
-  });
-
-  it('follows the switches, blocking Budgets while Forecast is off', () => {
-    const { document } = loadPage();
-    switchOf(document, 'forecast').click();
-    expectRowsToMatch(document, 'aws', { forecast: false });
-    expect(rowOf(document, 'budgets').dataset.status).toBe('blocked');
-
-    switchOf(document, 'ai-assistant').click();
-    switchOf(document, 'budgets').click();
-    expectRowsToMatch(document, 'aws', { forecast: false, 'ai-assistant': true, budgets: false });
-
-    // A choice outlives a source it can't apply to.
-    sourceButton(document, 'gcp').click();
-    expectRowsToMatch(document, 'gcp', { forecast: false, 'ai-assistant': true, budgets: false });
-    sourceButton(document, 'aws').click();
-    switchOf(document, 'forecast').click();
-    switchOf(document, 'budgets').click();
-    expectRowsToMatch(document, 'aws', { forecast: true, 'ai-assistant': true, budgets: true });
-  });
-
-  it('turns on what a plugin needs when it is turned on, as the app does', () => {
-    const { document } = loadPage();
-    switchOf(document, 'forecast').click();
-    switchOf(document, 'budgets').click();
-    const bothOff = { forecast: false, budgets: false };
-    expectRowsToMatch(document, 'aws', bothOff);
-
-    // Budgets back on brings Forecast with it, rather than coming up blocked.
-    switchOf(document, 'budgets').click();
-    expectRowsToMatch(document, 'aws', withPluginChoice(bothOff, 'budgets', true));
-    expect(rowOf(document, 'forecast').dataset.status).toBe('on');
-    expect(rowOf(document, 'budgets').dataset.status).toBe('on');
   });
 });

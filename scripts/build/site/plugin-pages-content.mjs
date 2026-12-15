@@ -20,9 +20,12 @@
  *   how: string[],
  *   tools: string[],
  *   related: string[],
- *   feature?: string,
+ *   anchors: string[],
  * }} PluginPageContent */
 
+/** `anchors`: the home page's old feature anchors (#feature-…) that now land
+ *  on this plugin's card in its plugin grid, so links already shared keep
+ *  working. */
 /** @type {Record<string, PluginPageContent>} */
 export const PLUGIN_PAGES = {
   dashboards: {
@@ -47,7 +50,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: [],
     related: ['explorer', 'forecast', 'trends'],
-    feature: 'feature-views',
+    anchors: ['feature-overview', 'feature-views'],
   },
 
   explorer: {
@@ -71,7 +74,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['explore_data'],
     related: ['dashboards', 'tags', 'trends'],
-    feature: 'feature-explorer',
+    anchors: ['feature-explorer'],
   },
 
   trends: {
@@ -94,7 +97,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['query_trends'],
     related: ['digest', 'baselines', 'explorer'],
-    feature: 'feature-trends',
+    anchors: ['feature-trends'],
   },
 
   digest: {
@@ -117,7 +120,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: [],
     related: ['trends', 'baselines', 'budgets'],
-    feature: 'feature-digest',
+    anchors: ['feature-digest'],
   },
 
   forecast: {
@@ -140,7 +143,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['get_spend_forecast'],
     related: ['budgets', 'dashboards', 'baselines'],
-    feature: 'feature-budgets',
+    anchors: [],
   },
 
   budgets: {
@@ -164,7 +167,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['get_budgets'],
     related: ['forecast', 'digest', 'baselines'],
-    feature: 'feature-budgets',
+    anchors: ['feature-budgets'],
   },
 
   baselines: {
@@ -185,6 +188,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['list_baselines', 'get_baseline_drift'],
     related: ['digest', 'trends', 'forecast'],
+    anchors: [],
   },
 
   tags: {
@@ -207,7 +211,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['query_missing_tags'],
     related: ['explorer', 'dashboards', 'findings'],
-    feature: 'feature-tags',
+    anchors: ['feature-tags'],
   },
 
   commitments: {
@@ -231,7 +235,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: [],
     related: ['findings', 'budgets', 'explorer'],
-    feature: 'feature-commitments',
+    anchors: ['feature-commitments'],
   },
 
   findings: {
@@ -254,7 +258,7 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['list_savings_recommendations'],
     related: ['commitments', 'tags', 'trends'],
-    feature: 'feature-optimization',
+    anchors: ['feature-optimization'],
   },
 
   'ai-assistant': {
@@ -275,6 +279,30 @@ export const PLUGIN_PAGES = {
     ],
     tools: ['get_cost_overview', 'query_costs', 'query_daily_costs', 'list_dimensions', 'get_filter_values', 'query_entity_detail', 'run_sql'],
     related: ['forecast', 'budgets', 'explorer'],
-    feature: 'feature-mcp-server',
+    anchors: ['feature-mcp-server'],
   },
 };
+
+/** What the home page's grid shows beside the plugins: parts of CostGoblin
+ *  that every workspace has, so they aren't plugins and have no page. Each
+ *  links to the setup step that covers it. */
+export const BUILT_IN = [
+  {
+    id: 'dimensions',
+    label: 'Dimensions',
+    headline: 'Messy tags become clean dimensions, at query time',
+    blurb: 'Rename, alias, group and fall back across any tag key, so <code>prod</code>, <code>Prod</code> and <code>production</code> become one value. Every change applies at once, in every view, with no re-processing.',
+    href: '#get-started-aws-connect',
+    anchors: ['feature-dimensions'],
+    shot: { src: 'dimensions.png', alt: 'CostGoblin dimensions configuration showing built-in and custom tag dimensions with drag-to-reorder', width: 1440, height: 900 },
+  },
+  {
+    id: 'sources',
+    label: 'Billing sources',
+    headline: 'AWS, Google Cloud, Azure, or any FOCUS&nbsp;1.2 files',
+    blurb: 'Sync FOCUS&nbsp;1.2 exports from S3 and Cloud Storage, or open a folder of FOCUS files: an Azure Cost Management export, or any other vendor&rsquo;s.',
+    href: '#get-started',
+    anchors: ['feature-sources'],
+    shot: { src: 'sources.png', alt: 'CostGoblin Add provider dialog asking which cloud you are billing on, with AWS, Google Cloud and Azure tiles and a link to open a folder of FOCUS 1.2 files', width: 1440, height: 900 },
+  },
+];
